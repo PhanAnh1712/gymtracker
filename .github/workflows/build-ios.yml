@@ -23,6 +23,11 @@ jobs:
           cd "Iphone App"
           npm install
 
+      - name: Clean existing iOS folder
+        run: |
+          cd "Iphone App"
+          rm -rf ios
+
       - name: Expo Prebuild
         run: |
           cd "Iphone App"
