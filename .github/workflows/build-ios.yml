@@ -41,7 +41,7 @@ jobs:
       - name: Build with Xcode (Unsigned)
         run: |
           cd "Iphone App"
-          xcodebuild -workspace ios/Core.xcworkspace -scheme Core -configuration Release -sdk iphoneos -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" PROVISIONING_PROFILE_SPECIFIER="" clean build
+          xcodebuild -workspace ios/Core.xcworkspace -scheme Core -configuration Release -sdk iphoneos -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" PROVISIONING_PROFILE_SPECIFIER="" -quiet clean build
 
       - name: Package into IPA
         run: |
