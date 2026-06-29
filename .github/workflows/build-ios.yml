@@ -28,10 +28,15 @@ jobs:
           cd "Iphone App"
           rm -rf ios
 
-      - name: Expo Prebuild
+      - name: Expo Prebuild (No install)
         run: |
           cd "Iphone App"
-          npx expo prebuild --platform ios
+          npx expo prebuild --platform ios --no-install
+
+      - name: Install CocoaPods
+        run: |
+          cd "Iphone App/ios"
+          pod install
 
       - name: Build with Xcode (Unsigned)
         run: |
