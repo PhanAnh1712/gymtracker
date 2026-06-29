@@ -54,7 +54,7 @@ jobs:
         run: |
           cd "core/ios"
           mkdir Payload
-          cp -r build/Build/Products/Release-iphoneos/Core.app Payload/
+          cp -r ../build/Build/Products/Release-iphoneos/Core.app Payload/
           zip -r ../Core.ipa Payload
 
       - name: Upload IPA Artifact
