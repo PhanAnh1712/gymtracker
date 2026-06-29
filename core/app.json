@@ -8,7 +8,7 @@
     "scheme": "core",
     "userInterfaceStyle": "dark",
     "ios": {
-      "icon": "./assets/expo.icon",
+      "icon": "./assets/images/icon.png",
       "bundleIdentifier": "com.ak1ratech.core",
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false
