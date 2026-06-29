@@ -16,36 +16,43 @@ jobs:
         with:
           node-version: 20
           cache: npm
-          cache-dependency-path: Iphone App/package-lock.json
+          cache-dependency-path: core/package-lock.json
 
       - name: Install dependencies
         run: |
-          cd "Iphone App"
+          cd "core"
           npm install
 
       - name: Clean existing iOS folder
         run: |
-          cd "Iphone App"
+          cd "core"
           rm -rf ios
 
       - name: Expo Prebuild (No install)
         run: |
-          cd "Iphone App"
+          cd "core"
           npx expo prebuild --platform ios --no-install
 
       - name: Install CocoaPods
         run: |
-          cd "Iphone App/ios"
+          cd "core/ios"
           pod install
 
       - name: Build with Xcode (Unsigned)
         run: |
-          cd "Iphone App"
-          xcodebuild -workspace ios/Core.xcworkspace -scheme Core -configuration Release -sdk iphoneos -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" PROVISIONING_PROFILE_SPECIFIER="" -quiet clean build
+          cd "core"
+          xcodebuild -workspace ios/Core.xcworkspace -scheme Core -configuration Release -sdk iphoneos -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" PROVISIONING_PROFILE_SPECIFIER="" clean build > xcodebuild.log 2>&1
+
+      - name: Upload Xcode Log on Failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xcodebuild-error-log
+          path: core/xcodebuild.log
 
       - name: Package into IPA
         run: |
-          cd "Iphone App/ios"
+          cd "core/ios"
           mkdir Payload
           cp -r build/Build/Products/Release-iphoneos/Core.app Payload/
           zip -r ../Core.ipa Payload
@@ -54,4 +61,4 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Core-Unsigned-IPA
-          path: Iphone App/Core.ipa
+          path: core/Core.ipa
