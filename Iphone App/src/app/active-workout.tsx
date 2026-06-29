@@ -1,0 +1,3466 @@
+import React, { useState, useEffect, useRef } from 'react';
+import {
+  View,
+  StyleSheet,
+  Text,
+  SafeAreaView,
+  TouchableOpacity,
+  Alert,
+  ScrollView,
+  ActivityIndicator,
+  Image,
+  Platform,
+  Modal,
+  TextInput,
+  Linking,
+} from 'react-native';
+import { router, useLocalSearchParams } from 'expo-router';
+import { X, Plus, ChevronLeft, ChevronRight, CheckCircle, Minus, Timer, Camera, Trophy, Sparkles, Clock, Activity, Award, Zap, Dumbbell, Check, MoreHorizontal, Play, ChevronDown, ChevronUp } from 'lucide-react-native';
+import * as Haptics from 'expo-haptics';
+import * as ImagePicker from 'expo-image-picker';
+import { playWorkoutComplete, playSFX } from '@/utils/audio';
+import Animated, {
+  FadeIn,
+  FadeOut,
+  FadeInDown,
+  SlideInDown,
+  useSharedValue,
+  useAnimatedStyle,
+  useAnimatedProps,
+  withTiming,
+  withDelay,
+  withSequence,
+  Easing,
+  runOnJS,
+} from 'react-native-reanimated';
+import { Colors } from '@/constants/theme';
+import { Spacing, Radius, FontSize, FontWeight } from '@/constants/design';
+import {
+  getDatabase,
+  getRoutineExercises,
+  completeWorkout,
+  updateWorkoutSessionPhoto,
+  updateWorkoutSessionNotes,
+  getUserProfile,
+  type RoutineExercise,
+} from '@/database/db';
+import { getRankTitle, getLevelProgress } from '@/utils/levelSystem';
+import {
+  FileText,
+  Flame,
+  Footprints,
+  Target,
+  Crown,
+  Brain,
+  Shield,
+  Star,
+  Heart,
+  Sun,
+  Calendar,
+  Coffee,
+  Gem,
+  Infinity,
+  Moon,
+  Scale,
+  Skull,
+  Smile,
+  Sword,
+  Lock,
+} from 'lucide-react-native';
+import { useRestTimer } from '@/context/RestTimerContext';
+import { SetInputRow, RestTimerWidget, PrimaryButton, SwapExerciseSheet, AddExerciseSheet, ScreenTransition, ActiveWorkoutSkeleton, ExerciseDetailSheet } from '@/components/core';
+import { useLanguage } from '@/context/LanguageContext';
+import { getExerciseImage } from '@/constants/exerciseImages';
+import { getExerciseMedia } from '@/constants/exerciseMedia';
+import { Image as ExpoImage } from 'expo-image';
+import { LinearGradient } from 'expo-linear-gradient';
+import Svg, { Circle } from 'react-native-svg';
+
+const AnimatedCircle = Animated.createAnimatedComponent(Circle);
+
+const BADGE_ICON_MAP: Record<string, any> = {
+  play: Play,
+  flame: Flame,
+  award: Award,
+  dumbbell: Dumbbell,
+  zap: Zap,
+  check: Check,
+  footprints: Footprints,
+  target: Target,
+  crown: Crown,
+  brain: Brain,
+  star: Star,
+  shield: Shield,
+  trophy: Trophy,
+  sparkles: Sparkles,
+  activity: Activity,
+  heart: Heart,
+  camera: Camera,
+  clock: Clock,
+  sun: Sun,
+  calendar: Calendar,
+  coffee: Coffee,
+  gem: Gem,
+  infinity: Infinity,
+  moon: Moon,
+  scale: Scale,
+  skull: Skull,
+  smile: Smile,
+  sword: Sword,
+};
+
+const translateExerciseName = (name: string, lang: string) => {
+  return name || '';
+};
+
+const translateRoutineName = (name: string, lang: string) => {
+  if (lang !== 'vi') return name;
+  const lower = name.toLowerCase();
+  if (lower === 'rest day') return 'Ngày nghỉ ngơi';
+  if (lower === 'push') return 'Push';
+  if (lower === 'pull') return 'Pull';
+  if (lower === 'legs') return 'Legs';
+  if (lower === 'upper body') return 'Upper Body';
+  if (lower === 'lower body') return 'Lower Body';
+  if (lower.startsWith('full body')) {
+    const suffix = name.substring(9).trim(); // A, B, C...
+    return `Full Body ${suffix}`.trim();
+  }
+  
+  if (lower === 'monday') return 'Thứ Hai';
+  if (lower === 'tuesday') return 'Thứ Ba';
+  if (lower === 'wednesday') return 'Thứ Tư';
+  if (lower === 'thursday') return 'Thứ Năm';
+  if (lower === 'friday') return 'Thứ Sáu';
+  if (lower === 'saturday') return 'Thứ Bảy';
+  if (lower === 'sunday') return 'Chủ Nhật';
+  return name;
+};
+
+const translateContent = (text: string | undefined, lang: string): string => {
+  if (!text) return '';
+  if (lang !== 'vi') return text;
+  
+  const dict: Record<string, string> = {
+    'Hinge at hips to ~45 degrees. Pull bar to lower chest/upper belly. Squeeze shoulder blades.': 
+      'Cúi người từ hông góc khoảng 45 độ. Kéo thanh đòn về phía ngực dưới hoặc bụng trên. Ép chặt bả vai.',
+    'Hinge at hips to ~45 degrees': 'Cúi người từ hông góc khoảng 45 độ',
+    'Pull bar to lower chest/upper belly': 'Kéo thanh đòn về phía ngực dưới hoặc bụng trên',
+    'Squeeze shoulder blades': 'Ép chặt bả vai',
+    'Lie on a flat bench. Grip the bar slightly wider than shoulder width. Lower the bar to mid-chest with control. Press back up to lockout.':
+      'Nằm trên ghế phẳng. Cầm thanh đòn rộng hơn vai một chút. Hạ tạ xuống giữa ngực một cách kiểm soát. Đẩy lên vị trí khóa tay.',
+    'Bouncing bar off chest. Flaring elbows too wide. Lifting hips off bench.':
+      'Nảy tạ lên từ ngực. Mở rộng khuỷu tay quá mức. Nhấc mông khỏi ghế.',
+    'Lie on flat bench with dumbbells at chest level. Press up until arms are extended. Lower with control.':
+      'Nằm trên ghế phẳng với tạ đơn ở ngang ngực. Đẩy tạ lên cho đến khi thẳng tay. Hạ tạ xuống có kiểm soát.',
+    'Going too heavy with poor form. Not full range of motion.':
+      'Tập quá nặng làm sai tư thế. Không tập hết biên độ chuyển động.',
+    'Hands shoulder-width apart. Lower chest to floor. Push back up maintaining rigid body.':
+      'Đặt hai tay rộng bằng vai. Hạ thấp ngực sát sàn. Đẩy người lên đồng thời giữ thân người thẳng.',
+    'Sagging hips. Not full range of motion. Flaring elbows.':
+      'Võng lưng hoặc hạ hông. Không thực hiện hết biên độ. Mở rộng khuỷu tay quá mức.',
+    'Stand with feet hip-width. Grip bar just outside knees. Drive through heels, extending hips and knees simultaneously.':
+      'Đứng hai chân rộng bằng hông. Cầm thanh đòn sát ngoài đầu gối. Đạp mạnh gót chân, duỗi thẳng hông và đầu gối cùng lúc.',
+    'Rounding lower back. Bar drifting forward. Jerking the weight.':
+      'Cong lưng dưới. Thanh đòn trôi về phía trước. Giật tạ.',
+    'Hang from bar with overhand grip. Pull chin above bar. Lower with control.':
+      'Treo người trên xà với lòng bàn tay hướng ra ngoài. Kéo người lên cho đến khi cằm vượt qua xà. Hạ xuống có kiểm soát.',
+    'Kipping. Not full extension at bottom. Chin not clearing bar.':
+      'Dung đưa người (kipping). Không duỗi thẳng tay ở dưới cùng. Cằm không vượt qua xà.',
+    'Bar on upper back. Feet shoulder-width. Squat to parallel or below. Drive up through heels.':
+      'Đặt thanh đòn trên vai sau. Chân rộng bằng vai. Ngồi xổm xuống song song hoặc sâu hơn. Đạp mạnh gót chân để đứng dậy.',
+    'Knees caving in. Not hitting depth. Leaning too far forward.':
+      'Đầu gối khép vào trong. Hạ người chưa đủ sâu. Lao người về phía trước quá nhiều.',
+    'Start with bar at shoulder height. Press overhead to lockout. Lower with control.':
+      'Bắt đầu với thanh đòn ở độ cao vai. Đẩy tạ qua đầu cho đến khi thẳng tay. Hạ xuống có kiểm soát.',
+    'Excessive back arch. Not full lockout. Bar path going forward.':
+      'Uốn lưng quá mức. Không khóa tay ở trên cùng. Đường đi của tạ lệch về phía trước.',
+    'Stand with bar at arm length. Curl to shoulder height keeping elbows at sides. Lower with control.':
+      'Đứng thẳng, hai tay giữ thanh đòn. Cuộn tạ lên ngang vai và giữ khuỷu tay sát sườn. Hạ xuống có kiểm soát.',
+    'Swinging body. Moving elbows forward. Not full extension.':
+      'Dung đưa người lấy đà. Đẩy khuỷu tay về phía trước. Không duỗi thẳng tay hết cỡ.',
+    'Forearms on ground, body straight from head to heels. Hold position. Brace core tight.':
+      'Đặt hai cẳng tay trên mặt đất, giữ cơ thể thẳng từ đầu đến gót chân. Giữ nguyên tư thế và siết chặt cơ bụng.',
+    'Hips sagging. Hips too high. Not bracing core.':
+      'Võng hông xuống. Đẩy hông lên quá cao. Không siết chặt cơ bụng.',
+    'Lie on back, knees bent. Curl upper body toward knees. Squeeze abs at top.':
+      'Nằm ngửa, gập đầu gối. Cuộn phần thân trên về phía đầu gối. Siết chặt cơ bụng ở điểm cao nhất.',
+    'Pulling on neck. Using momentum. Not full contraction.':
+      'Dùng tay ghì cổ. Dùng đà để gập người. Không siết co bụng tối đa.',
+  };
+
+  if (dict[text]) return dict[text];
+  
+  let result = text;
+  Object.keys(dict).forEach((engKey) => {
+    if (engKey.length > 15 && result.includes(engKey)) {
+      result = result.replace(engKey, dict[engKey]);
+    }
+  });
+  
+  return result;
+};
+
+// Premium Count Up Text Component using requestAnimationFrame
+const CountUpText = ({ value, suffix = '', formatter, style }: { value: number; suffix?: string; formatter?: (v: number) => string; style?: any }) => {
+  const [displayVal, setDisplayVal] = useState(0);
+  
+  useEffect(() => {
+    let startTime: number | null = null;
+    const duration = 600; // ms
+    let animationFrameId: number;
+
+    const animate = (timestamp: number) => {
+      if (!startTime) startTime = timestamp;
+      const progress = Math.min((timestamp - startTime) / duration, 1);
+      setDisplayVal(progress * value);
+      if (progress < 1) {
+        animationFrameId = requestAnimationFrame(animate);
+      }
+    };
+    
+    animationFrameId = requestAnimationFrame(animate);
+    return () => cancelAnimationFrame(animationFrameId);
+  }, [value]);
+
+  const formatted = formatter ? formatter(displayVal) : Math.round(displayVal).toLocaleString();
+  return <Text style={style}>{formatted}{suffix}</Text>;
+};
+
+const CompletionRing = () => {
+  const progress = useSharedValue(1); // 1 to 0
+  const ringScale = useSharedValue(0.96);
+  const ringOpacity = useSharedValue(0);
+  const checkOpacity = useSharedValue(0);
+  const checkScale = useSharedValue(0.5);
+
+  useEffect(() => {
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+
+    ringOpacity.value = withTiming(1, { duration: 200 });
+    ringScale.value = withTiming(1, { duration: 200 });
+    
+    // Snappy drawing
+    progress.value = withTiming(0, { duration: 400, easing: Easing.out(Easing.cubic) });
+    
+    // Smooth fade-in without bounce
+    checkOpacity.value = withDelay(150, withTiming(1, { duration: 150 }));
+    checkScale.value = withDelay(150, withTiming(1.0, { duration: 180, easing: Easing.out(Easing.quad) }));
+  }, []);
+
+  const radius = 32;
+  const strokeWidth = 1.5;
+  const circumference = 2 * Math.PI * radius;
+
+  const animatedCircleProps = useAnimatedProps(() => {
+    return {
+      strokeDashoffset: circumference * progress.value,
+    };
+  });
+
+  const animatedRingStyle = useAnimatedStyle(() => {
+    return {
+      opacity: ringOpacity.value,
+      transform: [{ scale: ringScale.value }],
+    };
+  });
+
+  const animatedCheckStyle = useAnimatedStyle(() => {
+    return {
+      opacity: checkOpacity.value,
+      transform: [{ scale: checkScale.value }],
+    };
+  });
+
+  return (
+    <Animated.View style={[styles.premiumCheckRing, animatedRingStyle]}>
+      <Svg width={80} height={80} viewBox="0 0 80 80">
+        <Circle
+          cx="40"
+          cy="40"
+          r={radius}
+          stroke="rgba(214, 175, 55, 0.12)"
+          strokeWidth={strokeWidth}
+          fill="transparent"
+        />
+        <AnimatedCircle
+          cx="40"
+          cy="40"
+          r={radius}
+          stroke={Colors.gold}
+          strokeWidth={strokeWidth}
+          fill="transparent"
+          strokeDasharray={`${circumference} ${circumference}`}
+          animatedProps={animatedCircleProps}
+          strokeLinecap="round"
+          transform="rotate(-90 40 40)"
+        />
+      </Svg>
+      <Animated.View style={[StyleSheet.absoluteFillObject, { justifyContent: 'center', alignItems: 'center', top: 0 }, animatedCheckStyle]}>
+        <Check size={22} color={Colors.gold} strokeWidth={2.5} />
+      </Animated.View>
+    </Animated.View>
+  );
+};
+
+const PremiumProgressCard = ({ 
+  initialLevel, 
+  initialXp, 
+  xpEarned, 
+  newLevel, 
+  newXP, 
+  leveledUp,
+  language 
+}: { 
+  initialLevel: number; 
+  initialXp: number; 
+  xpEarned: number; 
+  newLevel: number; 
+  newXP: number; 
+  leveledUp: boolean;
+  language: string;
+}) => {
+  const initialProgress = getLevelProgress(initialXp).progress;
+  const finalProgress = getLevelProgress(newXP).progress;
+
+  const progressVal = useSharedValue(initialProgress);
+  const glowOpacity = useSharedValue(0);
+  const [currentDisplayLevel, setCurrentDisplayLevel] = useState(initialLevel);
+
+  useEffect(() => {
+    if (leveledUp) {
+      progressVal.value = withTiming(1, { 
+        duration: 400, 
+        easing: Easing.out(Easing.quad) 
+      }, (finished) => {
+        if (finished) {
+          runOnJS(Haptics.notificationAsync)(Haptics.NotificationFeedbackType.Warning);
+
+          progressVal.value = withDelay(150, withTiming(0, { duration: 0 }, (f2) => {
+            if (f2) {
+              runOnJS(setCurrentDisplayLevel)(newLevel);
+              progressVal.value = withTiming(finalProgress, { 
+                duration: 400,
+                easing: Easing.out(Easing.quad) 
+              });
+              glowOpacity.value = withTiming(1, { duration: 150 }, (f3) => {
+                if (f3) {
+                  glowOpacity.value = withTiming(0, { duration: 300 });
+                }
+              });
+            }
+          }));
+        }
+      });
+    } else {
+      progressVal.value = withTiming(finalProgress, { 
+        duration: 600,
+        easing: Easing.out(Easing.quad) 
+      });
+    }
+  }, []);
+
+  const barStyle = useAnimatedStyle(() => {
+    return {
+      width: `${progressVal.value * 100}%`,
+    };
+  });
+
+  const glowStyle = useAnimatedStyle(() => {
+    return {
+      opacity: glowOpacity.value,
+    };
+  });
+
+  const nextLevel = currentDisplayLevel + 1;
+  const currentPercent = currentDisplayLevel === newLevel 
+    ? Math.round(finalProgress * 100)
+    : Math.round(initialProgress * 100);
+
+  return (
+    <Animated.View entering={FadeInDown.duration(300).delay(200)} style={[styles.premiumCard, { overflow: 'hidden', position: 'relative' }]}>
+      <Animated.View style={[StyleSheet.absoluteFillObject, styles.goldGlowOverlay, glowStyle]} pointerEvents="none" />
+      <View style={styles.premiumProgressHeader}>
+        <Text style={styles.premiumProgressLabel}>{language === 'vi' ? 'Tiến độ' : 'Progress'}</Text>
+        <Text style={styles.premiumXpVal}>+{xpEarned} XP</Text>
+      </View>
+      <Text style={styles.premiumLevelSub}>
+        {language === 'vi'
+          ? `Cấp ${currentDisplayLevel} · ${currentPercent}% tới Cấp ${nextLevel}`
+          : `Level ${currentDisplayLevel} · ${currentPercent}% to Level ${nextLevel}`}
+      </Text>
+      <View style={styles.progressBarTrack}>
+        <Animated.View style={[styles.progressBarFill, barStyle]} />
+      </View>
+
+      {leveledUp && currentDisplayLevel === newLevel && (
+        <View style={styles.premiumLevelUpBadge}>
+          <Award size={14} color="#D4AF37" style={{ marginRight: 6 }} />
+          <Text style={styles.premiumLevelUpText}>
+            {language === 'vi' ? `Lên cấp: Bạn đã đạt Cấp ${newLevel}.` : `Level Up: You reached Level ${newLevel}.`}
+          </Text>
+        </View>
+      )}
+    </Animated.View>
+  );
+};
+
+const PremiumPRCard = ({ sessionPRs, bestSet, routineName, totalSets, language }: {
+  sessionPRs: any[];
+  bestSet: any;
+  routineName: string;
+  totalSets: number;
+  language: string;
+}) => {
+  const borderColorVal = useSharedValue(0);
+
+  useEffect(() => {
+    if (sessionPRs.length > 0) {
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+
+      borderColorVal.value = withSequence(
+        withTiming(1, { duration: 300 }),
+        withTiming(0, { duration: 600 })
+      );
+    }
+  }, [sessionPRs]);
+
+  const animatedStyle = useAnimatedStyle(() => {
+    const borderColor = borderColorVal.value === 0 
+      ? 'rgba(255, 255, 255, 0.08)' 
+      : `rgba(212, 175, 55, ${0.08 + 0.32 * borderColorVal.value})`;
+    return {
+      borderColor,
+    };
+  });
+
+  if (sessionPRs.length === 0 && (!bestSet || bestSet.weight <= 0)) {
+    return null;
+  }
+
+  return (
+    <Animated.View 
+      entering={FadeInDown.duration(300).delay(350)} 
+      style={[styles.premiumCard, animatedStyle]}
+    >
+      {sessionPRs.length > 0 ? (
+        <View>
+          <View style={styles.prBadge}>
+            <Award size={12} color="#D4AF37" style={{ marginRight: 4 }} />
+            <Text style={styles.prBadgeText}>{language === 'vi' ? 'Kỷ lục mới' : 'NEW RECORD'}</Text>
+          </View>
+          <Text style={styles.prExName}>{sessionPRs[0].exercise_name}</Text>
+          <Text style={styles.prValText}>
+            {sessionPRs[0].weight}kg x {sessionPRs[0].reps}
+          </Text>
+          {sessionPRs[0].previous_weight && (
+            <Text style={styles.prPreviousText}>
+              {language === 'vi' ? 'Trước đây: ' : 'Previous: '}
+              {sessionPRs[0].previous_weight}kg x {sessionPRs[0].previous_reps}
+            </Text>
+          )}
+          {sessionPRs.length > 1 && (
+            <Text style={styles.prMoreText}>
+              {language === 'vi' ? `và thêm ${sessionPRs.length - 1} kỷ lục khác` : `and ${sessionPRs.length - 1} other record(s)`}
+            </Text>
+          )}
+        </View>
+      ) : (
+        <View>
+          <Text style={styles.highlightHeaderLabel}>{language === 'vi' ? 'Hiệu quả nhất' : 'Best Set'}</Text>
+          <Text style={styles.prExName}>{bestSet.exerciseName}</Text>
+          <Text style={styles.prValText}>
+            {bestSet.weight}kg x {bestSet.reps}
+          </Text>
+          <Text style={styles.highlightSub}>{language === 'vi' ? 'Hiệp tập hiệu quả nhất của bạn' : 'Your most effective set'}</Text>
+        </View>
+      )}
+    </Animated.View>
+  );
+};
+
+interface ExerciseMediaPreviewProps {
+  imageUrl?: string;
+  isExpanded: boolean;
+  onToggle: () => void;
+  language: string;
+}
+
+const ExerciseMediaPreview = React.memo(({ imageUrl, isExpanded, onToggle, language }: ExerciseMediaPreviewProps) => {
+  const scaleVal = useSharedValue(1);
+
+  const animatedPressStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: scaleVal.value }],
+  }));
+
+  const handlePressIn = () => {
+    scaleVal.value = withTiming(0.98, { duration: 100 });
+  };
+
+  const handlePressOut = () => {
+    scaleVal.value = withTiming(1, { duration: 100 });
+  };
+
+  const collapsedText = language === 'vi' ? 'Xem kỹ thuật động tác' : 'View exercise technique';
+
+  return (
+    <View style={styles.mediaContainer}>
+      {/* Collapsed Preview Button */}
+      <Animated.View style={animatedPressStyle}>
+        <TouchableOpacity
+          activeOpacity={1}
+          onPressIn={handlePressIn}
+          onPressOut={handlePressOut}
+          onPress={onToggle}
+          style={styles.previewToggleRow}
+        >
+          <View style={styles.previewToggleLeft}>
+            <Play size={12} color="#A3A3A3" fill="#A3A3A3" style={{ marginRight: 6 }} />
+            <Text style={styles.previewToggleText}>{collapsedText}</Text>
+          </View>
+          {isExpanded ? (
+            <ChevronUp size={14} color="#A3A3A3" />
+          ) : (
+            <ChevronDown size={14} color="#A3A3A3" />
+          )}
+        </TouchableOpacity>
+      </Animated.View>
+
+      {/* Expanded Media Card using high-performance Layout Transitions */}
+      {isExpanded && (
+        <Animated.View
+          entering={FadeInDown.duration(200).easing(Easing.out(Easing.quad))}
+          exiting={FadeOut.duration(150)}
+          style={[styles.mediaCard, { height: 200 }]}
+        >
+          {(() => {
+            const media = getExerciseMedia(imageUrl);
+            const localImg = getExerciseImage(imageUrl);
+            const hasImage = media || localImg || (imageUrl && imageUrl.startsWith('http'));
+
+            if (hasImage) {
+              return (
+                <View style={{ flex: 1, backgroundColor: '#000000', position: 'relative' }}>
+                  {media ? (
+                    <ExpoImage
+                      source={media.gif}
+                      placeholder={media.image}
+                      style={styles.mediaImage}
+                      contentFit="contain"
+                      transition={200}
+                    />
+                  ) : (
+                    <Image
+                      source={localImg ? localImg : { uri: imageUrl! }}
+                      style={styles.mediaImage}
+                      resizeMode="contain"
+                    />
+                  )}
+                  {/* Small inline close button */}
+                  <TouchableOpacity
+                    onPress={onToggle}
+                    style={styles.mediaCloseBtn}
+                    activeOpacity={0.7}
+                  >
+                    <X size={14} color="#FFFFFF" />
+                  </TouchableOpacity>
+                </View>
+              );
+            }
+
+            return (
+              <View style={styles.placeholderContainer}>
+                <View style={styles.placeholderIconContainer}>
+                  <Dumbbell size={28} color="#6B6B6B" />
+                </View>
+                <Text style={styles.placeholderText}>
+                  {language === 'vi' ? 'Chưa có minh họa' : 'No illustration'}
+                </Text>
+                {/* Small inline close button for placeholder */}
+                <TouchableOpacity
+                  onPress={onToggle}
+                  style={styles.mediaCloseBtn}
+                  activeOpacity={0.7}
+                >
+                  <X size={14} color="#FFFFFF" />
+                </TouchableOpacity>
+              </View>
+            );
+          })()}
+        </Animated.View>
+      )}
+    </View>
+  );
+}, (prevProps, nextProps) => {
+  return (
+    prevProps.imageUrl === nextProps.imageUrl &&
+    prevProps.isExpanded === nextProps.isExpanded &&
+    prevProps.language === nextProps.language
+  );
+});
+
+interface WorkoutExercise {
+  id: number;
+  exercise_id: number;
+  exercise_name: string;
+  primary_muscle: string;
+  sets_target: number;
+  reps_target: number;
+  rest_seconds: number;
+  image_url: string;
+  measure_type: string;
+  equipment?: string;
+  instructions?: string;
+  historyLogs?: { date: string; weight: number; reps: number }[];
+  sets: {
+    id?: number;
+    weight: string;
+    reps: string;
+    completed: boolean;
+    previousWeight?: string;
+    previousReps?: string;
+  }[];
+}
+
+export default function ActiveWorkout() {
+  const { t, language } = useLanguage();
+  const { routineId, sessionId: paramSessionId, isEmptyWorkout } = useLocalSearchParams<{ routineId?: string; sessionId?: string; isEmptyWorkout?: string }>();
+  const { startTimer, stopTimer } = useRestTimer();
+
+  // Add Exercise state
+  const [addExerciseModalVisible, setAddExerciseModalVisible] = useState(false);
+  const [exerciseDetailId, setExerciseDetailId] = useState<number | null>(null);
+  const [incompleteConfirmVisible, setIncompleteConfirmVisible] = useState(false);
+  const [incompleteStats, setIncompleteStats] = useState({ completed: 0, remaining: 0 });
+  
+  const [loading, setLoading] = useState(true);
+  const [sessionId, setSessionId] = useState<number | null>(null);
+  const [routineName, setRoutineName] = useState('');
+  const [exercises, setExercises] = useState<WorkoutExercise[]>([]);
+  const [swapTargetIdx, setSwapTargetIdx] = useState<number | null>(null);
+
+  // Swap modal state
+  const [swapModalVisible, setSwapModalVisible] = useState(false);
+  const [swapTargetExercise, setSwapTargetExercise] = useState<any>(null);
+
+  const handleOpenSwapModal = (ex: any, idx: number) => {
+    setSwapTargetExercise({
+      exercise_id: ex.exercise_id,
+      exercise_name: ex.exercise_name,
+      primary_muscle: ex.primary_muscle,
+      equipment: ex.equipment || '',
+      difficulty: ex.difficulty || 'intermediate'
+    });
+    setSwapTargetIdx(idx);
+    setSwapModalVisible(true);
+  };
+
+  const handleSelectSwapExercise = async (newEx: any) => {
+    if (swapTargetIdx === null || sessionId === null) return;
+    try {
+      const db = await getDatabase();
+      
+      // 1. Fetch previous performance of the new exercise
+      const prevLog = await db.getFirstAsync<{ weight: number; reps: number }>(
+        `SELECT weight, reps FROM set_logs 
+         WHERE exercise_id = ? AND completed = 1 
+         ORDER BY id DESC LIMIT 1`,
+        [newEx.id]
+      );
+
+      const currentEx = exercises[swapTargetIdx];
+
+      // 2. Map existing sets to new exercise previous weight/reps
+      const updatedSets = currentEx.sets.map((set) => ({
+        ...set,
+        previousWeight: prevLog ? prevLog.weight.toString() : '-',
+        previousReps: prevLog ? prevLog.reps.toString() : '-',
+      }));
+
+      // 3. Update the exercise item in the exercises array state
+      const updatedExercises = [...exercises];
+      updatedExercises[swapTargetIdx] = {
+        ...currentEx,
+        exercise_id: newEx.id,
+        exercise_name: newEx.name,
+        primary_muscle: newEx.primary_muscle,
+        equipment: newEx.equipment || '',
+        rest_seconds: newEx.rest_seconds || currentEx.rest_seconds || 90,
+        image_url: newEx.image_url || '',
+        measure_type: newEx.measure_type || 'reps',
+        sets: updatedSets,
+      };
+      setExercises(updatedExercises);
+
+      // 4. Update existing set logs in the database for this exercise in this active session
+      await db.runAsync(
+        'UPDATE set_logs SET exercise_id = ? WHERE session_id = ? AND exercise_id = ?',
+        [newEx.id, sessionId, currentEx.exercise_id]
+      );
+
+    } catch (e) {
+      console.error('Failed to swap exercise in active session:', e);
+    }
+  };
+
+  const handleSelectAddExercises = async (selectedExs: any[]) => {
+    if (sessionId === null) return;
+    try {
+      const db = await getDatabase();
+      const newWorkoutExs: WorkoutExercise[] = [];
+
+      for (let i = 0; i < selectedExs.length; i++) {
+        const newEx = selectedExs[i];
+        const prevLog = await db.getFirstAsync<{ weight: number; reps: number }>(
+          `SELECT weight, reps FROM set_logs 
+           WHERE exercise_id = ? AND completed = 1 
+           ORDER BY id DESC LIMIT 1`,
+          [newEx.id]
+        );
+
+        const uniqueId = Date.now() + i;
+
+        const newWorkoutEx: WorkoutExercise = {
+          id: uniqueId,
+          exercise_id: newEx.id,
+          exercise_name: newEx.name,
+          primary_muscle: newEx.primary_muscle,
+          sets_target: 3,
+          reps_target: 10,
+          rest_seconds: newEx.rest_seconds || 90,
+          image_url: newEx.image_url || '',
+          measure_type: newEx.measure_type || 'reps',
+          equipment: newEx.equipment || '',
+          sets: [
+            {
+              weight: prevLog ? prevLog.weight.toString() : '0',
+              reps: prevLog ? prevLog.reps.toString() : '10',
+              completed: false,
+              previousWeight: prevLog ? prevLog.weight.toString() : '-',
+              previousReps: prevLog ? prevLog.reps.toString() : '-',
+            }
+          ]
+        };
+        newWorkoutExs.push(newWorkoutEx);
+      }
+
+      setExercises((prev) => [...prev, ...newWorkoutExs]);
+      playSFX('bading_success').catch(() => {});
+    } catch (e) {
+      console.error('Failed to add exercises in active session:', e);
+    }
+  };
+
+
+  // Stats for workout
+  const [durationSec, setDurationSec] = useState(0);
+  const [isFinished, setIsFinished] = useState(false);
+  const [dbLoading, setDbLoading] = useState(false);
+  const [xpEarned, setXpEarned] = useState(0);
+  const [leveledUp, setLeveledUp] = useState(false);
+  const [newLevel, setNewLevel] = useState(1);
+  const [photoUri, setPhotoUri] = useState<string | null>(null);
+  const [notesText, setNotesText] = useState('');
+  const [totalVolume, setTotalVolume] = useState(0);
+  const [totalSets, setTotalSets] = useState(0);
+  const [totalReps, setTotalReps] = useState(0);
+  const [sessionPRs, setSessionPRs] = useState<any[]>([]);
+  const [userProfile, setUserProfile] = useState<any>(null);
+  const [profileBefore, setProfileBefore] = useState<any>(null);
+  const [photoSheetVisible, setPhotoSheetVisible] = useState(false);
+  const [historySheetVisible, setHistorySheetVisible] = useState(false);
+  
+  // Exercise actions sheet and inline tabs
+  const [menuExercise, setMenuExercise] = useState<{ exercise: WorkoutExercise; index: number } | null>(null);
+  const [menuVisible, setMenuVisible] = useState(false);
+  const [deleteConfirmVisible, setDeleteConfirmVisible] = useState(false);
+  const [editModalVisible, setEditModalVisible] = useState(false);
+  const [exerciseTabs, setExerciseTabs] = useState<Record<number, 'guide' | 'history'>>({});
+  const [expandedMedia, setExpandedMedia] = useState<Record<number, boolean>>({});
+  
+  const handleToggleMedia = (exIdx: number) => {
+    setExpandedMedia(prev => ({
+      ...prev,
+      [exIdx]: !prev[exIdx]
+    }));
+  };
+  
+  // Target editor state
+  const [editSets, setEditSets] = useState('');
+  const [editReps, setEditReps] = useState('');
+  const [editRest, setEditRest] = useState('');
+
+  // Reanimated level up animation
+  const levelScale = useSharedValue(0.94);
+  const levelOpacity = useSharedValue(0);
+  const levelTranslateY = useSharedValue(12);
+  const levelRotate = useSharedValue(0);
+
+  useEffect(() => {
+    if (isFinished && leveledUp) {
+      levelScale.value = withDelay(500, withTiming(1, { duration: 380 }));
+      levelOpacity.value = withDelay(500, withTiming(1, { duration: 380 }));
+      levelTranslateY.value = withDelay(500, withTiming(0, { duration: 380 }));
+      levelRotate.value = withDelay(500, withTiming(0, { duration: 380 }));
+    }
+  }, [isFinished, leveledUp]);
+
+  useEffect(() => {
+    if (isFinished) {
+      playWorkoutComplete();
+    }
+  }, [isFinished]);
+
+  const animatedLevelUpStyle = useAnimatedStyle(() => {
+    return {
+      opacity: levelOpacity.value,
+      transform: [
+        { translateY: levelTranslateY.value },
+        { scale: levelScale.value },
+        { rotate: `${levelRotate.value}deg` }
+      ],
+    };
+  });
+
+  const handlePickPhoto = () => {
+    setPhotoSheetVisible(true);
+  };
+
+  const handleLaunchCamera = async () => {
+    try {
+      if (Platform.OS !== 'web') {
+        let permission = await ImagePicker.getCameraPermissionsAsync();
+        if (!permission.granted) {
+          permission = await ImagePicker.requestCameraPermissionsAsync();
+        }
+        if (!permission.granted) {
+          setPhotoSheetVisible(false);
+          Alert.alert(
+            language === 'vi' ? 'Quyền truy cập máy ảnh' : 'Camera Permission',
+            language === 'vi' 
+              ? 'Vui lòng cho phép truy cập máy ảnh trong Cài đặt thiết bị để chụp ảnh buổi tập.' 
+              : 'Please enable camera access in device settings to take photos.',
+            [
+              { text: language === 'vi' ? 'Hủy' : 'Cancel', style: 'cancel' },
+              { text: language === 'vi' ? 'Mở Cài đặt' : 'Open Settings', onPress: () => Linking.openSettings() }
+            ]
+          );
+          return;
+        }
+      }
+      const result = await ImagePicker.launchCameraAsync({
+        mediaTypes: ImagePicker.MediaTypeOptions.Images,
+        allowsEditing: true,
+        quality: 0.8,
+      });
+      if (!result.canceled && result.assets && result.assets.length > 0) {
+        const uri = result.assets[0].uri;
+        setPhotoUri(uri);
+        const res = await updateWorkoutSessionPhoto(sessionId!, uri);
+        if (res.leveledUp) {
+          setLeveledUp(true);
+          setNewLevel(res.newLevel);
+        }
+        if (res.xpEarned > 0) {
+          setXpEarned(prev => prev + res.xpEarned);
+        }
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        setPhotoSheetVisible(false);
+      }
+    } catch (error: any) {
+      setPhotoSheetVisible(false);
+      console.error('Failed to launch camera:', error);
+      Alert.alert(
+        language === 'vi' ? 'Lỗi máy ảnh' : 'Camera Error',
+        language === 'vi' ? 'Không thể mở máy ảnh: ' + error.message : 'Could not open camera: ' + error.message
+      );
+    }
+  };
+
+  const handleLaunchLibrary = async () => {
+    try {
+      if (Platform.OS !== 'web') {
+        let permission = await ImagePicker.getMediaLibraryPermissionsAsync();
+        if (!permission.granted) {
+          permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+        }
+        if (!permission.granted) {
+          setPhotoSheetVisible(false);
+          Alert.alert(
+            language === 'vi' ? 'Quyền truy cập thư viện' : 'Library Permission',
+            language === 'vi' 
+              ? 'Vui lòng cho phép truy cập thư viện ảnh trong Cài đặt thiết bị để chọn ảnh.' 
+              : 'Please enable photo library access in device settings to select photos.',
+            [
+              { text: language === 'vi' ? 'Hủy' : 'Cancel', style: 'cancel' },
+              { text: language === 'vi' ? 'Mở Cài đặt' : 'Open Settings', onPress: () => Linking.openSettings() }
+            ]
+          );
+          return;
+        }
+      }
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ImagePicker.MediaTypeOptions.Images,
+        allowsEditing: true,
+        quality: 0.8,
+      });
+      if (!result.canceled && result.assets && result.assets.length > 0) {
+        const uri = result.assets[0].uri;
+        setPhotoUri(uri);
+        const res = await updateWorkoutSessionPhoto(sessionId!, uri);
+        if (res.leveledUp) {
+          setLeveledUp(true);
+          setNewLevel(res.newLevel);
+        }
+        if (res.xpEarned > 0) {
+          setXpEarned(prev => prev + res.xpEarned);
+        }
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        setPhotoSheetVisible(false);
+      }
+    } catch (error: any) {
+      setPhotoSheetVisible(false);
+      console.error('Failed to launch image library:', error);
+      Alert.alert(
+        language === 'vi' ? 'Lỗi thư viện ảnh' : 'Photo Library Error',
+        language === 'vi' ? 'Không thể mở thư viện ảnh: ' + error.message : 'Could not open photo library: ' + error.message
+      );
+    }
+  };
+
+  const handleDeletePhoto = async () => {
+    setPhotoUri(null);
+    await updateWorkoutSessionPhoto(sessionId!, '');
+  };
+
+  const durationIntervalRef = useRef<any>(null);
+
+  // Load routine and create session
+  useEffect(() => {
+    const initWorkout = async () => {
+      try {
+        const db = await getDatabase();
+        
+        let sId: number;
+        let rId = parseInt(routineId || '0', 10);
+        let name = '';
+        let startTime = new Date().toISOString();
+        let isResumed = false;
+
+        // Check if we have a specific session ID to resume or if there's any active session
+        const querySessionId = paramSessionId ? parseInt(paramSessionId, 10) : null;
+        let activeSession: any = null;
+
+        if (querySessionId) {
+          activeSession = await db.getFirstAsync<any>('SELECT * FROM workout_sessions WHERE id = ?', [querySessionId]);
+        } else {
+          activeSession = await db.getFirstAsync<any>('SELECT * FROM workout_sessions WHERE status = \'active\' ORDER BY id DESC LIMIT 1');
+        }
+
+        if (activeSession) {
+          sId = activeSession.id;
+          rId = activeSession.routine_id || 0;
+          name = activeSession.name;
+          startTime = activeSession.start_time;
+          isResumed = true;
+          if (activeSession.photo_uri) {
+            setPhotoUri(activeSession.photo_uri);
+          }
+        } else {
+          // Create new session
+          name = t('workout', { default: 'Tập Luyện Tự Do' });
+          if (rId) {
+            const r = await db.getFirstAsync<{ name: string }>('SELECT name FROM routines WHERE id = ?', [rId]);
+            if (r) name = r.name;
+          }
+          const now = new Date();
+          const localDate = `${now.getFullYear()}-${(now.getMonth() + 1).toString().padStart(2, '0')}-${now.getDate().toString().padStart(2, '0')}`;
+          const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+          
+          const sessionResult = await db.runAsync(
+            "INSERT INTO workout_sessions (routine_id, name, start_time, status, local_date, timezone) VALUES (?, ?, ?, 'active', ?, ?)",
+            [rId || null, name, startTime, localDate, timezone]
+          );
+          sId = sessionResult.lastInsertRowId;
+        }
+
+        setSessionId(sId);
+        setRoutineName(name);
+
+        // 3. Load Routine Exercises
+        let routineExs: any[] = [];
+        if (rId) {
+          routineExs = await getRoutineExercises(rId);
+        } else if (isEmptyWorkout === 'true') {
+          routineExs = [];
+        } else {
+          routineExs = await db.getAllAsync<any>(
+            `SELECT id as exercise_id, name as exercise_name, primary_muscle, equipment, image_url, measure_type, instructions, 3 as sets_target, 10 as reps_target, 90 as rest_seconds 
+             FROM exercises LIMIT 5`
+          );
+        }
+
+        // 4. Build exercises structure with sets & previous history
+        const workoutExercises: WorkoutExercise[] = [];
+        for (let i = 0; i < routineExs.length; i++) {
+          const ex = routineExs[i];
+          
+          const prevLog = await db.getFirstAsync<{ weight: number; reps: number }>(
+            `SELECT weight, reps FROM set_logs 
+             WHERE exercise_id = ? AND completed = 1 
+             ORDER BY id DESC LIMIT 1`,
+            [ex.exercise_id]
+          );
+
+          // Fetch recent history logs for the history tab
+          const historyLogs = await db.getAllAsync<{ date: string; weight: number; reps: number }>(
+            `SELECT ws.local_date as date, sl.weight, sl.reps 
+             FROM set_logs sl
+             JOIN workout_sessions ws ON sl.session_id = ws.id
+             WHERE sl.exercise_id = ? AND sl.completed = 1 AND ws.status = 'completed'
+             ORDER BY sl.id DESC LIMIT 5`,
+            [ex.exercise_id]
+          );
+
+          // If resumed, load existing set logs
+          const loggedSets = isResumed 
+            ? await db.getAllAsync<any>(
+                `SELECT * FROM set_logs WHERE session_id = ? AND exercise_id = ? ORDER BY set_number ASC`,
+                [sId, ex.exercise_id]
+              )
+            : [];
+
+          const setsCount = Math.max(ex.sets_target || 3, loggedSets.length);
+          const sets = Array.from({ length: setsCount }).map((_, setIdx) => {
+            const existingSet = loggedSets[setIdx];
+            return {
+              id: existingSet?.id,
+              weight: existingSet ? existingSet.weight.toString() : (prevLog ? prevLog.weight.toString() : ''),
+              reps: existingSet ? existingSet.reps.toString() : (prevLog ? prevLog.reps.toString() : ex.reps_target.toString()),
+              completed: existingSet ? existingSet.completed === 1 : false,
+              previousWeight: prevLog ? prevLog.weight.toString() : '-',
+              previousReps: prevLog ? prevLog.reps.toString() : '-',
+              logId: existingSet?.id,
+            };
+          });
+
+          workoutExercises.push({
+            id: ex.id || i,
+            exercise_id: ex.exercise_id,
+            exercise_name: ex.exercise_name || ex.name,
+            primary_muscle: ex.primary_muscle,
+            sets_target: ex.sets_target || 3,
+            reps_target: ex.reps_target || 10,
+            rest_seconds: ex.rest_seconds || 90,
+            image_url: ex.image_url || '',
+            equipment: ex.equipment || '',
+            measure_type: ex.measure_type || 'reps',
+            instructions: ex.instructions || '',
+            historyLogs: historyLogs || [],
+            sets: sets,
+          });
+        }
+
+        setExercises(workoutExercises);
+
+        // Calculate initial duration
+        const elapsed = Math.max(0, Math.floor((Date.now() - new Date(startTime).getTime()) / 1000));
+        setDurationSec(elapsed);
+
+        // Start timer
+        durationIntervalRef.current = setInterval(() => {
+          setDurationSec(prev => prev + 1);
+        }, 1000);
+
+      } catch (e) {
+        console.error(e);
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    initWorkout();
+
+    return () => {
+      if (durationIntervalRef.current) clearInterval(durationIntervalRef.current);
+      stopTimer();
+    };
+  }, [routineId, paramSessionId]);
+
+  const handleCancel = () => {
+    Alert.alert(
+      t('cancel_workout', { default: 'Hủy Buổi Tập?' }),
+      t('cancel_message', { default: 'Tiến trình của buổi tập này sẽ không được lưu.' }),
+      [
+        { text: t('keep_training', { default: 'Tiếp Tục Tập' }), style: 'cancel' },
+        {
+          text: t('cancel_workout', { default: 'Hủy Buổi Tập' }),
+          style: 'destructive',
+          onPress: async () => {
+            if (sessionId) {
+              const db = await getDatabase();
+              await db.runAsync(
+                "UPDATE workout_sessions SET status = 'cancelled', end_time = ? WHERE id = ?",
+                [new Date().toISOString(), sessionId]
+              );
+            }
+            router.back();
+          },
+        },
+      ]
+    );
+  };
+
+  const handleAddSet = (exIdx: number) => {
+    if (exercises.length === 0 || exIdx < 0 || exIdx >= exercises.length) return;
+    playSFX('bop_high').catch(() => {});
+    const currentEx = exercises[exIdx];
+    
+    const lastSet = currentEx.sets[currentEx.sets.length - 1];
+    const newSet = {
+      weight: lastSet ? lastSet.weight : '',
+      reps: lastSet ? lastSet.reps : currentEx.reps_target.toString(),
+      completed: false,
+      previousWeight: lastSet ? lastSet.weight : '-',
+      previousReps: lastSet ? lastSet.reps : '-',
+    };
+
+    const updated = [...exercises];
+    updated[exIdx].sets.push(newSet);
+    setExercises(updated);
+  };
+
+  const handleDeleteSet = async (exIdx: number, setIdx: number) => {
+    if (!sessionId) return;
+    
+    const db = await getDatabase();
+    const currentEx = exercises[exIdx];
+
+    const updated = [...exercises];
+    updated[exIdx].sets = updated[exIdx].sets.filter((_, idx) => idx !== setIdx);
+    setExercises(updated);
+
+    await db.runAsync(
+      'DELETE FROM set_logs WHERE session_id = ? AND exercise_id = ? AND set_number = ?',
+      [sessionId, currentEx.exercise_id, setIdx + 1]
+    );
+    await db.runAsync(
+      'UPDATE set_logs SET set_number = set_number - 1 WHERE session_id = ? AND exercise_id = ? AND set_number > ?',
+      [sessionId, currentEx.exercise_id, setIdx + 1]
+    );
+  };
+
+  const handleUpdateSetField = async (exIdx: number, setIndex: number, field: 'weight' | 'reps', value: string) => {
+    const updated = [...exercises];
+    updated[exIdx] = {
+      ...updated[exIdx],
+      sets: updated[exIdx].sets.map((s, idx) => {
+        if (idx === setIndex) {
+          return { ...s, [field]: value };
+        }
+        return s;
+      }),
+    };
+
+    const oldValue = exercises[exIdx].sets[setIndex][field];
+    const isFirstSet = setIndex === 0;
+    const syncedIndices: number[] = [];
+
+    if (isFirstSet) {
+      updated[exIdx].sets = updated[exIdx].sets.map((s, idx) => {
+        if (idx > 0) {
+          const currentVal = s[field];
+          if (
+            currentVal === '' ||
+            currentVal === '0' ||
+            currentVal === oldValue
+          ) {
+            syncedIndices.push(idx);
+            return { ...s, [field]: value };
+          }
+        }
+        return s;
+      });
+    }
+
+    setExercises(updated);
+
+    if (sessionId) {
+      const db = await getDatabase();
+      const currentEx = updated[exIdx];
+
+      const saveSetToDb = async (sIdx: number) => {
+        const setObj = currentEx.sets[sIdx];
+        const wVal = parseFloat(setObj.weight) || 0;
+        const rVal = parseInt(setObj.reps, 10) || 0;
+
+        const existing = await db.getFirstAsync<{ id: number }>(
+          'SELECT id FROM set_logs WHERE session_id = ? AND exercise_id = ? AND set_number = ?',
+          [sessionId, currentEx.exercise_id, sIdx + 1]
+        );
+
+        if (existing) {
+          await db.runAsync(
+            'UPDATE set_logs SET weight = ?, reps = ? WHERE id = ?',
+            [wVal, rVal, existing.id]
+          );
+          (setObj as any).logId = existing.id;
+        } else {
+          const result = await db.runAsync(
+            `INSERT INTO set_logs (session_id, exercise_id, set_number, weight, reps, completed, rest_time) 
+             VALUES (?, ?, ?, ?, ?, 0, ?)`,
+            [sessionId, currentEx.exercise_id, sIdx + 1, wVal, rVal, currentEx.rest_seconds]
+          );
+          (setObj as any).logId = result.lastInsertRowId;
+        }
+      };
+
+      // Save edited set
+      await saveSetToDb(setIndex);
+
+      // Save all synced sets
+      for (const idx of syncedIndices) {
+        await saveSetToDb(idx);
+      }
+    }
+  };
+
+  const handleToggleSetComplete = async (exIdx: number, setIndex: number) => {
+    if (!sessionId) return;
+    
+    const currentEx = exercises[exIdx];
+    const currentSet = currentEx.sets[setIndex];
+    const newCompletedState = !currentSet.completed;
+
+    // 1. Instant Haptics feedback (Sync) — SFX moved to SetInputRow for zero-delay
+    if (newCompletedState) {
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    }
+
+    // 2. Instant UI state update (Sync)
+    const updated = [...exercises];
+    updated[exIdx].sets[setIndex].completed = newCompletedState;
+    setExercises(updated);
+
+    // 3. Instant Timer start/stop (Sync)
+    if (newCompletedState) {
+      startTimer(currentEx.rest_seconds);
+    } else {
+      stopTimer();
+    }
+
+    // 4. Deferred Background DB Operations (Async)
+    try {
+      const db = await getDatabase();
+      const wVal = parseFloat(currentSet.weight) || 0;
+      const rVal = parseInt(currentSet.reps, 10) || 0;
+
+      // Check if it already exists
+      const existing = await db.getFirstAsync<{ id: number }>(
+        'SELECT id FROM set_logs WHERE session_id = ? AND exercise_id = ? AND set_number = ?',
+        [sessionId, currentEx.exercise_id, setIndex + 1]
+      );
+
+      if (existing) {
+        await db.runAsync(
+          'UPDATE set_logs SET completed = ?, weight = ?, reps = ? WHERE id = ?',
+          [newCompletedState ? 1 : 0, wVal, rVal, existing.id]
+        );
+        (currentSet as any).logId = existing.id;
+      } else {
+        const result = await db.runAsync(
+          `INSERT INTO set_logs (session_id, exercise_id, set_number, weight, reps, completed, rest_time) 
+           VALUES (?, ?, ?, ?, ?, ?, ?)`,
+          [sessionId, currentEx.exercise_id, setIndex + 1, wVal, rVal, newCompletedState ? 1 : 0, currentEx.rest_seconds]
+        );
+        (currentSet as any).logId = result.lastInsertRowId;
+      }
+    } catch (dbErr) {
+      console.error('Error saving completed set to database:', dbErr);
+    }
+  };
+
+
+
+  const adjustRestTime = (exIdx: number, amount: number) => {
+    if (exercises.length === 0 || exIdx < 0 || exIdx >= exercises.length) return;
+    const updated = [...exercises];
+    const currentRest = updated[exIdx].rest_seconds;
+    updated[exIdx].rest_seconds = Math.max(10, currentRest + amount);
+    setExercises(updated);
+  };
+
+  const openExerciseMenu = (exercise: WorkoutExercise, index: number) => {
+    if (Platform.OS !== 'web') {
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    }
+    setMenuExercise({ exercise, index });
+    setMenuVisible(true);
+  };
+
+  const handleOpenEditModal = () => {
+    if (!menuExercise) return;
+    setEditSets(menuExercise.exercise.sets.length.toString());
+    const targetReps = menuExercise.exercise.sets[0]?.reps || menuExercise.exercise.reps_target.toString();
+    setEditReps(targetReps);
+    setEditRest(menuExercise.exercise.rest_seconds.toString());
+    
+    setMenuVisible(false);
+    setTimeout(() => {
+      setEditModalVisible(true);
+    }, 150);
+  };
+
+  const handleSaveEdit = () => {
+    if (!menuExercise) return;
+    const setsCount = Math.max(1, parseInt(editSets, 10) || 1);
+    const repsVal = editReps || '10';
+    const restVal = Math.max(0, parseInt(editRest, 10) || 90);
+    
+    const exIdx = menuExercise.index;
+    const currentEx = exercises[exIdx];
+    
+    let updatedSets = [...currentEx.sets];
+    if (setsCount < updatedSets.length) {
+      updatedSets = updatedSets.slice(0, setsCount);
+    } else if (setsCount > updatedSets.length) {
+      const prevLog = updatedSets[updatedSets.length - 1];
+      const additionalCount = setsCount - updatedSets.length;
+      for (let i = 0; i < additionalCount; i++) {
+        updatedSets.push({
+          weight: prevLog ? prevLog.weight : '',
+          reps: repsVal,
+          completed: false,
+          previousWeight: prevLog ? prevLog.previousWeight : '-',
+          previousReps: prevLog ? prevLog.previousReps : '-',
+        });
+      }
+    } else {
+      updatedSets = updatedSets.map(s => ({ ...s, reps: s.completed ? s.reps : repsVal }));
+    }
+
+    const updated = [...exercises];
+    updated[exIdx].rest_seconds = restVal;
+    updated[exIdx].sets = updatedSets;
+    setExercises(updated);
+    
+    setEditModalVisible(false);
+    setMenuExercise(null);
+  };
+
+  const handleConfirmRemoveExercise = () => {
+    if (!menuExercise) return;
+    const exIdx = menuExercise.index;
+    setDeleteConfirmVisible(false);
+    
+    setTimeout(() => {
+      const performRemove = async () => {
+        const db = await getDatabase();
+        const exToRemove = exercises[exIdx];
+        if (sessionId) {
+          await db.runAsync(
+            'DELETE FROM set_logs WHERE session_id = ? AND exercise_id = ?',
+            [sessionId, exToRemove.exercise_id]
+          );
+        }
+        setExercises(prev => prev.filter((_, idx) => idx !== exIdx));
+        setMenuExercise(null);
+      };
+      performRemove();
+    }, 150);
+  };
+
+  const setExerciseTab = (idx: number, tab: 'guide' | 'history') => {
+    setExerciseTabs(prev => ({ ...prev, [idx]: tab }));
+  };
+
+  const handleRemoveExercise = (exIdx: number) => {
+    const ex = exercises[exIdx];
+    setMenuExercise({ exercise: ex, index: exIdx });
+    setDeleteConfirmVisible(true);
+  };
+
+  const handleFinishWorkout = async () => {
+    const hasAnyCompleted = exercises.some(ex => ex.sets.some(s => s.completed));
+    if (!hasAnyCompleted) {
+      Alert.alert(t('no_exercises_completed', { default: 'Chưa Hoàn Thành Bài Tập Nào' }), t('no_exercises_message', { default: 'Vui lòng hoàn thành ít nhất một hiệp trước khi kết thúc.' }));
+      return;
+    }
+
+    // Check if there are incomplete sets
+    let completedSetsCount = 0;
+    let incompleteSetsCount = 0;
+    exercises.forEach(ex => {
+      ex.sets.forEach(s => {
+        if (s.completed) {
+          completedSetsCount++;
+        } else {
+          incompleteSetsCount++;
+        }
+      });
+    });
+
+    if (incompleteSetsCount > 0) {
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {});
+      playSFX('bam_error').catch(() => {});
+      setIncompleteStats({ completed: completedSetsCount, remaining: incompleteSetsCount });
+      setIncompleteConfirmVisible(true);
+      return;
+    }
+
+    await runFinishWorkout();
+  };
+
+  const runFinishWorkout = async () => {
+    setDbLoading(true);
+    try {
+      if (durationIntervalRef.current) clearInterval(durationIntervalRef.current);
+      stopTimer();
+
+      // Calculate stats (Sync)
+      let vol = 0;
+      let sets = 0;
+      let reps = 0;
+      exercises.forEach(ex => {
+        ex.sets.forEach(s => {
+          if (s.completed) {
+            const w = parseFloat(s.weight) || 0;
+            const r = parseInt(s.reps, 10) || 0;
+            vol += w * r;
+            sets += 1;
+            reps += r;
+          }
+        });
+      });
+      setTotalVolume(Math.round(vol));
+      setTotalSets(sets);
+      setTotalReps(reps);
+
+      // Transition to completion screen IMMEDIATELY
+      setIsFinished(true);
+
+      // Fetch profile before completeWorkout (Async, running in background)
+      try {
+        const initialProfile = await getUserProfile();
+        setProfileBefore(initialProfile);
+      } catch (profileErr) {
+        console.error('Failed to load user profile before completion:', profileErr);
+      }
+
+      const res = await completeWorkout(sessionId!);
+      setXpEarned(res.xpEarned);
+      setLeveledUp(res.leveledUp);
+      setNewLevel(res.newLevel);
+      if (res.prs) {
+        setSessionPRs(res.prs);
+      }
+      try {
+        const profileData = await getUserProfile();
+        setUserProfile(profileData);
+      } catch (profileErr) {
+        console.error('Failed to load user profile on completion:', profileErr);
+      }
+    } catch (e) {
+      console.error(e);
+    } finally {
+      setDbLoading(false);
+    }
+  };
+
+  const formatTimer = (seconds: number) => {
+    const mins = Math.floor(seconds / 60);
+    const secs = seconds % 60;
+    return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
+  };
+
+  if (loading && !isFinished) {
+    return <ActiveWorkoutSkeleton />;
+  }
+
+  // Celebration Screen
+  if (isFinished) {
+    const finishTime = (() => {
+      const now = new Date();
+      return `${now.getHours().toString().padStart(2, '0')}:${now.getMinutes().toString().padStart(2, '0')}`;
+    })();
+
+    const bestSet = (() => {
+      let best: any = null;
+      exercises.forEach(ex => {
+        ex.sets.forEach(s => {
+          if (s.completed) {
+            const w = parseFloat(s.weight) || 0;
+            const r = parseInt(s.reps, 10) || 0;
+            if (!best || w > best.weight || (w === best.weight && r > best.reps)) {
+              best = { exerciseName: ex.exercise_name, weight: w, reps: r };
+            }
+          }
+        });
+      });
+      return best;
+    })();
+
+    return (
+      <SafeAreaView style={styles.finishedContainer}>
+        <ScrollView 
+          contentContainerStyle={styles.finishedScrollContent}
+          showsVerticalScrollIndicator={false}
+          style={{ width: '100%' }}
+        >
+          {/* Top Completion Visual Area */}
+          <Animated.View entering={FadeInDown.duration(300)} style={styles.completionHeaderArea}>
+            <CompletionRing />
+            
+            <Text style={styles.premiumSavedLabel}>{language === 'vi' ? 'Buổi tập đã lưu' : 'Workout saved'}</Text>
+            <Text style={styles.premiumWorkoutName}>{routineName || (language === 'vi' ? 'Buổi tập tự do' : 'Blank Workout')}</Text>
+            <Text style={styles.premiumWorkoutMeta}>
+              {language === 'vi' ? 'Hôm nay' : 'Today'} · {finishTime} · {Math.max(1, Math.round(durationSec / 60))} {language === 'vi' ? 'phút' : 'mins'}
+            </Text>
+          </Animated.View>
+
+          {/* Stats Report Card (2x2 Grid) */}
+          <Animated.View entering={FadeInDown.duration(300).delay(100)} style={styles.premiumReportCard}>
+            <View style={styles.premiumStatRow}>
+              <View style={styles.premiumStatCol}>
+                <CountUpText value={Math.max(1, Math.round(durationSec / 60))} style={styles.premiumStatVal} suffix="" />
+                <Text style={styles.premiumStatLabel}>{language === 'vi' ? 'Thời gian' : 'Duration'}</Text>
+              </View>
+              <View style={styles.premiumVerticalDivider} />
+              <View style={styles.premiumStatCol}>
+                <CountUpText 
+                  value={totalVolume} 
+                  formatter={(v) => v >= 1000 ? `${(v / 1000).toFixed(1)}k` : Math.round(v).toLocaleString()} 
+                  style={styles.premiumStatVal} 
+                  suffix=" kg" 
+                />
+                <Text style={styles.premiumStatLabel}>{language === 'vi' ? 'Tổng tạ' : 'Volume'}</Text>
+              </View>
+            </View>
+            <View style={styles.premiumStatDivider} />
+            <View style={styles.premiumStatRow}>
+              <View style={styles.premiumStatCol}>
+                <CountUpText value={totalSets} style={styles.premiumStatVal} />
+                <Text style={styles.premiumStatLabel}>{language === 'vi' ? 'Tổng set' : 'Total sets'}</Text>
+              </View>
+              <View style={styles.premiumVerticalDivider} />
+              <View style={styles.premiumStatCol}>
+                <CountUpText value={totalReps} style={styles.premiumStatVal} />
+                <Text style={styles.premiumStatLabel}>{language === 'vi' ? 'Tổng reps' : 'Total reps'}</Text>
+              </View>
+            </View>
+          </Animated.View>
+
+          {dbLoading ? (
+            <Animated.View entering={FadeIn.duration(200)} style={styles.dbLoadingContainer}>
+              <ActivityIndicator size="small" color="#D4AF37" style={{ marginBottom: 12 }} />
+              <Text style={styles.dbLoadingText}>
+                {language === 'vi' ? 'Đang cập nhật thành tích...' : 'Calculating achievements...'}
+              </Text>
+            </Animated.View>
+          ) : (
+            <Animated.View entering={FadeIn.duration(400)} style={{ width: '100%', alignItems: 'center' }}>
+              {/* Progress / XP Card */}
+              {xpEarned > 0 && (
+                <PremiumProgressCard
+                  initialLevel={profileBefore ? profileBefore.level : (leveledUp ? newLevel - 1 : newLevel)}
+                  initialXp={profileBefore ? profileBefore.xp : Math.max(0, (userProfile?.xp || 0) - xpEarned)}
+                  xpEarned={xpEarned}
+                  newLevel={newLevel}
+                  newXP={userProfile?.xp || 0}
+                  leveledUp={leveledUp}
+                  language={language}
+                />
+              )}
+
+              {/* Level Up Notification Card */}
+              {leveledUp && (
+                <Animated.View
+                  entering={FadeInDown.duration(400).delay(200)}
+                  style={styles.premiumLevelUpSummaryCard}
+                >
+                  <LinearGradient
+                    colors={['rgba(255, 255, 255, 0.08)', 'rgba(17, 17, 17, 0.95)']}
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 1, y: 1 }}
+                    style={styles.premiumLevelUpSummaryCardGradient}
+                  >
+                    <View style={styles.levelUpIconCircle}>
+                      <Sparkles size={18} color="#D4AF37" fill="#D4AF37" />
+                    </View>
+                    <View style={{ flex: 1, marginLeft: 14 }}>
+                      <Text style={styles.unlockedHeaderLabel}>
+                        {language === 'vi' ? 'LÊN CẤP' : 'LEVEL UP'}
+                      </Text>
+                      <Text style={styles.unlockedTitleLabel}>
+                        Level {newLevel} · {getRankTitle(newLevel)}
+                      </Text>
+                    </View>
+                  </LinearGradient>
+                </Animated.View>
+              )}
+
+              {/* Highlight / PR Card */}
+              <PremiumPRCard
+                sessionPRs={sessionPRs}
+                bestSet={bestSet}
+                routineName={routineName}
+                totalSets={totalSets}
+                language={language}
+              />
+
+              {/* Workout Memory Photo Card */}
+              <Animated.View entering={FadeInDown.duration(300).delay(100)} style={styles.photoSection}>
+                {photoUri ? (
+                  <Animated.View entering={FadeIn.duration(300)} style={styles.photoMemoryContainer}>
+                    <Image source={{ uri: photoUri }} style={styles.photoMemoryImage} />
+                    <LinearGradient
+                      colors={['transparent', 'rgba(5, 5, 5, 0.85)']}
+                      style={styles.photoOverlayGradient}
+                    />
+                    <View style={styles.photoOverlayContent}>
+                      <Text style={styles.photoOverlayTitle}>{routineName || (language === 'vi' ? 'Buổi tập' : 'Session')}</Text>
+                      <Text style={styles.photoOverlaySub}>{language === 'vi' ? 'Đã lưu vào bộ nhớ kỷ niệm' : 'Saved to workout memory'}</Text>
+                    </View>
+                    <TouchableOpacity style={styles.deletePhotoPill} onPress={handleDeletePhoto}>
+                      <X size={12} color="#FFFFFF" />
+                    </TouchableOpacity>
+                  </Animated.View>
+                ) : (
+                  <Animated.View entering={FadeIn.duration(300)} style={styles.photoMemoryCard}>
+                    <View style={styles.photoCardTextContainer}>
+                      <Text style={styles.photoCardTitle}>{language === 'vi' ? 'Kỷ niệm buổi tập' : 'Workout Memory'}</Text>
+                      <Text style={styles.photoCardSub}>{language === 'vi' ? 'Lưu lại một khoảnh khắc sau buổi tập.' : 'Save a post-workout moment.'}</Text>
+                    </View>
+                    <TouchableOpacity style={styles.premiumAddPhotoPill} onPress={handlePickPhoto} activeOpacity={0.7}>
+                      <Camera size={14} color="#050505" style={{ marginRight: 6 }} />
+                      <Text style={styles.premiumAddPhotoPillText}>{language === 'vi' ? 'Thêm ảnh' : 'Add Photo'}</Text>
+                    </TouchableOpacity>
+                  </Animated.View>
+                )}
+              </Animated.View>
+
+              {/* Workout Notes Card */}
+              <Animated.View entering={FadeInDown.duration(300).delay(150)} style={styles.notesSection}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: Spacing.sm }}>
+                  <FileText size={16} color="#A3A3A3" style={{ marginRight: 6 }} />
+                  <Text style={styles.notesSectionTitle}>{language === 'vi' ? 'Ghi chú buổi tập' : 'Workout Notes'}</Text>
+                </View>
+                <TextInput
+                  style={styles.notesInput}
+                  placeholder={language === 'vi' ? 'Hôm nay tập thế nào? Cảm giác sức mạnh...' : 'How was the workout? Feel of strength...'}
+                  placeholderTextColor="#6B6B6B"
+                  multiline
+                  value={notesText}
+                  onChangeText={setNotesText}
+                  onBlur={async () => {
+                    if (sessionId) {
+                      const res = await updateWorkoutSessionNotes(sessionId, notesText);
+                      if (res.leveledUp) {
+                        setLeveledUp(true);
+                        setNewLevel(res.newLevel);
+                      }
+                      if (res.xpEarned > 0) {
+                        setXpEarned(prev => prev + res.xpEarned);
+                      }
+                    }
+                  }}
+                  maxLength={200}
+                />
+              </Animated.View>
+
+              {/* Premium Actions Area */}
+              <Animated.View entering={FadeInDown.duration(300).delay(200)} style={styles.premiumActionArea}>
+                <TouchableOpacity 
+                  style={styles.premiumPrimaryBtn} 
+                  onPress={() => {
+                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                    router.replace('/');
+                  }}
+                  activeOpacity={0.85}
+                >
+                  <Text style={styles.premiumPrimaryBtnText}>{language === 'vi' ? 'Hoàn tất' : 'Done'}</Text>
+                </TouchableOpacity>
+                
+                <TouchableOpacity 
+                  style={styles.premiumSecondaryBtn} 
+                  onPress={() => {
+                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                    router.push({ pathname: '/workout-detail', params: { id: sessionId } });
+                  }}
+                  activeOpacity={0.85}
+                >
+                  <Text style={styles.premiumSecondaryBtnText}>{language === 'vi' ? 'Xem chi tiết' : 'View Details'}</Text>
+                </TouchableOpacity>
+              </Animated.View>
+            </Animated.View>
+          )}
+        </ScrollView>
+      </SafeAreaView>
+    );
+  }
+
+  const totalSetsCount = exercises.reduce((sum, ex) => sum + ex.sets.length, 0);
+  const completedSetsCount = exercises.reduce((sum, ex) => sum + ex.sets.filter(s => s.completed).length, 0);
+  const progressPercent = totalSetsCount > 0 ? (completedSetsCount / totalSetsCount) * 100 : 0;
+
+  return (
+    <ScreenTransition preset="spring">
+      <SafeAreaView style={{ flex: 1 }}>
+        <Animated.View entering={FadeIn.duration(300)} style={{ flex: 1 }}>
+          {/* Top Header */}
+      <View style={styles.header}>
+        <TouchableOpacity style={styles.closeBtn} onPress={handleCancel}>
+          <X size={24} color={Colors.text} />
+        </TouchableOpacity>
+        <View style={styles.headerTitleContainer}>
+          <Text style={styles.routineTitle} numberOfLines={1}>
+            {translateRoutineName(routineName, language)}
+          </Text>
+          <Text style={styles.timer}>{formatTimer(durationSec)}</Text>
+        </View>
+        <TouchableOpacity style={styles.finishHeaderBtn} onPress={handleFinishWorkout}>
+          <Check size={24} color={Colors.text} strokeWidth={2.8} />
+        </TouchableOpacity>
+      </View>
+
+      {/* Progress Line */}
+      <View style={styles.progressBarTrack}>
+        <View style={[styles.progressBarFill, { width: `${progressPercent}%` }]} />
+      </View>
+
+      {/* Dynamic Set Completion Banner */}
+      {totalSetsCount > 0 && (
+        <View style={{
+          flexDirection: 'row',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          paddingHorizontal: Spacing.lg,
+          paddingVertical: Spacing.sm,
+          backgroundColor: '#121214',
+          borderBottomWidth: 1,
+          borderBottomColor: 'rgba(255, 255, 255, 0.05)',
+        }}>
+          <Text style={{
+            color: '#8E8E93',
+            fontSize: FontSize.xs,
+            fontWeight: '600',
+            letterSpacing: 0.5,
+          }}>
+            {Math.round(progressPercent)}% {language === 'vi' ? 'HOÀN THÀNH' : 'COMPLETED'}
+          </Text>
+          <Text style={{
+            color: completedSetsCount === totalSetsCount ? '#34C759' : Colors.gold,
+            fontSize: FontSize.xs,
+            fontWeight: '700',
+            letterSpacing: 0.5,
+          }}>
+            {completedSetsCount === totalSetsCount 
+              ? (language === 'vi' ? '🎉 SẴN SÀNG CÁN ĐÍCH!' : '🎉 READY TO FINISH!')
+              : (language === 'vi' 
+                  ? `CÒN LẠI ${totalSetsCount - completedSetsCount} HIỆP` 
+                  : `ONLY ${totalSetsCount - completedSetsCount} SETS LEFT`)}
+          </Text>
+        </View>
+      )}
+
+      <ScrollView contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled">
+        {exercises.map((exercise, exIdx) => {
+          const isLongTitle = translateExerciseName(exercise.exercise_name, language).length > 16;
+          const fontSize = isLongTitle ? 20 : 24;
+          const lineHeight = isLongTitle ? 24 : 28;
+
+          return (
+            <Animated.View
+              key={exercise.exercise_id + '-' + exIdx}
+              entering={FadeInDown.duration(300)}
+              style={[styles.exerciseContainer, { marginBottom: Spacing.xl + 8 }]}
+            >
+              {/* Exercise Header */}
+              <View style={styles.premiumExHeader}>
+                <View style={{ flex: 1, marginRight: 12 }}>
+                  <Text 
+                    numberOfLines={2} 
+                    ellipsizeMode="tail" 
+                    style={[styles.exName, { fontSize, lineHeight }]}
+                  >
+                    {translateExerciseName(exercise.exercise_name, language) || (language === 'vi' ? 'Bài tập chưa đặt tên' : 'Unnamed Exercise')}
+                  </Text>
+                  <Text style={styles.exMuscle}>
+                    {t(exercise.primary_muscle) || (language === 'vi' ? 'Cơ bản' : 'General')}
+                    {exercise.equipment ? ` • ${t(exercise.equipment)}` : ''}
+                  </Text>
+                </View>
+                <TouchableOpacity
+                  onPress={() => openExerciseMenu(exercise, exIdx)}
+                  style={styles.ellipsisMenuBtn}
+                  activeOpacity={0.7}
+                >
+                  <MoreHorizontal size={20} color="#A3A3A3" />
+                </TouchableOpacity>
+              </View>
+
+              {/* Collapsible Technique Preview */}
+              <ExerciseMediaPreview
+                imageUrl={exercise.image_url}
+                isExpanded={!!expandedMedia[exIdx]}
+                onToggle={() => handleToggleMedia(exIdx)}
+                language={language}
+              />
+
+              {/* Rest Time Customization & Plate Calculator */}
+              <View style={styles.restConfigRow}>
+                <View style={styles.restConfigLeft}>
+                  <Timer size={16} color={Colors.textSecondary} />
+                  <Text style={styles.restConfigLabel}>{language === 'vi' ? 'Nghỉ:' : 'Rest:'}</Text>
+                  <View style={styles.restConfigControls}>
+                    <TouchableOpacity onPress={() => adjustRestTime(exIdx, -10)} style={styles.restConfigBtn}>
+                      <Minus size={14} color={Colors.text} />
+                    </TouchableOpacity>
+                    <Text style={styles.restConfigVal}>{exercise.rest_seconds}s</Text>
+                    <TouchableOpacity onPress={() => adjustRestTime(exIdx, 10)} style={styles.restConfigBtn}>
+                      <Plus size={14} color={Colors.text} />
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              </View>
+
+              {/* Set Tracker Table Header */}
+              <View style={styles.tableHeader}>
+                <Text style={[styles.tableLabel, { width: 45, textAlign: 'center' }]}>{t('set', { default: 'HIỆP' })}</Text>
+                <Text style={[styles.tableLabel, { flex: 2.2, textAlign: 'center' }]}>{t('previous', { default: 'LẦN TRƯỚC' })}</Text>
+                <Text style={[styles.tableLabel, { flex: 1.5, textAlign: 'center' }]}>{exercise.measure_type === 'time' ? '' : t('kg', { default: 'KG' })}</Text>
+                <View style={{ width: 12 }} />
+                <Text style={[styles.tableLabel, { flex: 1.5, textAlign: 'center' }]}>{exercise.measure_type === 'time' ? t('sec', { default: 'GIÂY' }) : t('reps', { default: 'LẦN' })}</Text>
+                <Text style={[styles.tableLabel, { width: 32, marginLeft: 12, textAlign: 'center' }]}>✓</Text>
+              </View>
+
+              {/* Set Rows */}
+              {exercise.sets.map((set, setIdx) => (
+                <SetInputRow
+                  key={setIdx}
+                  setNumber={setIdx + 1}
+                  weight={set.weight}
+                  reps={set.reps}
+                  completed={set.completed}
+                  onWeightChange={(val) => handleUpdateSetField(exIdx, setIdx, 'weight', val)}
+                  onRepsChange={(val) => handleUpdateSetField(exIdx, setIdx, 'reps', val)}
+                  onComplete={() => handleToggleSetComplete(exIdx, setIdx)}
+                  onDelete={() => handleDeleteSet(exIdx, setIdx)}
+                  previousWeight={set.previousWeight}
+                  previousReps={set.previousReps}
+                  isTime={exercise.measure_type === 'time'}
+                />
+              ))}
+
+              {/* Add Set Button */}
+              <TouchableOpacity style={styles.addSetBtn} onPress={() => handleAddSet(exIdx)} activeOpacity={0.7}>
+                <Plus size={16} color={Colors.textSecondary} />
+                <Text style={styles.addSetBtnText}>{t('add_set', { default: 'Thêm Hiệp' })}</Text>
+              </TouchableOpacity>
+            </Animated.View>
+          );
+        })}
+
+        {/* Add New Exercise Button */}
+        {exercises.length > 0 && (
+          <TouchableOpacity 
+            style={styles.addExerciseGeneralBtn} 
+            onPress={() => { playSFX('beew_expand').catch(() => {}); setAddExerciseModalVisible(true); }}
+            activeOpacity={0.7}
+          >
+            <Plus size={16} color={Colors.textSecondary} />
+            <Text style={styles.addExerciseGeneralBtnText}>
+              {language === 'vi' ? 'Thêm bài tập mới' : 'Add new exercise'}
+            </Text>
+          </TouchableOpacity>
+        )}
+
+        {/* Empty Session View */}
+        {exercises.length === 0 && (
+          <View style={styles.emptySessionContainer}>
+            <Dumbbell size={48} color={Colors.textTertiary} style={styles.emptySessionIcon} />
+            <Text style={styles.emptySessionTitle}>
+              {language === 'vi' ? 'Buổi tập trống' : 'Empty Workout'}
+            </Text>
+            <Text style={styles.emptySessionText}>
+              {language === 'vi' 
+                ? 'Hãy bắt đầu thêm các bài tập bạn muốn vào danh sách tập luyện.' 
+                : 'Start adding exercises you want to perform during this session.'}
+            </Text>
+            <TouchableOpacity
+              style={styles.addExBtnEmpty}
+              onPress={() => { playSFX('beew_expand').catch(() => {}); setAddExerciseModalVisible(true); }}
+              activeOpacity={0.8}
+            >
+              <Plus size={18} color="#050505" style={{ marginRight: 6 }} />
+              <Text style={styles.addExBtnEmptyText}>
+                {language === 'vi' ? 'Thêm bài tập' : 'Add Exercise'}
+              </Text>
+            </TouchableOpacity>
+          </View>
+        )}
+      </ScrollView>
+
+      {/* Rest Timer Widget - Floating overlay */}
+      <RestTimerWidget />
+
+      <SwapExerciseSheet
+        visible={swapModalVisible}
+        onClose={() => setSwapModalVisible(false)}
+        currentExercise={swapTargetExercise}
+        onSelectExercise={handleSelectSwapExercise}
+        language={language}
+      />
+
+      <AddExerciseSheet
+        visible={addExerciseModalVisible}
+        onClose={() => setAddExerciseModalVisible(false)}
+        onSelectExercises={handleSelectAddExercises}
+        language={language}
+      />
+
+
+
+      {/* Exercise Options Menu Sheet */}
+      <Modal
+        visible={menuVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setMenuVisible(false)}
+      >
+        <TouchableOpacity
+          style={styles.sheetOverlay}
+          activeOpacity={1}
+          onPress={() => setMenuVisible(false)}
+        >
+          <Animated.View entering={SlideInDown.springify().damping(28).stiffness(300).mass(0.4)} style={styles.sheetContainer}>
+            <TouchableOpacity activeOpacity={1} style={styles.sheetContent}>
+              <View style={styles.sheetDragHandle} />
+              <View style={styles.sheetHeader}>
+                <Text style={styles.sheetTitle} numberOfLines={1}>
+                  {menuExercise ? translateExerciseName(menuExercise.exercise.exercise_name, language) : ''}
+                </Text>
+                <TouchableOpacity onPress={() => setMenuVisible(false)}>
+                  <X size={20} color="#FFFFFF" />
+                </TouchableOpacity>
+              </View>
+
+              <View style={{ gap: 8, paddingBottom: 24 }}>
+                <TouchableOpacity
+                  style={styles.sheetOptionRow}
+                  onPress={() => {
+                    setMenuVisible(false);
+                    if (menuExercise) {
+                      setExerciseDetailId(menuExercise.exercise.exercise_id);
+                    }
+                  }}
+                >
+                  <Text style={styles.sheetOptionText}>
+                    {language === 'vi' ? 'Xem hướng dẫn kỹ thuật' : 'View technique guide'}
+                  </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={styles.sheetOptionRow}
+                  onPress={() => {
+                    setMenuVisible(false);
+                    setTimeout(() => {
+                      setHistorySheetVisible(true);
+                    }, 150);
+                  }}
+                >
+                  <Text style={styles.sheetOptionText}>
+                    {language === 'vi' ? 'Xem lịch sử tập luyện' : 'View training history'}
+                  </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={styles.sheetOptionRow}
+                  onPress={() => {
+                    setMenuVisible(false);
+                    if (menuExercise) {
+                      handleOpenSwapModal(menuExercise.exercise, menuExercise.index);
+                    }
+                  }}
+                >
+                  <Text style={styles.sheetOptionText}>
+                    {language === 'vi' ? 'Thay thế bài tập' : 'Swap exercise'}
+                  </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={styles.sheetOptionRow}
+                  onPress={handleOpenEditModal}
+                >
+                  <Text style={styles.sheetOptionText}>
+                    {language === 'vi' ? 'Sửa chỉ số' : 'Edit targets'}
+                  </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={[styles.sheetOptionRow, { borderBottomWidth: 0 }]}
+                  onPress={() => {
+                    setMenuVisible(false);
+                    setTimeout(() => {
+                      setDeleteConfirmVisible(true);
+                    }, 150);
+                  }}
+                >
+                  <Text style={[styles.sheetOptionText, { color: '#E0352B', fontWeight: 'bold' }]}>
+                    {language === 'vi' ? 'Xóa bài tập' : 'Delete exercise'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            </TouchableOpacity>
+          </Animated.View>
+        </TouchableOpacity>
+      </Modal>
+
+      {/* Quick target editor modal */}
+      <Modal
+        visible={editModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setEditModalVisible(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalContent}>
+            <Text style={styles.modalTitle}>
+              {language === 'vi' ? 'Sửa Chỉ Số Bài Tập' : 'Edit Exercise Targets'}
+            </Text>
+            {menuExercise && (
+              <Text style={styles.modalSub}>
+                {translateExerciseName(menuExercise.exercise.exercise_name, language)}
+              </Text>
+            )}
+
+            <View style={styles.inputGroup}>
+              <Text style={styles.inputLabel}>{language === 'vi' ? 'Số Hiệp (Sets)' : 'Sets Target'}</Text>
+              <TextInput
+                style={styles.textInput}
+                value={editSets}
+                onChangeText={setEditSets}
+                keyboardType="numeric"
+              />
+            </View>
+
+            <View style={styles.inputGroup}>
+              <Text style={styles.inputLabel}>
+                {menuExercise?.exercise.measure_type === 'time' 
+                  ? (language === 'vi' ? 'Số Giây (Secs)' : 'Seconds Target')
+                  : (language === 'vi' ? 'Số Lần (Reps)' : 'Reps Target')}
+              </Text>
+              <TextInput
+                style={styles.textInput}
+                value={editReps}
+                onChangeText={setEditReps}
+                keyboardType="numeric"
+              />
+            </View>
+
+            <View style={styles.inputGroup}>
+              <Text style={styles.inputLabel}>{language === 'vi' ? 'Nghỉ (Giây)' : 'Rest (Secs)'}</Text>
+              <TextInput
+                style={styles.textInput}
+                value={editRest}
+                onChangeText={setEditRest}
+                keyboardType="numeric"
+              />
+            </View>
+
+            <View style={styles.modalActions}>
+              <TouchableOpacity
+                style={[styles.modalBtn, styles.modalBtnPrimary]}
+                onPress={handleSaveEdit}
+              >
+                <Text style={styles.modalBtnTextPrimary}>{language === 'vi' ? 'Lưu Lại' : 'Save'}</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.modalBtn, styles.modalBtnSecondary]}
+                onPress={() => setEditModalVisible(false)}
+              >
+                <Text style={styles.modalBtnTextSecondary}>{language === 'vi' ? 'Hủy' : 'Cancel'}</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Exercise Deletion Confirmation Bottom Sheet */}
+      <Modal
+        visible={deleteConfirmVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setDeleteConfirmVisible(false)}
+      >
+        <TouchableOpacity
+          style={styles.sheetOverlay}
+          activeOpacity={1}
+          onPress={() => setDeleteConfirmVisible(false)}
+        >
+          <Animated.View entering={SlideInDown.springify().damping(28).stiffness(300).mass(0.4)} style={styles.sheetContainer}>
+            <TouchableOpacity activeOpacity={1} style={styles.sheetContent}>
+              <View style={styles.sheetDragHandle} />
+              
+              <View style={{ alignItems: 'center', paddingVertical: 12 }}>
+                <Text style={styles.deleteConfirmTitle}>
+                  {language === 'vi' ? 'Xác nhận xóa bài tập?' : 'Remove Exercise?'}
+                </Text>
+                <Text style={styles.deleteConfirmMessage}>
+                  {language === 'vi' 
+                    ? 'Bài tập và tất cả nhật ký hiệp tập liên quan sẽ bị xóa khỏi buổi tập hiện tại.' 
+                    : 'The exercise and all its logged sets will be removed from this workout.'}
+                </Text>
+              </View>
+
+              <View style={{ gap: 10, paddingBottom: 24, width: '100%' }}>
+                <TouchableOpacity
+                  style={styles.deleteBtnDestructive}
+                  onPress={handleConfirmRemoveExercise}
+                >
+                  <Text style={styles.deleteBtnDestructiveText}>
+                    {language === 'vi' ? 'Xóa bài tập' : 'Remove'}
+                  </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={styles.deleteBtnCancel}
+                  onPress={() => setDeleteConfirmVisible(false)}
+                >
+                  <Text style={styles.deleteBtnCancelText}>
+                    {language === 'vi' ? 'Hủy bỏ' : 'Cancel'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            </TouchableOpacity>
+          </Animated.View>
+        </TouchableOpacity>
+      </Modal>
+
+      {/* Exercise History Bottom Sheet */}
+      <Modal
+        visible={historySheetVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setHistorySheetVisible(false)}
+      >
+        <TouchableOpacity
+          style={styles.sheetOverlay}
+          activeOpacity={1}
+          onPress={() => setHistorySheetVisible(false)}
+        >
+          <Animated.View entering={SlideInDown.springify().damping(28).stiffness(300).mass(0.4)} style={styles.sheetContainer}>
+            <TouchableOpacity activeOpacity={1} style={styles.sheetContent}>
+              <View style={styles.sheetDragHandle} />
+              
+              <View style={styles.sheetHeader}>
+                <Text style={styles.sheetTitle} numberOfLines={1}>
+                  {language === 'vi' ? 'Lịch sử tập luyện' : 'Training History'}
+                </Text>
+                <TouchableOpacity onPress={() => setHistorySheetVisible(false)}>
+                  <X size={20} color="#FFFFFF" />
+                </TouchableOpacity>
+              </View>
+
+              <View style={{ paddingBottom: 32, maxHeight: 300 }}>
+                {menuExercise && menuExercise.exercise.historyLogs && menuExercise.exercise.historyLogs.length > 0 ? (
+                  <ScrollView showsVerticalScrollIndicator={false}>
+                    {menuExercise.exercise.historyLogs.map((log, lIdx) => (
+                      <View key={lIdx} style={styles.exHistoryRow}>
+                        <Text style={styles.exHistoryDate}>{log.date}</Text>
+                        <Text style={styles.exHistoryVal}>
+                          {menuExercise.exercise.measure_type === 'time' 
+                            ? `${log.reps}s` 
+                            : `${log.weight}kg x ${log.reps}`}
+                        </Text>
+                      </View>
+                    ))}
+                  </ScrollView>
+                ) : (
+                  <Text style={styles.exNoHistoryText}>
+                    {language === 'vi' ? 'Chưa có lịch sử tập luyện.' : 'No training history yet.'}
+                  </Text>
+                )}
+              </View>
+            </TouchableOpacity>
+          </Animated.View>
+        </TouchableOpacity>
+      </Modal>
+
+      {/* Photo Picker Bottom Sheet */}
+      <Modal
+        visible={photoSheetVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setPhotoSheetVisible(false)}
+      >
+        <TouchableOpacity
+          style={styles.sheetOverlay}
+          activeOpacity={1}
+          onPress={() => setPhotoSheetVisible(false)}
+        >
+          <Animated.View entering={SlideInDown.springify().damping(28).stiffness(300).mass(0.4)} style={styles.sheetContainer}>
+            <TouchableOpacity activeOpacity={1} style={styles.sheetContent}>
+              <View style={styles.sheetDragHandle} />
+              
+              <View style={styles.sheetHeader}>
+                <Text style={styles.sheetTitle} numberOfLines={1}>
+                  {language === 'vi' ? 'Kỷ niệm buổi tập' : 'Workout Memory'}
+                </Text>
+                <TouchableOpacity onPress={() => setPhotoSheetVisible(false)}>
+                  <X size={20} color="#FFFFFF" />
+                </TouchableOpacity>
+              </View>
+
+              <View style={{ gap: 8, paddingBottom: 24 }}>
+                <TouchableOpacity
+                  style={styles.sheetOptionRow}
+                  onPress={handleLaunchCamera}
+                >
+                  <Text style={styles.sheetOptionText}>
+                    {language === 'vi' ? 'Chụp ảnh mới' : 'Take Photo'}
+                  </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={styles.sheetOptionRow}
+                  onPress={handleLaunchLibrary}
+                >
+                  <Text style={styles.sheetOptionText}>
+                    {language === 'vi' ? 'Chọn từ thư viện' : 'Choose from Library'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            </TouchableOpacity>
+          </Animated.View>
+        </TouchableOpacity>
+      </Modal>
+
+      {/* Incomplete Workout Confirmation Sheet */}
+      <Modal
+        visible={incompleteConfirmVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setIncompleteConfirmVisible(false)}
+      >
+        <TouchableOpacity
+          style={styles.sheetOverlay}
+          activeOpacity={1}
+          onPress={() => setIncompleteConfirmVisible(false)}
+        >
+          <Animated.View entering={SlideInDown.springify().damping(28).stiffness(300).mass(0.4)} style={styles.sheetContainer}>
+            <TouchableOpacity activeOpacity={1} style={styles.sheetContent}>
+              <View style={styles.sheetDragHandle} />
+              
+              <View style={{ alignItems: 'center', paddingVertical: 12 }}>
+                <Text style={styles.deleteConfirmTitle}>
+                  {language === 'vi' ? 'Chưa hoàn thành buổi tập' : 'Workout Incomplete'}
+                </Text>
+                <Text style={styles.deleteConfirmMessage}>
+                  {language === 'vi' 
+                    ? 'Một số set vẫn chưa được đánh dấu hoàn thành. Bạn vẫn muốn lưu buổi tập này?' 
+                    : 'Some sets are not marked as completed. Do you still want to save this session?'}
+                </Text>
+
+                {/* Summary Box */}
+                <View style={{ backgroundColor: 'rgba(255,255,255,0.03)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.06)', borderRadius: 16, padding: 14, width: '100%', marginBottom: 20, flexDirection: 'row', justifyContent: 'space-around' }}>
+                  <View style={{ alignItems: 'center' }}>
+                    <Text style={{ color: '#A3A3A3', fontSize: 12, fontWeight: '600' }}>{language === 'vi' ? 'Đã hoàn thành' : 'Completed'}</Text>
+                    <Text style={{ color: '#FFFFFF', fontSize: 18, fontWeight: '700', marginTop: 4 }}>{incompleteStats.completed} set</Text>
+                  </View>
+                  <View style={{ width: 1, backgroundColor: 'rgba(255,255,255,0.08)' }} />
+                  <View style={{ alignItems: 'center' }}>
+                    <Text style={{ color: '#A3A3A3', fontSize: 12, fontWeight: '600' }}>{language === 'vi' ? 'Còn lại' : 'Remaining'}</Text>
+                    <Text style={{ color: '#E0352B', fontSize: 18, fontWeight: '700', marginTop: 4 }}>{incompleteStats.remaining} set</Text>
+                  </View>
+                </View>
+              </View>
+
+              <View style={{ gap: 10, paddingBottom: 24, width: '100%' }}>
+                <TouchableOpacity
+                  style={[styles.premiumPrimaryBtn, { height: 48 }]}
+                  onPress={() => setIncompleteConfirmVisible(false)}
+                  activeOpacity={0.8}
+                >
+                  <Text style={styles.premiumPrimaryBtnText}>
+                    {language === 'vi' ? 'Tiếp tục tập' : 'Continue Workout'}
+                  </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={styles.deleteBtnCancel}
+                  onPress={() => {
+                    setIncompleteConfirmVisible(false);
+                    setTimeout(() => {
+                      runFinishWorkout();
+                    }, 150);
+                  }}
+                  activeOpacity={0.8}
+                >
+                  <Text style={styles.deleteBtnCancelText}>
+                    {language === 'vi' ? 'Vẫn lưu buổi tập' : 'Save Workout Anyway'}
+                  </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={{ alignSelf: 'center', paddingVertical: 6 }}
+                  onPress={() => {
+                    setIncompleteConfirmVisible(false);
+                    setTimeout(() => {
+                      handleCancel();
+                    }, 150);
+                  }}
+                  activeOpacity={0.7}
+                >
+                  <Text style={{ color: '#E0352B', fontSize: 14, fontWeight: '600' }}>
+                    {language === 'vi' ? 'Hủy buổi tập' : 'Discard Workout'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            </TouchableOpacity>
+          </Animated.View>
+        </TouchableOpacity>
+      </Modal>
+
+      <ExerciseDetailSheet
+        visible={exerciseDetailId !== null}
+        exerciseId={exerciseDetailId}
+        onClose={() => setExerciseDetailId(null)}
+        language={language}
+      />
+        </Animated.View>
+      </SafeAreaView>
+    </ScreenTransition>
+  );
+}
+
+
+const styles = StyleSheet.create({
+
+  container: {
+    flex: 1,
+    backgroundColor: 'transparent',
+  },
+  loadingContainer: {
+    flex: 1,
+    backgroundColor: Colors.bg,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  header: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: Spacing.lg,
+    height: 64,
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(255, 255, 255, 0.05)',
+    position: 'relative',
+  },
+  closeBtn: {
+    position: 'absolute',
+    left: Spacing.lg,
+    width: 40,
+    height: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  headerTitleContainer: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    maxWidth: '70%',
+  },
+  routineTitle: {
+    color: Colors.textSecondary,
+    fontSize: FontSize.sm,
+    fontWeight: FontWeight.semibold,
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+  },
+  timer: {
+    color: Colors.gold,
+    fontSize: FontSize.lg,
+    fontWeight: FontWeight.heavy,
+    marginTop: 2,
+  },
+  finishHeaderBtn: {
+    position: 'absolute',
+    right: Spacing.lg,
+    width: 40,
+    height: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  progressBarTrack: {
+    height: 6,
+    backgroundColor: 'rgba(255, 255, 255, 0.05)',
+    borderRadius: 3,
+    width: '100%',
+    overflow: 'hidden',
+  },
+  progressBarFill: {
+    height: '100%',
+    backgroundColor: '#D4AF37',
+    borderRadius: 3,
+  },
+
+  scrollContent: {
+    padding: Spacing.lg,
+    paddingBottom: 130,
+  },
+  exerciseContainer: {
+    marginBottom: Spacing.lg,
+  },
+  exerciseImage: {
+    width: '100%',
+    height: 180,
+    borderRadius: Radius.card,
+    marginBottom: Spacing.md,
+    backgroundColor: '#000000',
+  },
+  exHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    marginBottom: Spacing.md,
+  },
+  exName: {
+    color: Colors.text,
+    fontWeight: FontWeight.heavy,
+  },
+  exMuscle: {
+    color: '#A3A3A3',
+    fontSize: 14,
+    marginTop: 4,
+  },
+  infoLink: {
+    paddingVertical: 4,
+    paddingHorizontal: 10,
+    backgroundColor: '#181818',
+    borderRadius: Radius.sm,
+    borderWidth: 1,
+    borderColor: Colors.borderMuted,
+    marginLeft: Spacing.sm,
+  },
+  infoLinkText: {
+    color: Colors.textSecondary,
+    fontSize: FontSize.sm,
+    fontWeight: FontWeight.semibold,
+  },
+  quickActionsRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginBottom: Spacing.md,
+  },
+  quickActionBtn: {
+    flex: 1,
+    paddingVertical: 8,
+    backgroundColor: '#111111',
+    borderRadius: Radius.sm,
+    borderWidth: 1,
+    borderColor: Colors.borderMuted,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  quickActionBtnText: {
+    color: Colors.textSecondary,
+    fontSize: FontSize.sm,
+    fontWeight: FontWeight.bold,
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+  },
+
+  restConfigRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: '#111111',
+    padding: Spacing.sm,
+    borderRadius: Radius.card,
+    marginBottom: Spacing.lg,
+    borderWidth: 1,
+    borderColor: Colors.borderMuted,
+  },
+  restConfigLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  restConfigLabel: {
+    color: Colors.textSecondary,
+    fontSize: FontSize.sm,
+    marginLeft: 6,
+  },
+  restConfigControls: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  restConfigBtn: {
+    padding: 6,
+    backgroundColor: '#181818',
+    borderRadius: 6,
+  },
+  restConfigVal: {
+    color: Colors.text,
+    fontSize: FontSize.md,
+    fontWeight: 'bold',
+    width: 40,
+    textAlign: 'center',
+  },
+  tableHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: Spacing.sm,
+    borderBottomWidth: 1,
+    borderBottomColor: Colors.borderMuted,
+  },
+  tableLabel: {
+    color: Colors.textTertiary,
+    fontSize: FontSize.sm,
+    fontWeight: FontWeight.bold,
+  },
+  addSetBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#111111',
+    borderWidth: 1,
+    borderColor: Colors.borderMuted,
+    borderRadius: Radius.button,
+    paddingVertical: Spacing.md,
+    marginTop: Spacing.md,
+  },
+  addSetBtnText: {
+    color: Colors.textSecondary,
+    fontSize: FontSize.sm,
+    fontWeight: FontWeight.semibold,
+    marginLeft: 6,
+  },
+  footer: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    right: 0,
+    backgroundColor: Colors.bg,
+    borderTopWidth: 1,
+    borderTopColor: Colors.borderMuted,
+    paddingBottom: Spacing.lg,
+    paddingTop: Spacing.md,
+  },
+  footerNav: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingHorizontal: Spacing.xl,
+  },
+  navBtn: {
+    padding: Spacing.sm,
+    backgroundColor: '#111111',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: Colors.borderMuted,
+  },
+  navBtnDisabled: {
+    opacity: 0.3,
+  },
+  counterText: {
+    color: Colors.text,
+    fontSize: FontSize.md,
+    fontWeight: FontWeight.bold,
+  },
+  finishBtn: {
+    backgroundColor: '#FFFFFF',
+    paddingHorizontal: Spacing.lg,
+    paddingVertical: Spacing.sm + 2,
+    borderRadius: 12,
+  },
+  finishBtnText: {
+    color: '#050505',
+    fontSize: FontSize.md,
+    fontWeight: FontWeight.bold,
+  },
+  finishedContainer: {
+    flex: 1,
+    backgroundColor: '#050505',
+  },
+  finishedScrollContent: {
+    paddingVertical: 40,
+    alignItems: 'center',
+    width: '100%',
+  },
+  completionHeaderArea: {
+    alignItems: 'center',
+    marginTop: 20,
+    marginBottom: 28,
+    paddingHorizontal: 20,
+    width: '100%',
+  },
+  premiumCheckRing: {
+    width: 80,
+    height: 80,
+    borderRadius: 40,
+    borderWidth: 1.5,
+    borderColor: 'rgba(255, 255, 255, 0.16)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginBottom: 16,
+    backgroundColor: '#111111',
+    shadowColor: '#FFFFFF',
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.08,
+    shadowRadius: 15,
+    elevation: 2,
+  },
+  premiumSavedLabel: {
+    color: '#A3A3A3',
+    fontSize: FontSize.sm,
+    fontWeight: '600',
+    letterSpacing: 1.5,
+    textTransform: 'uppercase',
+    marginBottom: 6,
+  },
+  premiumWorkoutName: {
+    color: '#FFFFFF',
+    fontSize: FontSize.xxl,
+    fontWeight: '800',
+    textAlign: 'center',
+    marginBottom: 8,
+  },
+  premiumWorkoutMeta: {
+    color: '#6B6B6B',
+    fontSize: FontSize.md,
+    fontWeight: '500',
+    textAlign: 'center',
+  },
+  premiumReportCard: {
+    backgroundColor: '#111111',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+    borderRadius: 28,
+    padding: 22,
+    marginHorizontal: 20,
+    marginBottom: 16,
+    alignSelf: 'stretch',
+  },
+  premiumStatRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  premiumStatCol: {
+    flex: 1,
+    alignItems: 'center',
+  },
+  premiumStatVal: {
+    color: '#FFFFFF',
+    fontSize: 32,
+    fontWeight: '800',
+    marginBottom: 4,
+  },
+  premiumStatLabel: {
+    color: '#A3A3A3',
+    fontSize: 13,
+    fontWeight: '500',
+  },
+  premiumStatDivider: {
+    height: 1,
+    backgroundColor: 'rgba(255, 255, 255, 0.05)',
+    marginVertical: 18,
+    width: '100%',
+  },
+  premiumVerticalDivider: {
+    width: 1,
+    height: 36,
+    backgroundColor: 'rgba(255, 255, 255, 0.05)',
+    alignSelf: 'center',
+  },
+  premiumCard: {
+    backgroundColor: '#111111',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+    borderRadius: 24,
+    padding: 20,
+    marginHorizontal: 20,
+    marginBottom: 16,
+    alignSelf: 'stretch',
+  },
+  goldGlowOverlay: {
+    backgroundColor: 'rgba(212, 175, 55, 0.08)',
+  },
+  premiumProgressHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 12,
+  },
+  premiumProgressLabel: {
+    color: '#A3A3A3',
+    fontSize: FontSize.sm,
+    fontWeight: '600',
+    letterSpacing: 1,
+    textTransform: 'uppercase',
+  },
+  premiumXpVal: {
+    color: '#D4AF37',
+    fontSize: 20,
+    fontWeight: '800',
+  },
+  premiumLevelSub: {
+    color: '#A3A3A3',
+    fontSize: FontSize.md,
+    fontWeight: '500',
+    marginBottom: 12,
+  },
+  premiumLevelUpBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(212, 175, 55, 0.08)',
+    borderWidth: 1,
+    borderColor: 'rgba(212, 175, 55, 0.2)',
+    borderRadius: 12,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    marginTop: 16,
+  },
+  premiumLevelUpText: {
+    color: '#D4AF37',
+    fontSize: FontSize.sm,
+    fontWeight: '600',
+  },
+  prBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(212, 175, 55, 0.12)',
+    borderRadius: 20,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    alignSelf: 'flex-start',
+    marginBottom: 12,
+  },
+  prBadgeText: {
+    color: '#D4AF37',
+    fontSize: FontSize.xs,
+    fontWeight: '700',
+    letterSpacing: 1,
+  },
+  prExName: {
+    color: '#A3A3A3',
+    fontSize: FontSize.md,
+    fontWeight: '600',
+    marginBottom: 4,
+  },
+  prValText: {
+    color: '#FFFFFF',
+    fontSize: FontSize.xxl - 2,
+    fontWeight: '800',
+    marginBottom: 6,
+  },
+  prPreviousText: {
+    color: '#6B6B6B',
+    fontSize: FontSize.sm,
+    fontWeight: '500',
+  },
+  prMoreText: {
+    color: '#D4AF37',
+    fontSize: FontSize.sm,
+    fontWeight: '600',
+    marginTop: 8,
+  },
+  highlightHeaderLabel: {
+    color: '#A3A3A3',
+    fontSize: FontSize.sm,
+    fontWeight: '600',
+    letterSpacing: 1,
+    textTransform: 'uppercase',
+    marginBottom: 12,
+  },
+  highlightSub: {
+    color: '#6B6B6B',
+    fontSize: FontSize.sm,
+    fontWeight: '500',
+  },
+  premiumMilestoneUnlockCard: {
+    width: '90%',
+    alignSelf: 'center',
+    marginBottom: 16,
+    borderRadius: 24,
+    overflow: 'hidden',
+  },
+  premiumMilestoneUnlockCardGradient: {
+    borderWidth: 1,
+    borderColor: 'rgba(212, 175, 55, 0.25)', // gold border
+    borderRadius: 24,
+    padding: 20,
+    flexDirection: 'row',
+    alignItems: 'center',
+    width: '100%',
+  },
+  premiumBadgeUnlockCard: {
+    width: '90%',
+    alignSelf: 'center',
+    marginBottom: 16,
+    borderRadius: 24,
+    overflow: 'hidden',
+    shadowColor: '#D4AF37',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.15,
+    shadowRadius: 10,
+    elevation: 3,
+  },
+  premiumBadgeUnlockCardGradient: {
+    borderWidth: 1,
+    borderColor: 'rgba(212, 175, 55, 0.35)', // glowing gold border
+    borderRadius: 24,
+    padding: 20,
+    flexDirection: 'row',
+    alignItems: 'center',
+    width: '100%',
+  },
+  premiumLevelUpSummaryCard: {
+    width: '90%',
+    alignSelf: 'center',
+    marginBottom: 16,
+    borderRadius: 24,
+    overflow: 'hidden',
+    shadowColor: '#FFFFFF',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.05,
+    shadowRadius: 10,
+    elevation: 2,
+  },
+  premiumLevelUpSummaryCardGradient: {
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.15)', // white border
+    borderRadius: 24,
+    padding: 20,
+    flexDirection: 'row',
+    alignItems: 'center',
+    width: '100%',
+  },
+  unlockedIconCircle: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: 'rgba(212, 175, 55, 0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(212, 175, 55, 0.35)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  levelUpIconCircle: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: 'rgba(255, 255, 255, 0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.3)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  unlockedHeaderLabel: {
+    color: '#6B6B6B',
+    fontSize: FontSize.xs,
+    fontWeight: '700',
+    letterSpacing: 1.5,
+    textTransform: 'uppercase',
+  },
+  unlockedTitleLabel: {
+    color: '#FFFFFF',
+    fontSize: FontSize.md,
+    fontWeight: '700',
+    marginTop: 2,
+  },
+  unlockedXpBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 12,
+    backgroundColor: 'rgba(212, 175, 55, 0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(212, 175, 55, 0.25)',
+  },
+  unlockedXpText: {
+    color: '#D4AF37',
+    fontSize: FontSize.xs,
+    fontWeight: '700',
+  },
+  unlockedBadgeIconCircle: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: 'rgba(212, 175, 55, 0.15)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  unlockedBadgeHeaderLabel: {
+    color: '#D4AF37',
+    fontSize: FontSize.xs - 2,
+    fontWeight: '700',
+    letterSpacing: 1.5,
+    textTransform: 'uppercase',
+  },
+  unlockedXpBadgeGold: {
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 12,
+    backgroundColor: 'rgba(212, 175, 55, 0.15)',
+    borderWidth: 1,
+    borderColor: 'rgba(212, 175, 55, 0.25)',
+  },
+  unlockedXpTextGold: {
+    color: '#D4AF37',
+    fontSize: FontSize.xs,
+    fontWeight: '700',
+  },
+  notesSection: {
+    width: '100%',
+    paddingHorizontal: 20,
+    marginBottom: 20,
+    alignSelf: 'stretch',
+  },
+  notesSectionTitle: {
+    color: '#A3A3A3',
+    fontSize: FontSize.xs,
+    fontWeight: '700',
+    letterSpacing: 1,
+    textTransform: 'uppercase',
+  },
+  notesInput: {
+    backgroundColor: '#111111',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+    borderRadius: 22,
+    padding: 16,
+    color: '#FFFFFF',
+    fontSize: FontSize.sm + 1,
+    minHeight: 80,
+    textAlignVertical: 'top',
+  },
+  photoSection: {
+    width: '100%',
+    paddingHorizontal: 20,
+    marginBottom: 16,
+    alignSelf: 'stretch',
+  },
+  photoMemoryCard: {
+    backgroundColor: '#111111',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+    borderRadius: 24,
+    padding: 20,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    width: '100%',
+  },
+  photoCardTextContainer: {
+    flex: 1,
+    marginRight: 16,
+    alignItems: 'flex-start',
+  },
+  photoCardTitle: {
+    color: '#FFFFFF',
+    fontSize: FontSize.md,
+    fontWeight: '700',
+    marginBottom: 4,
+  },
+  photoCardSub: {
+    color: '#A3A3A3',
+    fontSize: FontSize.sm,
+    fontWeight: '500',
+  },
+  premiumAddPhotoPill: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 14,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  premiumAddPhotoPillText: {
+    color: '#050505',
+    fontSize: FontSize.sm,
+    fontWeight: '700',
+  },
+  photoMemoryContainer: {
+    position: 'relative',
+    width: '100%',
+    height: 220,
+    borderRadius: 24,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+  },
+  photoMemoryImage: {
+    width: '100%',
+    height: '100%',
+  },
+  photoOverlayGradient: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    height: 100,
+  },
+  photoOverlayContent: {
+    position: 'absolute',
+    left: 20,
+    bottom: 16,
+    alignItems: 'flex-start',
+  },
+  photoOverlayTitle: {
+    color: '#FFFFFF',
+    fontSize: FontSize.lg,
+    fontWeight: '700',
+    marginBottom: 2,
+  },
+  photoOverlaySub: {
+    color: '#A3A3A3',
+    fontSize: FontSize.sm,
+    fontWeight: '500',
+  },
+  deletePhotoPill: {
+    position: 'absolute',
+    top: 12,
+    right: 12,
+    backgroundColor: 'rgba(0,0,0,0.65)',
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  premiumActionArea: {
+    paddingHorizontal: 20,
+    marginTop: 8,
+    marginBottom: 40,
+    gap: 12,
+    width: '100%',
+  },
+  dbLoadingContainer: {
+    paddingVertical: 60,
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: '100%',
+  },
+  dbLoadingText: {
+    color: '#A3A3A3',
+    fontSize: 14,
+    fontWeight: '600',
+    marginTop: 12,
+  },
+  premiumPrimaryBtn: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 18,
+    height: 56,
+    justifyContent: 'center',
+    alignItems: 'center',
+    width: '100%',
+  },
+  premiumPrimaryBtnText: {
+    color: '#050505',
+    fontSize: 16,
+    fontWeight: '700',
+  },
+  premiumSecondaryBtn: {
+    backgroundColor: '#111111',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+    borderRadius: 18,
+    height: 54,
+    justifyContent: 'center',
+    alignItems: 'center',
+    width: '100%',
+  },
+  premiumSecondaryBtnText: {
+    color: '#A3A3A3',
+    fontSize: 15,
+    fontWeight: '600',
+  },
+  addExerciseGeneralBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(255, 255, 255, 0.02)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.05)',
+    borderRadius: Radius.card,
+    paddingVertical: 14,
+    marginVertical: Spacing.md,
+    marginHorizontal: Spacing.xs,
+  },
+  addExerciseGeneralBtnText: {
+    color: Colors.textSecondary,
+    fontSize: FontSize.sm,
+    fontWeight: FontWeight.semibold,
+    marginLeft: 6,
+  },
+  emptySessionContainer: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 80,
+    paddingHorizontal: Spacing.xl,
+  },
+  emptySessionIcon: {
+    marginBottom: Spacing.md,
+    opacity: 0.6,
+  },
+  emptySessionTitle: {
+    color: '#FFFFFF',
+    fontSize: FontSize.lg,
+    fontWeight: FontWeight.bold,
+    marginBottom: Spacing.sm,
+  },
+  emptySessionText: {
+    color: Colors.textSecondary,
+    fontSize: FontSize.md,
+    textAlign: 'center',
+    lineHeight: 18,
+    marginBottom: Spacing.xl,
+  },
+  addExBtnEmpty: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#FFFFFF',
+    borderRadius: Radius.button,
+    paddingVertical: 12,
+    paddingHorizontal: 20,
+    shadowColor: '#FFFFFF',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.15,
+    shadowRadius: 10,
+    elevation: 3,
+  },
+  addExBtnEmptyText: {
+    color: '#050505',
+    fontSize: FontSize.sm,
+    fontWeight: FontWeight.bold,
+  },
+  sheetOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.65)',
+    justifyContent: 'flex-end',
+  },
+  sheetContainer: {
+    backgroundColor: '#111111',
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+    borderBottomWidth: 0,
+    overflow: 'hidden',
+  },
+  sheetContent: {
+    paddingHorizontal: 20,
+    paddingTop: 8,
+  },
+  sheetDragHandle: {
+    width: 36,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: 'rgba(255, 255, 255, 0.16)',
+    alignSelf: 'center',
+    marginBottom: 16,
+    marginTop: 8,
+  },
+  sheetHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 20,
+  },
+  sheetTitle: {
+    color: '#FFFFFF',
+    fontSize: 16,
+    fontWeight: '700',
+  },
+  sheetOptionRow: {
+    paddingVertical: 18,
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(255, 255, 255, 0.05)',
+  },
+  sheetOptionText: {
+    color: '#FFFFFF',
+    fontSize: 15,
+    fontWeight: '500',
+  },
+  deleteConfirmTitle: {
+    color: '#FFFFFF',
+    fontSize: 18,
+    fontWeight: '700',
+    marginBottom: 8,
+    textAlign: 'center',
+  },
+  deleteConfirmMessage: {
+    color: '#A3A3A3',
+    fontSize: 14,
+    fontWeight: '400',
+    textAlign: 'center',
+    lineHeight: 20,
+    paddingHorizontal: 10,
+    marginBottom: 12,
+  },
+  deleteBtnDestructive: {
+    backgroundColor: '#301816',
+    borderWidth: 1,
+    borderColor: 'rgba(224, 53, 43, 0.3)',
+    borderRadius: 14,
+    height: 48,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  deleteBtnDestructiveText: {
+    color: '#E0352B',
+    fontSize: 15,
+    fontWeight: '600',
+  },
+  deleteBtnCancel: {
+    backgroundColor: '#181818',
+    borderRadius: 14,
+    height: 48,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  deleteBtnCancelText: {
+    color: '#A3A3A3',
+    fontSize: 15,
+    fontWeight: '500',
+  },
+  premiumExHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    marginBottom: 12,
+    paddingHorizontal: Spacing.xs,
+  },
+  ellipsisMenuBtn: {
+    padding: 6,
+    borderRadius: 8,
+    backgroundColor: 'rgba(255,255,255,0.03)',
+  },
+  exSegmentedControl: {
+    flexDirection: 'row',
+    backgroundColor: '#111111',
+    borderRadius: 14,
+    padding: 3,
+    marginBottom: 12,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.04)',
+    height: 44,
+  },
+  exSegmentBtn: {
+    flex: 1,
+    height: 38,
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderRadius: 12,
+    paddingHorizontal: 16,
+  },
+  exSegmentBtnActive: {
+    backgroundColor: '#181818',
+  },
+  exSegmentBtnText: {
+    color: '#6B6B6B',
+    fontSize: 14,
+    fontWeight: '500',
+  },
+  exSegmentBtnTextActive: {
+    color: '#FFFFFF',
+    fontWeight: '600',
+  },
+  exTabContent: {
+    backgroundColor: 'rgba(255, 255, 255, 0.01)',
+    borderRadius: 12,
+    padding: 12,
+    marginBottom: 16,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.02)',
+  },
+  exGuideText: {
+    color: '#A3A3A3',
+    fontSize: 13,
+    lineHeight: 18,
+    marginBottom: 6,
+  },
+  exGuideLink: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '600',
+    textDecorationLine: 'underline',
+  },
+  exHistoryRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    paddingVertical: 4,
+  },
+  exHistoryDate: {
+    color: '#6B6B6B',
+    fontSize: 12,
+  },
+  exHistoryVal: {
+    color: '#A3A3A3',
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  exNoHistoryText: {
+    color: '#6B6B6B',
+    fontSize: 12,
+    fontStyle: 'italic',
+    textAlign: 'center',
+    paddingVertical: 4,
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.65)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 20,
+  },
+  modalContent: {
+    backgroundColor: '#111111',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+    borderRadius: 20,
+    padding: 20,
+    width: '100%',
+    maxWidth: 320,
+  },
+  modalTitle: {
+    color: '#FFFFFF',
+    fontSize: 18,
+    fontWeight: '700',
+    marginBottom: 4,
+    textAlign: 'center',
+  },
+  modalSub: {
+    color: '#A3A3A3',
+    fontSize: 14,
+    fontWeight: '500',
+    marginBottom: 16,
+    textAlign: 'center',
+  },
+  inputGroup: {
+    marginBottom: 14,
+  },
+  inputLabel: {
+    color: '#6B6B6B',
+    fontSize: 11,
+    fontWeight: '600',
+    marginBottom: 6,
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+  },
+  textInput: {
+    backgroundColor: '#181818',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+    borderRadius: 10,
+    height: 44,
+    color: '#FFFFFF',
+    paddingHorizontal: 12,
+    fontSize: 15,
+  },
+  modalActions: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 8,
+  },
+  modalBtn: {
+    flex: 1,
+    height: 44,
+    borderRadius: 12,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  modalBtnPrimary: {
+    backgroundColor: '#FFFFFF',
+  },
+  modalBtnSecondary: {
+    backgroundColor: '#181818',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+  },
+  modalBtnTextPrimary: {
+    color: '#050505',
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  modalBtnTextSecondary: {
+    color: '#A3A3A3',
+    fontSize: 14,
+    fontWeight: '500',
+  },
+  mediaContainer: {
+    marginBottom: Spacing.sm,
+  },
+  previewToggleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 10,
+    paddingHorizontal: Spacing.sm,
+    backgroundColor: 'rgba(255,255,255,0.02)',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.05)',
+    marginBottom: Spacing.xs,
+  },
+  previewToggleLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  previewToggleText: {
+    color: '#A3A3A3',
+    fontSize: 14,
+    fontWeight: '500',
+  },
+  mediaCard: {
+    backgroundColor: '#111111',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.08)',
+    borderRadius: 22,
+    marginBottom: Spacing.sm,
+    overflow: 'hidden',
+  },
+  mediaImage: {
+    width: '100%',
+    height: '100%',
+    backgroundColor: '#000000',
+  },
+  mediaCloseBtn: {
+    position: 'absolute',
+    top: 10,
+    right: 10,
+    backgroundColor: 'rgba(0,0,0,0.5)',
+    borderRadius: 12,
+    width: 24,
+    height: 24,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.15)',
+  },
+  placeholderContainer: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#111111',
+    position: 'relative',
+  },
+  placeholderIconContainer: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    backgroundColor: '#181818',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 8,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.05)',
+  },
+  placeholderText: {
+    color: '#6B6B6B',
+    fontSize: 14,
+    fontWeight: '500',
+  },
+});

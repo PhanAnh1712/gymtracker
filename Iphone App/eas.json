@@ -1,0 +1,26 @@
+{
+  "cli": {
+    "version": ">= 10.0.0"
+  },
+  "build": {
+    "development": {
+      "developmentClient": true,
+      "distribution": "internal",
+      "ios": {
+        "simulator": false
+      }
+    },
+    "preview": {
+      "distribution": "internal",
+      "withoutCredentials": true,
+      "ios": {
+        "simulator": false
+      }
+    },
+    "simulator_build": {
+      "ios": {
+        "simulator": true
+      }
+    }
+  }
+}

@@ -1,0 +1,600 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <title>Báo Cáo Phân Tích Kỹ Thuật Và Thiết Kế Chi Tiết - Ứng Dụng Core</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap');
+        
+        @page {
+            size: A4;
+            margin: 20mm 20mm 20mm 20mm;
+        }
+
+        body {
+            font-family: 'Inter', sans-serif;
+            color: #111111;
+            line-height: 1.6;
+            font-size: 14px;
+            background-color: #ffffff;
+            margin: 0;
+            padding: 0;
+        }
+
+        /* Cover Page Styling */
+        .cover-page {
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            page-break-after: always;
+            padding: 20px 0;
+            box-sizing: border-box;
+        }
+
+        .cover-header {
+            border-bottom: 2px solid #111111;
+            padding-bottom: 20px;
+        }
+
+        .app-logo {
+            font-size: 32px;
+            font-weight: 800;
+            letter-spacing: -1px;
+            text-transform: uppercase;
+            color: #111111;
+        }
+
+        .app-tagline {
+            font-size: 14px;
+            color: #666666;
+            margin-top: 5px;
+        }
+
+        .cover-body {
+            margin: auto 0;
+        }
+
+        .report-title {
+            font-size: 38px;
+            font-weight: 800;
+            line-height: 1.2;
+            color: #111111;
+            margin-bottom: 20px;
+            text-transform: uppercase;
+            letter-spacing: -0.5px;
+        }
+
+        .report-subtitle {
+            font-size: 18px;
+            font-weight: 400;
+            color: #555555;
+            margin-bottom: 40px;
+        }
+
+        .cover-footer {
+            font-size: 13px;
+            color: #666666;
+            border-top: 1px solid #eeeeee;
+            padding-top: 20px;
+            display: flex;
+            justify-content: space-between;
+        }
+
+        /* General Document Layout */
+        h1 {
+            font-size: 20px;
+            font-weight: 800;
+            color: #111111;
+            border-bottom: 1.5px solid #111111;
+            padding-bottom: 8px;
+            margin-top: 35px;
+            margin-bottom: 15px;
+            page-break-inside: avoid;
+        }
+
+        h2 {
+            font-size: 15px;
+            font-weight: 700;
+            color: #222222;
+            margin-top: 25px;
+            margin-bottom: 10px;
+            page-break-inside: avoid;
+        }
+
+        h3 {
+            font-size: 13px;
+            font-weight: 600;
+            color: #444444;
+            margin-top: 15px;
+            margin-bottom: 8px;
+            page-break-inside: avoid;
+        }
+
+        p {
+            margin-top: 0;
+            margin-bottom: 12px;
+            text-align: justify;
+        }
+
+        ul, ol {
+            margin-top: 0;
+            margin-bottom: 15px;
+            padding-left: 20px;
+        }
+
+        li {
+            margin-bottom: 6px;
+        }
+
+        /* Table Styling */
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-bottom: 20px;
+            page-break-inside: avoid;
+        }
+
+        th {
+            background-color: #f5f5f5;
+            color: #111111;
+            font-weight: 700;
+            text-align: left;
+            padding: 8px 10px;
+            font-size: 12px;
+            border: 1px solid #dddddd;
+            text-transform: uppercase;
+        }
+
+        td {
+            padding: 8px 10px;
+            border: 1px solid #dddddd;
+            font-size: 12px;
+            vertical-align: top;
+        }
+
+        tr:nth-child(even) td {
+            background-color: #fafafa;
+        }
+
+        /* Code Block Styling */
+        pre {
+            background-color: #f8f8f8;
+            border: 1px solid #e1e1e1;
+            border-radius: 4px;
+            padding: 12px;
+            font-family: 'Courier New', Courier, monospace;
+            font-size: 11px;
+            overflow-x: auto;
+            margin-bottom: 20px;
+            page-break-inside: avoid;
+            white-space: pre-wrap;
+        }
+
+        /* Custom UI blocks */
+        .color-badge {
+            display: inline-block;
+            width: 12px;
+            height: 12px;
+            border-radius: 2px;
+            border: 1px solid #cccccc;
+            margin-right: 5px;
+            vertical-align: middle;
+        }
+
+        .badge-grid {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 15px;
+            margin-bottom: 20px;
+            page-break-inside: avoid;
+        }
+
+        .badge-card {
+            border: 1px solid #dddddd;
+            border-radius: 6px;
+            padding: 10px 12px;
+            background-color: #fafafa;
+        }
+
+        .badge-title {
+            font-weight: 700;
+            font-size: 13px;
+            margin-bottom: 3px;
+        }
+
+        .badge-desc {
+            font-size: 11px;
+            color: #666666;
+        }
+
+        .page-break {
+            page-break-after: always;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- COVER PAGE -->
+    <div class="cover-page">
+        <div class="cover-header">
+            <div class="app-logo">Core</div>
+            <div class="app-tagline">Premium Workout Tracker & Fitness Companion</div>
+        </div>
+        <div class="cover-body">
+            <h1 class="report-title">Báo Cáo Phân Tích Kỹ Thuật<br>& Thiết Kế Chi Tiết Hệ Thống</h1>
+            <div class="report-subtitle">Tài liệu phân tích toàn diện về kiến trúc mã nguồn, cơ sở dữ liệu SQLite, hệ thống UI/UX và cơ chế vận hành của ứng dụng di động Core.</div>
+        </div>
+        <div class="cover-footer">
+            <div><strong>Tác giả:</strong> Ban Phát Triển Phần Mềm (AI Partner)</div>
+            <div><strong>Thời gian:</strong> Tháng 6, 2026</div>
+        </div>
+    </div>
+
+    <!-- MỤC LỤC -->
+    <h1>Mục Lục Báo Cáo</h1>
+    <ul style="list-style-type: none; padding-left: 0; font-size: 13px; line-height: 2.2;">
+        <li><strong>Phần 1: Kiến Trúc Hệ Thống &amp; Công Nghệ Cốt Lõi</strong> <span style="float: right;">Trang 02</span></li>
+        <li>&nbsp;&nbsp;&nbsp;&nbsp;1.1. Công nghệ sử dụng trong dự án <span style="float: right;">Trang 02</span></li>
+        <li>&nbsp;&nbsp;&nbsp;&nbsp;1.2. Cấu trúc tổ chức mã nguồn <span style="float: right;">Trang 02</span></li>
+        <li>&nbsp;&nbsp;&nbsp;&nbsp;1.3. Thiết kế Cơ sở dữ liệu quan hệ (SQLite) <span style="float: right;">Trang 02</span></li>
+        
+        <li><strong>Phần 2: Thiết Kế UI/UX &amp; Quy Chuẩn Thẩm Mỹ</strong> <span style="float: right;">Trang 04</span></li>
+        <li>&nbsp;&nbsp;&nbsp;&nbsp;2.1. Hệ thống Token màu sắc chủ đạo <span style="float: right;">Trang 04</span></li>
+        <li>&nbsp;&nbsp;&nbsp;&nbsp;2.2. Quy tắc Typography hệ thống <span style="float: right;">Trang 04</span></li>
+        <li>&nbsp;&nbsp;&nbsp;&nbsp;2.3. Bảng đặc tả chuyển động &amp; Easing Curves <span style="float: right;">Trang 04</span></li>
+        
+        <li><strong>Phần 3: Phân Tích Chức Năng Chi Tiết Màn Hình</strong> <span style="float: right;">Trang 05</span></li>
+        <li>&nbsp;&nbsp;&nbsp;&nbsp;3.1. Luồng Khảo sát Onboarding cá nhân hóa <span style="float: right;">Trang 05</span></li>
+        <li>&nbsp;&nbsp;&nbsp;&nbsp;3.2. Màn hình Dashboard Trang chủ (Home) <span style="float: right;">Trang 05</span></li>
+        <li>&nbsp;&nbsp;&nbsp;&nbsp;3.3. Lịch tuần và Chỉnh sửa Giáo án (Plan) <span style="float: right;">Trang 05</span></li>
+        <li>&nbsp;&nbsp;&nbsp;&nbsp;3.4. Phòng tập luyện toàn màn hình (Active Workout Room) <span style="float: right;">Trang 06</span></li>
+        <li>&nbsp;&nbsp;&nbsp;&nbsp;3.5. Bảng thống kê tiến độ &amp; Kỷ lục (Progress) <span style="float: right;">Trang 06</span></li>
+        <li>&nbsp;&nbsp;&nbsp;&nbsp;3.6. Bảng điều khiển Athlete Dashboard (Profile) <span style="float: right;">Trang 07</span></li>
+        
+        <li><strong>Phần 4: Các Giải Pháp Kỹ Thuật Cho Vấn Đề Đặc Biệt</strong> <span style="float: right;">Trang 08</span></li>
+        <li>&nbsp;&nbsp;&nbsp;&nbsp;4.1. Đếm ngược thời gian nghỉ toàn cục (Rest Timer Context) <span style="float: right;">Trang 08</span></li>
+        <li>&nbsp;&nbsp;&nbsp;&nbsp;4.2. Khắc phục lỗi lệch múi giờ trên lịch sử tập luyện <span style="float: right;">Trang 08</span></li>
+        <li>&nbsp;&nbsp;&nbsp;&nbsp;4.3. Cơ chế Đa ngôn ngữ (Localization) <span style="float: right;">Trang 08</span></li>
+    </ul>
+    
+    <div class="page-break"></div>
+
+    <!-- PHẦN 1 -->
+    <h1>Phần 1: Kiến Trúc Hệ Thống &amp; Công Nghệ Cốt Lõi</h1>
+    
+    <h2>1.1. Công nghệ sử dụng trong dự án</h2>
+    <p>Ứng dụng di động <strong>Core</strong> được xây dựng trên nền tảng lai React Native, sử dụng bộ công cụ Expo SDK 54 hiện đại. Lựa chọn này giúp rút ngắn thời gian phát triển và đảm bảo khả năng tối ưu hóa sâu xuống phần cứng của cả iOS và Android.</p>
+    <table>
+        <thead>
+            <tr>
+                <th style="width: 30%;">Thành phần</th>
+                <th style="width: 40%;">Thư viện sử dụng</th>
+                <th style="width: 30%;">Mục đích thiết kế</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td><strong>Core Framework</strong></td>
+                <td>React Native 0.81.5 &amp; Expo 54.0.0</td>
+                <td>Môi trường biên dịch ứng dụng di động đa nền tảng.</td>
+            </tr>
+            <tr>
+                <td><strong>Navigation &amp; Routing</strong></td>
+                <td>Expo Router ~6.0.24</td>
+                <td>Điều hướng dựa trên tập tin (File-based), hỗ trợ Deep Linking.</td>
+            </tr>
+            <tr>
+                <td><strong>Animations Engine</strong></td>
+                <td>React Native Reanimated ~4.1.1</td>
+                <td>Tính toán hiệu ứng chuyển động mượt mà trực tiếp trên UI Thread.</td>
+            </tr>
+            <tr>
+                <td><strong>Database Engine</strong></td>
+                <td>Expo SQLite ~16.0.10</td>
+                <td>Lưu trữ dữ liệu quan hệ cục bộ trực tiếp trên thiết bị (Offline-first).</td>
+            </tr>
+            <tr>
+                <td><strong>Haptic Feedback</strong></td>
+                <td>Expo Haptics ^56.0.3</td>
+                <td>Tạo phản hồi rung vật lý xúc giác tinh tế cho người dùng.</td>
+            </tr>
+            <tr>
+                <td><strong>Camera &amp; Media</strong></td>
+                <td>Expo Image Picker ~17.0.11</td>
+                <td>Chụp ảnh buổi tập và lựa chọn ảnh đại diện từ thư viện.</td>
+            </tr>
+        </tbody>
+    </table>
+
+    <h2>1.2. Cấu trúc tổ chức mã nguồn</h2>
+    <p>Mã nguồn được tổ chức theo kiến trúc phân lớp rõ ràng nhằm nâng cao tính tái sử dụng và kiểm thử:</p>
+    <ul>
+        <li><strong>`src/app/`</strong>: Chứa các màn hình điều hướng của ứng dụng. Nhóm màn hình chính có Bottom Navigation được bọc trong thư mục con `(tabs)/` để quản lý Tab Bar chung.</li>
+        <li><strong>`src/components/core/`</strong>: Chứa các UI components dùng chung dạng nguyên tử (Atom) như nút nhấn, thẻ, hoặc widget đếm ngược thời gian nghỉ.</li>
+        <li><strong>`src/context/`</strong>: Chứa các lớp quản lý trạng thái chia sẻ toàn app như đa ngôn ngữ và đếm ngược thời gian nghỉ.</li>
+        <li><strong>`src/database/`</strong>: Chứa tập tin `db.ts` quản lý khởi tạo kết nối cơ sở dữ liệu SQLite, nâng cấp phiên bản (Migrations) và các câu lệnh CRUD.</li>
+    </ul>
+
+    <h2>1.3. Thiết kế Cơ sở dữ liệu quan hệ (SQLite)</h2>
+    <p>Database cục bộ của <strong>Core</strong> sử dụng công cụ SQLite quan hệ. Dưới đây là đặc tả chi tiết mã nguồn khởi tạo các bảng dữ liệu chính:</p>
+    <pre>-- Tạo bảng cấu hình bài tập mẫu
+CREATE TABLE IF NOT EXISTS exercises (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT UNIQUE NOT NULL,
+    primary_muscle TEXT NOT NULL,
+    secondary_muscles TEXT DEFAULT '',
+    equipment TEXT NOT NULL,
+    difficulty TEXT DEFAULT 'intermediate',
+    instructions TEXT DEFAULT '',
+    common_mistakes TEXT DEFAULT '',
+    image_url TEXT DEFAULT '',
+    measure_type TEXT DEFAULT 'reps'
+);
+
+-- Tạo bảng nhật ký buổi tập
+CREATE TABLE IF NOT EXISTS workout_sessions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    routine_id INTEGER,
+    name TEXT NOT NULL,
+    start_time TEXT NOT NULL,
+    end_time TEXT,
+    status TEXT DEFAULT 'active', -- active, completed, cancelled
+    total_volume REAL DEFAULT 0,
+    total_sets INTEGER DEFAULT 0,
+    total_reps INTEGER DEFAULT 0,
+    xp_earned INTEGER DEFAULT 0,
+    photo_uri TEXT,
+    FOREIGN KEY (routine_id) REFERENCES routines(id) ON DELETE SET NULL
+);
+
+-- Tạo bảng ghi nhận chi tiết hiệp tập
+CREATE TABLE IF NOT EXISTS set_logs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id INTEGER NOT NULL,
+    exercise_id INTEGER NOT NULL,
+    set_number INTEGER NOT NULL,
+    weight REAL DEFAULT 0,
+    reps INTEGER DEFAULT 0,
+    completed INTEGER DEFAULT 0,
+    rest_time INTEGER DEFAULT 0,
+    FOREIGN KEY (session_id) REFERENCES workout_sessions(id) ON DELETE CASCADE,
+    FOREIGN KEY (exercise_id) REFERENCES exercises(id) ON DELETE CASCADE
+);</pre>
+
+    <div class="page-break"></div>
+
+    <!-- PHẦN 2 -->
+    <h1>Phần 2: Thiết Kế UI/UX &amp; Quy Chuẩn Thẩm Mỹ (Design System)</h1>
+
+    <h2>2.1. Hệ thống Token màu sắc chủ đạo</h2>
+    <p>Ngôn ngữ thiết kế tối giản cao cấp (Premium Minimalist) chỉ áp dụng duy nhất chế độ tối (Dark Mode Only) để loại bỏ mọi sự phân tâm và mang lại phong cách thể thao, nam tính.</p>
+    <table>
+        <thead>
+            <tr>
+                <th style="width: 25%;">Tên Token</th>
+                <th style="width: 25%;">Giá trị HEX</th>
+                <th style="width: 20%;">Mẫu màu</th>
+                <th style="width: 30%;">Vai trò sử dụng</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td>`Colors.bg`</td>
+                <td>#050505</td>
+                <td><span class="color-badge" style="background-color: #050505;"></span> Deep Black</td>
+                <td>Màu nền tối của ứng dụng, tiết kiệm pin OLED.</td>
+            </tr>
+            <tr>
+                <td>`Colors.card`</td>
+                <td>#111111</td>
+                <td><span class="color-badge" style="background-color: #111111;"></span> Jet Black</td>
+                <td>Màu nền của các khối thẻ (`CoreCard`).</td>
+            </tr>
+            <tr>
+                <td>`Colors.surface`</td>
+                <td>#181818</td>
+                <td><span class="color-badge" style="background-color: #181818;"></span> Dark Charcoal</td>
+                <td>Màu các ô nhập liệu và các nút toggle phụ.</td>
+            </tr>
+            <tr>
+                <td>`Colors.gold`</td>
+                <td>#D4AF37</td>
+                <td><span class="color-badge" style="background-color: #D4AF37;"></span> Classic Gold</td>
+                <td>Màu nhấn đặc biệt (Streak, Trophy, Viền ảnh nhật ký).</td>
+            </tr>
+            <tr>
+                <td>`Colors.text`</td>
+                <td>#FFFFFF</td>
+                <td><span class="color-badge" style="background-color: #FFFFFF;"></span> White</td>
+                <td>Văn bản chính, độ tương phản cao bậc nhất.</td>
+            </tr>
+            <tr>
+                <td>`Colors.textSecondary`</td>
+                <td>#A3A3A3</td>
+                <td><span class="color-badge" style="background-color: #A3A3A3;"></span> Light Gray</td>
+                <td>Mô tả phụ đề, thông số tạ lần trước (Placeholders).</td>
+            </tr>
+        </tbody>
+    </table>
+
+    <h2>2.2. Quy tắc Typography hệ thống</h2>
+    <p>Sử dụng các font chữ không chân gọn gàng, tăng cường khoảng cách ký tự (letterSpacing) cho tiêu đề phụ để tạo độ thoáng mắt:</p>
+    <ul>
+        <li><strong>Tiêu đề trang lớn (`FontSize.xxl` - 32px, Bold)</strong>: Viết in hoa toàn bộ, khoảng cách dòng rộng rãi (ví dụ: `BẢNG ĐIỀU KHIỂN`).</li>
+        <li><strong>Tiêu đề khối (`FontSize.lg` - 18px, Semibold)</strong>: Dành cho tiêu đề của các thẻ chi tiết.</li>
+        <li><strong>Nội dung chữ thông thường (`FontSize.md` - 16px, Regular)</strong>: Kích thước tiêu chuẩn giúp đọc dễ dàng khi đang vận động mạnh.</li>
+        <li><strong>Nhãn mô tả nhỏ (`FontSize.xs` - 12px, Bold, letterSpacing: 1.5px)</strong>: Viết in hoa để ghi nhãn vùng cơ target (ví dụ: `WEEKLY OVERVIEW`).</li>
+    </ul>
+
+    <h2>2.3. Bảng đặc tả chuyển động &amp; Easing Curves</h2>
+    <p>Mọi chuyển động trong ứng dụng được điều phối thông qua thư viện Reanimated để đảm bảo mượt mà 60fps thực tế trên màn hình di động:</p>
+    <table>
+        <thead>
+            <tr>
+                <th style="width: 25%;">Chuyển động</th>
+                <th style="width: 25%;">Easing Function</th>
+                <th style="width: 20%;">Thời lượng</th>
+                <th style="width: 30%;">Hiệu ứng thị giác</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td><strong>Dải điều hướng nổi</strong></td>
+                <td>`Easing.bezier(0.16, 1, 0.3, 1)`</td>
+                <td>380ms</td>
+                <td>Viên thuốc trượt chỉ thị đổi tab với gia tốc Apple mượt mà.</td>
+            </tr>
+            <tr>
+                <td><strong>Biểu tượng icon tab</strong></td>
+                <td>`Easing.bezier(0.16, 1, 0.3, 1)`</td>
+                <td>380ms</td>
+                <td>Thu nhỏ nhẹ khi tắt, phóng to nhẹ và đậm nét khi được chọn.</td>
+            </tr>
+            <tr>
+                <td><strong>Milestone Lên Cấp</strong></td>
+                <td>`withSpring` (damping: 12)</td>
+                <td>500ms (delay)</td>
+                <td>Thẻ lên cấp nảy nhe lên từ tâm và xoay lắc thu hút thị giác.</td>
+            </tr>
+            <tr>
+                <td><strong>Tải trang đầu (Tabs)</strong></td>
+                <td>`Easing.bezier(0.25, 1, 0.5, 1)`</td>
+                <td>250ms</td>
+                <td>Mờ dần từ 0 lên 1 (opacity) giúp chuyển cảnh mượt.</td>
+            </tr>
+        </tbody>
+    </table>
+
+    <div class="page-break"></div>
+
+    <!-- PHẦN 3 -->
+    <h1>Phần 3: Phân Tích Chức Năng Chi Tiết Màn Hình</h1>
+
+    <h2>3.1. Luồng Khảo sát Onboarding cá nhân hóa</h2>
+    <p>Trải nghiệm bắt đầu bằng quá trình khảo sát gồm 6 bước chuyển động ngang mượt mà. Không giống các app truyền thống bắt đăng ký tài khoản phức tạp, Core cho phép đi thẳng vào thiết lập thể chất. Sau khi hoàn thành điền thông tin về mục tiêu, thiết bị có sẵn và tần suất tập luyện, hệ thống tự động lưu vào bảng `user_profile` và gọi bộ sinh giáo án `plan-generator` tự động để tạo lịch tập phù hợp với hồ sơ thể lực.</p>
+
+    <h2>3.2. Màn hình Dashboard Trang chủ (Home)</h2>
+    <p>Màn hình Trang chủ đóng vai trò là bảng điều khiển hoạt động hằng ngày của vận động viên. Nó cung cấp đường dẫn nhanh nhất để kích hoạt buổi tập:
+    <ul>
+        <li><strong>Thẻ Giáo án Hôm nay (Hero Card)</strong>: Tự động tải thông tin buổi tập của ngày hôm đó trong tuần. Nếu hôm nay là ngày tập ngực, thẻ sẽ hiển thị nút "Bắt Đầu Tập" cùng các nhóm cơ target. Nếu là ngày nghỉ ngơi, thẻ sẽ đổi trạng thái thông báo thư giãn cơ bắp.</li>
+        <li><strong>Dải Thống Kê Tuần (Weekly Summary)</strong>: Tổng hợp nhanh số buổi tập trong tuần, tổng khối lượng đã nâng (Volume) để người dùng đánh giá tính kỷ luật.</li>
+        <li><strong>Nhiệm Vụ Ngày (Daily Quests)</strong>: Hiển thị một trong 3 nhiệm vụ ngày để người dùng tập trung hoàn thành nhận XP thăng cấp.</li>
+    </ul>
+
+    <h2>3.3. Lịch tuần và Chỉnh sửa Giáo án (Plan)</h2>
+    <p>Màn hình này cho phép lập kế hoạch dài hạn và điều chỉnh giáo án linh hoạt:</p>
+    <ul>
+        <li><strong>Lịch tuần 7 ngày (Mon-Sun)</strong>: Hiển thị thanh nhỏ ở đỉnh, nhấn chọn ngày bất kỳ sẽ hiển thị bài tập của ngày đó bên dưới thẻ Detail Card.</li>
+        <li><strong>Chỉnh sửa Giáo án (Add Routine Screen)</strong>: Nhấn Chỉnh sửa mở màn hình cấu hình. Tại đây tích hợp thanh tìm kiếm bài tập thời gian thực, cho phép gõ tên bài tập hoặc lọc theo nhóm cơ để thêm nhanh vào giáo án, thay đổi thứ tự động tác hoặc điều chỉnh mục tiêu số hiệp/reps.</li>
+        <li><strong>Xóa buổi tập</strong>: Cho phép hủy một ngày tập đã thiết lập để đưa về trạng thái "Ngày nghỉ ngơi" chỉ với một nút bấm.</li>
+    </ul>
+    
+    <div class="badge-grid">
+        <div class="badge-card">
+            <div class="badge-title">Custom Routine Naming</div>
+            <div class="badge-desc">Hỗ trợ tự đặt tên lịch tập theo ý thích cá nhân (ví dụ: "Ngày Đẩy Ngực Tạ Đòn") để cá nhân hóa hoàn toàn.</div>
+        </div>
+        <div class="badge-card">
+            <div class="badge-title">Realtime Exercise Search</div>
+            <div class="badge-desc">Tìm kiếm bài tập trong kho dữ liệu cục bộ SQLite ngay trong lúc cấu hình giáo án buổi tập.</div>
+        </div>
+    </div>
+
+    <h2>3.4. Phòng tập luyện toàn màn hình (Active Workout Room)</h2>
+    <p>Khi nhấn "Bắt Đầu Tập", giao diện Active Workout mở ra toàn màn hình để tránh làm người tập phân tâm. Đây là nơi ghi nhận chi tiết nhất quá trình tập luyện thực tế:</p>
+    <ul>
+        <li><strong>Nhập số liệu Hiệp tập (SetInputRow)</strong>: Hiển thị số thứ tự hiệp, ô nhập khối lượng (KG) và số lần đẩy (Reps). Ô placeholder mờ hiển thị thành tích tốt nhất của buổi tập trước để thúc đẩy người tập vượt qua kỷ lục cũ.</li>
+        <li><strong>Rest Timer Widget</strong>: Sau khi hoàn thành mỗi hiệp tạ, đồng hồ đếm ngược thời gian nghỉ sẽ tự động xuất hiện. Tích hợp sẵn nút `+30s` và `-30s` thông minh cùng nút "Skip" để bỏ qua thời gian nghỉ nếu muốn.</li>
+        <li><strong>Celebration Screen &amp; Level Up</strong>: Khi hoàn thành toàn bộ bài tập, hệ thống ghi nhận buổi tập trạng thái `'completed'`, cộng XP và kiểm tra mở khóa huy hiệu. Nếu thăng cấp, hoạt họa lên cấp hoàng gia với thẻ nảy lò xo vàng kim sẽ hiển thị vô cùng rực rỡ để tôn vinh nỗ lực của vận động viên.</li>
+    </ul>
+
+    <h2>3.5. Bảng thống kê tiến độ &amp; Kỷ lục (Progress)</h2>
+    <p>Màn hình Progress tập trung vào phân tích các dữ liệu luyện tập dài hạn thu thập được từ cơ sở dữ liệu SQLite:</p>
+    <ul>
+        <li><strong>Lifetime Stats</strong>: Tính toán tổng khối lượng tạ người dùng đã nâng trọn đời (quy đổi sang Đơn vị Tấn nếu lớn hơn 1000kg), tổng số hiệp và reps thực tế đã hoàn thành.</li>
+        <li><strong>Kỷ lục cá nhân (PRs)</strong>: Quét cơ sở dữ liệu hiển thị mức tạ nặng nhất người dùng từng đẩy thành công kèm theo ngày ghi nhận để người tập theo dõi sức mạnh cơ bắp.</li>
+    </ul>
+
+    <div class="page-break"></div>
+
+    <h2>3.6. Bảng điều khiển Athlete Dashboard (Profile)</h2>
+    <p>Đây là khu vực được thiết kế lại hoàn toàn mang diện mạo của một bảng điều khiển vận động viên chuyên nghiệp:</p>
+    <ul>
+        <li><strong>Athlete Identity Card</strong>: Nổi bật ở đỉnh màn hình là ảnh đại diện của người tập bọc trong vòng tròn viền kép vàng óng ánh. Tên và huy hiệu cấp độ lấp lánh thể hiện đẳng cấp tập luyện. Người dùng có thể nhấn trực tiếp vào avatar để chụp ảnh mới hoặc chọn ảnh từ máy để cập nhật ngay lập tức.</li>
+        <li><strong>Biểu đồ tương tác cao cấp (Interactive Trend Chart)</strong>:
+            <p>Trích xuất trực tiếp dữ liệu tập luyện của 7 ngày gần nhất để vẽ biểu đồ dạng cột hiện đại. Cột được tô bằng dải chuyển màu Gradient từ trắng sang vàng kim. Một thanh toggle cho phép chuyển đổi tức thì giữa 3 chỉ số:</p>
+            <table>
+                <thead>
+                    <tr>
+                        <th style="width: 25%;">Loại biểu đồ</th>
+                        <th style="width: 45%;">Công thức tính toán (JavaScript)</th>
+                        <th style="width: 30%;">Chỉ số hiển thị trên đỉnh cột</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td><strong>Khối lượng (Vol)</strong></td>
+                        <td>`SUM(weight * reps)` cho mỗi buổi tập trong ngày.</td>
+                        <td>Tổng số kg nâng được (ví dụ: `2.4k kg`).</td>
+                    </tr>
+                    <tr>
+                        <td><strong>Hiệp tập (Sets)</strong></td>
+                        <td>`COUNT(*)` số lượng set hoàn thành có cờ `completed = 1`.</td>
+                        <td>Tổng số hiệp đẩy (ví dụ: `18`).</td>
+                    </tr>
+                    <tr>
+                        <td><strong>Thời gian (Time)</strong></td>
+                        <td>`SUM(end_time - start_time)` tính theo số phút thực tế.</td>
+                        <td>Số phút tập luyện (ví dụ: `45p`).</td>
+                    </tr>
+                </tbody>
+            </table>
+        </li>
+        <li><strong>Nhật ký ảnh (Photo Progress Gallery)</strong>: Mọi bức ảnh chụp lưu niệm sau buổi tập sẽ tự động được gom về một dải cuộn ngang mượt mà tại đây. Người tập có thể lướt xem ảnh, xem ngày chụp, giáo án tập của buổi đó và nhấp trực tiếp vào ảnh để mở trình xem phóng to toàn màn hình nền đen sâu.</li>
+        <li><strong>Lịch nhật ký hình ảnh (Photo-Background Calendar Grid)</strong>:
+            <p>Lịch hiển thị ngày tháng chuẩn xác theo từng tháng. Ngày có tập luyện được tô viền vàng sáng.</p>
+            <p><strong>Tính năng đặc trưng:</strong> Đối với những ngày có ảnh kỷ niệm, ứng dụng tự động hiển thị ảnh đó làm hình nền thu nhỏ của ô ngày trên lịch. Con số ngày được phủ một lớp bóng mờ chữ đậm màu trắng giúp người dùng dễ dàng nhìn thấy. Đồng thời, ô lịch đó được bọc một đường viền vàng óng ánh tinh xảo cùng một biểu tượng Camera màu vàng nhỏ ở góc phải.</p>
+            <p>Nhấp vào bất kỳ ngày nào trên lịch sẽ hiển thị chi tiết buổi tập: thông số khối lượng, số hiệp, thời gian tập, ảnh chụp lớn và danh sách chi tiết các bài tập, số hiệp đẩy thực tế của ngày hôm đó.</p>
+        </li>
+    </ul>
+
+    <div class="page-break"></div>
+
+    <!-- PHẦN 4 -->
+    <h1>Phần 4: Các Giải Pháp Kỹ Thuật Cho Vấn Đề Đặc Biệt</h1>
+
+    <h2>4.1. Đếm ngược thời gian nghỉ toàn cục (Rest Timer Context)</h2>
+    <p>Tránh tình trạng mất đồng hồ đếm ngược giây khi người dùng chuyển sang màn hình khác để tra cứu thông tin bài tập hoặc cài đặt hệ thống. <strong>Core</strong> sử dụng một Context dùng chung bọc ngoài Root Layout:</p>
+    <pre>export const RestTimerProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [timeLeft, setTimeLeft] = useState(0);
+  const [isActive, setIsActive] = useState(false);
+  const timerRef = useRef&lt;any&gt;(null);
+
+  useEffect(() => {
+    if (isActive && timeLeft > 0) {
+      timerRef.current = setInterval(() => {
+        setTimeLeft(prev => prev - 1);
+      }, 1000);
+    } else if (timeLeft === 0) {
+      setIsActive(false);
+    }
+    return () => clearInterval(timerRef.current);
+  }, [isActive, timeLeft]);
+
+  return (
+    &lt;RestTimerContext.Provider value={{ timeLeft, isActive, setTimeLeft, setIsActive }}&gt;
+      {children}
+    &lt;/RestTimerContext.Provider>
+  );
+};</pre>
+
+    <h2>4.2. Khắc phục lỗi lệch múi giờ trên lịch sử tập luyện</h2>
+    <p>Cơ sở dữ liệu lưu mốc thời gian bắt đầu buổi tập dưới dạng chuỗi ISO hoàn chỉnh (ví dụ: `2026-06-14T12:02:18.123Z`). Trong khi đó ô lịch tháng được dựng bằng định dạng chuỗi địa phương `YYYY-MM-DD` (ví dụ: `2026-06-14`). Phép so sánh cũ sử dụng phân tách chuỗi dựa trên dấu cách `.split(' ')[0]` hoàn toàn không loại bỏ được ký tự `T` ở giữa chuỗi ISO, dẫn đến lịch sử không thể khớp và hiển thị trên giao diện.</p>
+    <p>Để khắc phục triệt để lỗi này, Core thay thế hoàn toàn bằng phương thức cắt chuỗi ký tự `.substring(0, 10)`. Phép toán này luôn trích xuất chính xác 10 ký tự đầu tiên đại diện cho ngày tập (`YYYY-MM-DD`), đồng bộ hoàn toàn múi giờ thiết bị cục bộ, mở khóa tính năng nhấn xem lịch sử buổi tập hoạt động trơn tru.</p>
+
+    <h2>4.3. Cơ chế Đa ngôn ngữ (Localization)</h2>
+    <p>Ứng dụng Core hỗ trợ cả tiếng Việt và tiếng Anh. Toàn bộ chuỗi văn bản tĩnh được cấu hình trong `LanguageContext.tsx` dưới dạng đối tượng JSON tĩnh. Khi người dùng thay đổi ngôn ngữ, giá trị biến `language` được cập nhật và lưu trữ vào `AsyncStorage` để giữ nguyên tùy chọn trong những lần khởi động ứng dụng tiếp theo.</p>
+
+</body>
+</html>
