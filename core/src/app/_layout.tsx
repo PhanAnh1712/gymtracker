@@ -1,18 +1,21 @@
 import { useEffect, useState } from 'react';
 import { View, StyleSheet, StatusBar, ActivityIndicator, Image, Text } from 'react-native';
-import { Stack, router, usePathname } from 'expo-router';
+import { Stack, router, usePathname, Redirect } from 'expo-router';
 import { ThemeProvider, DarkTheme } from '@react-navigation/native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { Colors } from '@/constants/theme';
 import { RestTimerProvider } from '@/context/RestTimerContext';
 import { LanguageProvider } from '@/context/LanguageContext';
+import { SystemQuestProvider } from '@/context/SystemQuestContext';
 import { getDatabase, getUserProfile } from '@/database/db';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { initAudio, playSFX } from '@/utils/audio';
 
 export default function RootLayout() {
   const [isReady, setIsReady] = useState(false);
+  const [isOnboardingCompleted, setIsOnboardingCompleted] = useState<boolean | null>(null);
+  const [isNavigatingToOnboarding, setIsNavigatingToOnboarding] = useState(false);
   const pathname = usePathname();
 
   // Khởi tạo DB
@@ -24,6 +27,14 @@ export default function RootLayout() {
         await db.runAsync("UPDATE user_profile SET language = 'vi' WHERE id = 1");
         await initAudio();
         playSFX('badum_welcome').catch(() => {});
+
+        const profile = await getUserProfile();
+        const completed = profile?.onboarding_completed === 1;
+        setIsOnboardingCompleted(completed);
+
+        if (!completed) {
+          setIsNavigatingToOnboarding(true);
+        }
       } catch (e) {
         console.error('Init error:', e);
       } finally {
@@ -33,27 +44,44 @@ export default function RootLayout() {
     init();
   }, []);
 
-  // Kiểm tra onboarding status
+  // Điều hướng ngầm sang onboarding nếu chưa hoàn thành
   useEffect(() => {
     const checkOnboardingStatus = async () => {
       if (isReady && pathname !== '/onboarding') {
         try {
           const profile = await getUserProfile();
-          if (profile.onboarding_completed === 0) {
+          const completed = profile?.onboarding_completed === 1;
+          setIsOnboardingCompleted(completed);
+          if (!completed) {
             router.replace('/onboarding');
           }
-        } catch (error) {
-          console.error('Failed to fetch user profile:', error);
+        } catch (e) {
+          console.error(e);
         }
       }
     };
     checkOnboardingStatus();
   }, [isReady, pathname]);
 
+  // Giải phóng tấm che phủ sau khi đã chuyển màn thành công
+  useEffect(() => {
+    if (pathname === '/onboarding' && isNavigatingToOnboarding) {
+      const timer = setTimeout(() => {
+        setIsNavigatingToOnboarding(false);
+      }, 500); // Tăng lên 500ms để đảm bảo hình nền welcome kịp load xong
+      return () => clearTimeout(timer);
+    }
+  }, [pathname, isNavigatingToOnboarding]);
+
   if (!isReady) {
     return (
-      <View style={{ flex: 1, backgroundColor: '#000000' }}>
+      <View style={{ flex: 1, backgroundColor: '#000000', justifyContent: 'center', alignItems: 'center' }}>
         <StatusBar barStyle="light-content" backgroundColor="transparent" translucent />
+        <Image
+          source={require('../../assets/images/splash-icon.png')}
+          style={{ width: 120, height: 120 }}
+          resizeMode="contain"
+        />
       </View>
     );
   }
@@ -62,12 +90,13 @@ export default function RootLayout() {
     <GestureHandlerRootView style={{ flex: 1 }}>
       <ThemeProvider value={DarkTheme}>
         <LanguageProvider>
-          <RestTimerProvider>
-            <View style={styles.container}>
+          <SystemQuestProvider>
+            <RestTimerProvider>
+              <View style={styles.container}>
           <LinearGradient
-            colors={['#2E2E2E', '#000000']}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 0, y: 0.4 }}
+            colors={['#1A1A1A', '#050505']}
+            start={{ x: 0.1, y: 0 }}
+            end={{ x: 0.9, y: 0.45 }}
             style={StyleSheet.absoluteFillObject}
           />
           <StatusBar barStyle="light-content" backgroundColor="transparent" translucent />
@@ -76,11 +105,31 @@ export default function RootLayout() {
             screenOptions={{
               headerShown: false,
               contentStyle: { backgroundColor: 'transparent' },
-              animation: 'none',
+              animation: 'fade',
             }}
           >
-            <Stack.Screen name="(tabs)" />
-            <Stack.Screen name="onboarding" options={{ animation: 'fade' }} />
+            {isOnboardingCompleted === false ? (
+              <>
+                <Stack.Screen 
+                  name="onboarding" 
+                  options={{
+                    gestureEnabled: false,
+                    animation: 'none'
+                  }}
+                />
+                <Stack.Screen name="(tabs)" />
+              </>
+            ) : (
+              <>
+                <Stack.Screen name="(tabs)" />
+                <Stack.Screen 
+                  name="onboarding" 
+                  options={{
+                    gestureEnabled: false,
+                  }}
+                />
+              </>
+            )}
             <Stack.Screen
               name="active-workout"
               options={{
@@ -115,8 +164,31 @@ export default function RootLayout() {
             />
 
           </Stack>
+
+          {/* Tấm che phủ để ngăn nháy giao diện khi đang chuyển hướng sang Onboarding */}
+          {isNavigatingToOnboarding && (
+            <View 
+              style={[
+                StyleSheet.absoluteFillObject, 
+                { 
+                  backgroundColor: '#000000', 
+                  justifyContent: 'center', 
+                  alignItems: 'center',
+                  zIndex: 99999
+                }
+              ]}
+            >
+              <StatusBar barStyle="light-content" backgroundColor="transparent" translucent />
+              <Image
+                source={require('../../assets/images/splash-icon.png')}
+                style={{ width: 120, height: 120 }}
+                resizeMode="contain"
+              />
+            </View>
+          )}
         </View>
-          </RestTimerProvider>
+            </RestTimerProvider>
+          </SystemQuestProvider>
         </LanguageProvider>
       </ThemeProvider>
     </GestureHandlerRootView>

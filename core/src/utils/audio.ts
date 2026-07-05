@@ -46,7 +46,7 @@ export async function initAudio() {
   try {
     // 1. Set global audio configurations for fast response and background permissions
     await Audio.setAudioModeAsync({
-      playsInSilentModeIOS: true,
+      playsInSilentModeIOS: false,
       staysActiveInBackground: false,
       playThroughEarpieceAndroid: false,
     });
@@ -57,7 +57,7 @@ export async function initAudio() {
         if (!sfxSounds[key]) {
           const { sound } = await Audio.Sound.createAsync(
             sfxRequires[key],
-            { shouldPlay: false }
+            { shouldPlay: false, volume: 0.5 }
           );
           sfxSounds[key] = sound;
           sound.setOnPlaybackStatusUpdate((status) => {
@@ -98,7 +98,7 @@ export async function playSFX(name: string) {
       // Fallback if initAudio wasn't completed yet
       const req = sfxRequires[name];
       if (req) {
-        const { sound: newSound } = await Audio.Sound.createAsync(req, { shouldPlay: true });
+        const { sound: newSound } = await Audio.Sound.createAsync(req, { shouldPlay: true, volume: 0.5 });
         sfxSounds[name] = newSound;
         newSound.setOnPlaybackStatusUpdate((status) => {
           if (status.isLoaded) {

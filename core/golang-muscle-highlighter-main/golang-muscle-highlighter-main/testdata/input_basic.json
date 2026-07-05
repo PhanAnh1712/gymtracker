@@ -1,0 +1,13 @@
+{
+  "gender": "male",
+  "front": {
+    "chest": 0.7,
+    "quadriceps": 0.9
+  },
+  "back": {
+    "trapezius": 0.6
+  },
+  "meta": {
+    "title": "Test Heatmap"
+  }
+}

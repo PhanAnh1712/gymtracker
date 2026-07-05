@@ -13,15 +13,19 @@ import {
   TextInput,
   Modal,
   Alert,
+  KeyboardAvoidingView,
 } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
-import { Award, Calendar, Clock, Weight, Flame, TrendingUp, Plus, Trash2, X } from 'lucide-react-native';
+import { Award, Calendar, Clock, Weight, Flame, TrendingUp, Plus, Trash2, X, Scale } from 'lucide-react-native';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { Colors } from '@/constants/theme';
 import { Spacing, FontSize, FontWeight, Radius } from '@/constants/design';
 import { getDatabase, type PersonalRecord, getWeightLogs, logWeight, deleteWeightLog, type WeightLog } from '@/database/db';
 import { PRCard, CoreCard, ScreenTransition, PopUpItem, Skeleton } from '@/components/core';
 import { useLanguage } from '@/context/LanguageContext';
 import * as Haptics from 'expo-haptics';
+import { MuscleMap, type MuscleSetCount, type MuscleExerciseMap } from '@/components/muscle/MuscleMap';
+import { type Slug } from '@/components/muscle/types';
 import { Svg, Path, Circle, Defs, LinearGradient as SvgLinearGradient, Stop } from 'react-native-svg';
 
 import { LinearGradient } from 'expo-linear-gradient';
@@ -184,6 +188,7 @@ const ChartBar = ({
   delay,
   activeMetric,
   hasGlow,
+  barWidth = 22,
 }: {
   percent: number;
   isToday: boolean;
@@ -191,6 +196,7 @@ const ChartBar = ({
   delay: number;
   activeMetric: string;
   hasGlow?: boolean;
+  barWidth?: number;
 }) => {
   const heightPercent = useSharedValue(0);
 
@@ -216,6 +222,7 @@ const ChartBar = ({
   return (
     <View style={[
       styles.barTrack,
+      { width: barWidth },
       hasGlow && {
         shadowColor: '#D4AF37',
         shadowOffset: { width: 0, height: 0 },
@@ -380,11 +387,56 @@ const TimelineRow = ({
   );
 };
 
+const mapDbMuscleToSvgSlugs = (dbMuscle: string): Slug[] => {
+  const m = dbMuscle.trim().toLowerCase();
+  switch (m) {
+    case 'chest':
+      return ['chest'];
+    case 'biceps':
+    case 'brachialis':
+      return ['biceps'];
+    case 'triceps':
+      return ['triceps'];
+    case 'forearms':
+      return ['forearm'];
+    case 'shoulders':
+    case 'rear delts':
+    case 'rotator cuff':
+      return ['deltoids'];
+    case 'traps':
+      return ['trapezius'];
+    case 'back':
+    case 'lats':
+      return ['upper-back', 'lower-back'];
+    case 'glutes':
+      return ['gluteal'];
+    case 'hamstrings':
+      return ['hamstring'];
+    case 'quads':
+      return ['quadriceps'];
+    case 'calves':
+      return ['calves'];
+    case 'inner thighs':
+      return ['adductors'];
+    case 'tibialis':
+      return ['tibialis'];
+    case 'neck':
+      return ['neck'];
+    case 'obliques':
+      return ['obliques'];
+    case 'core':
+      return ['abs'];
+    default:
+      return [];
+  }
+};
+
 export default function Progress() {
   const { t, language } = useLanguage();
   const [dataReady, setDataReady] = useState(false);
   const [activeMetric, setActiveMetric] = useState<'volume' | 'sessions' | 'prs' | 'time'>('volume');
   const [selectedColIndex, setSelectedColIndex] = useState<number | null>(null);
+  const [activeTimeframe, setActiveTimeframe] = useState<'day' | 'week' | 'month'>('day');
 
   const getDynamicFontWeight = (trend: number): "300" | "400" | "600" | "800" | "900" => {
     if (trend > 20) return '900';
@@ -402,12 +454,43 @@ export default function Progress() {
   const [weightLogs, setWeightLogs] = useState<WeightLog[]>([]);
   const [weightInput, setWeightInput] = useState('');
   const [isWeightModalVisible, setIsWeightModalVisible] = useState(false);
+  const [isWeightHistoryModalVisible, setIsWeightHistoryModalVisible] = useState(false);
+  const [userProfile, setUserProfile] = useState<{ height: number; weight: number } | null>(null);
   
-  // Weekly data structures
-  const [weeklyVolume, setWeeklyVolume] = useState<number[]>([0, 0, 0, 0, 0, 0, 0]);
-  const [weeklySessions, setWeeklySessions] = useState<number[]>([0, 0, 0, 0, 0, 0, 0]);
-  const [weeklyPRs, setWeeklyPRs] = useState<number[]>([0, 0, 0, 0, 0, 0, 0]);
-  const [weeklyTime, setWeeklyTime] = useState<number[]>([0, 0, 0, 0, 0, 0, 0]);
+  // Workouts data structures for Day (current week, Mon-Sun)
+  const [dayVolume, setDayVolume] = useState<number[]>([0, 0, 0, 0, 0, 0, 0]);
+  const [daySessions, setDaySessions] = useState<number[]>([0, 0, 0, 0, 0, 0, 0]);
+  const [dayPRs, setDayPRs] = useState<number[]>([0, 0, 0, 0, 0, 0, 0]);
+  const [dayTime, setDayTime] = useState<number[]>([0, 0, 0, 0, 0, 0, 0]);
+
+  // Workouts data structures for Week (current month, Weeks 1-5)
+  const [weekVolume, setWeekVolume] = useState<number[]>([0, 0, 0, 0, 0]);
+  const [weekSessions, setWeekSessions] = useState<number[]>([0, 0, 0, 0, 0]);
+  const [weekPRs, setWeekPRs] = useState<number[]>([0, 0, 0, 0, 0]);
+  const [weekTime, setWeekTime] = useState<number[]>([0, 0, 0, 0, 0]);
+
+  // Workouts data structures for Month (past 12 months)
+  const [monthVolume, setMonthVolume] = useState<number[]>(Array(12).fill(0));
+  const [monthSessions, setMonthSessions] = useState<number[]>(Array(12).fill(0));
+  const [monthPRs, setMonthPRs] = useState<number[]>(Array(12).fill(0));
+  const [monthTime, setMonthTime] = useState<number[]>(Array(12).fill(0));
+
+  // Nutrient tracking states (Water & Calories)
+  const [activeNutrient, setActiveNutrient] = useState<'water' | 'calorie'>('water');
+  const [activeNutrientTimeframe, setActiveNutrientTimeframe] = useState<'day' | 'week' | 'month'>('day');
+  const [selectedNutrientColIndex, setSelectedNutrientColIndex] = useState<number | null>(null);
+
+  // Day data for Nutrients (Monday to Sunday)
+  const [nutrientDayWater, setNutrientDayWater] = useState<number[]>([0, 0, 0, 0, 0, 0, 0]);
+  const [nutrientDayCalorie, setNutrientDayCalorie] = useState<number[]>([0, 0, 0, 0, 0, 0, 0]);
+
+  // Week data for Nutrients (Weeks 1 to 5)
+  const [nutrientWeekWater, setNutrientWeekWater] = useState<number[]>([0, 0, 0, 0, 0]);
+  const [nutrientWeekCalorie, setNutrientWeekCalorie] = useState<number[]>([0, 0, 0, 0, 0]);
+
+  // Month data for Nutrients (Past 12 months)
+  const [nutrientMonthWater, setNutrientMonthWater] = useState<number[]>(Array(12).fill(0));
+  const [nutrientMonthCalorie, setNutrientMonthCalorie] = useState<number[]>(Array(12).fill(0));
 
   // Current vs Previous Week comparison
   const [totals, setTotals] = useState({
@@ -424,6 +507,32 @@ export default function Progress() {
     prs: 0,
     time: 0,
   });
+
+  const [prevMonthTotals, setPrevMonthTotals] = useState({
+    volume: 0,
+    sessions: 0,
+    prs: 0,
+    time: 0,
+  });
+
+  // Muscle map states
+  const [weekMuscleSets, setWeekMuscleSets] = useState<MuscleSetCount>({});
+  const [monthMuscleSets, setMonthMuscleSets] = useState<MuscleSetCount>({});
+  const [yearMuscleSets, setYearMuscleSets] = useState<MuscleSetCount>({});
+  const [monthlyMuscleSetsList, setMonthlyMuscleSetsList] = useState<MuscleSetCount[]>(
+    Array(12).fill(null).map(() => ({}))
+  );
+
+  // Muscle map exercise lists
+  const [weekMuscleExercises, setWeekMuscleExercises] = useState<MuscleExerciseMap>({});
+  const [monthMuscleExercises, setMonthMuscleExercises] = useState<MuscleExerciseMap>({});
+  const [yearMuscleExercises, setYearMuscleExercises] = useState<MuscleExerciseMap>({});
+  const [monthlyMuscleExercisesList, setMonthlyMuscleExercisesList] = useState<MuscleExerciseMap[]>(
+    Array(12).fill(null).map(() => ({}))
+  );
+
+  const [selectedMuscleMapMonth, setSelectedMuscleMapMonth] = useState<number>(new Date().getMonth());
+  const [userGender, setUserGender] = useState<'male' | 'female'>('male');
 
   // Extra metric box queries
   const [bestPRName, setBestPRName] = useState('');
@@ -467,6 +576,16 @@ export default function Progress() {
       const wLogs = await getWeightLogs();
       setWeightLogs(wLogs);
 
+      // Fetch user profile stats
+      const profile = await db.getFirstAsync<{ streak: number; height: number; weight: number; gender: string }>(
+        "SELECT streak, height, weight, gender FROM user_profile LIMIT 1"
+      );
+      setStreak(profile?.streak || 0);
+      setUserProfile(profile ? { height: profile.height, weight: profile.weight } : null);
+      if (profile?.gender) {
+        setUserGender(profile.gender.toLowerCase() === 'female' ? 'female' : 'male');
+      }
+
       // Check all time workouts count to see if the app is empty
       const allTimeRes = await db.getFirstAsync<{ total: number }>(
         "SELECT COUNT(*) as total FROM workout_sessions WHERE status = 'completed'"
@@ -480,113 +599,425 @@ export default function Progress() {
         return;
       }
 
-      // Calculate start of current week (ISO Monday) & previous week
+      // Timeframe calculations
       const now = new Date();
       const currentDay = now.getDay();
       const diffToMonday = currentDay === 0 ? -6 : 1 - currentDay;
-      
+
+      // Start of current week (ISO Monday)
       const startOfWeek = new Date(now.getFullYear(), now.getMonth(), now.getDate() + diffToMonday);
       startOfWeek.setHours(0, 0, 0, 0);
-
-      const startOfPrevWeek = new Date(startOfWeek.getTime() - 7 * 24 * 60 * 60 * 1000);
-
       const startOfWeekStr = startOfWeek.toISOString();
+
+      // Previous week
+      const startOfPrevWeek = new Date(startOfWeek.getTime() - 7 * 24 * 60 * 60 * 1000);
       const startOfPrevWeekStr = startOfPrevWeek.toISOString();
 
-      // Fetch user profile streak
-      const profile = await db.getFirstAsync<{ streak: number }>(
-        "SELECT streak FROM user_profile WHERE id = 1"
-      );
-      setStreak(profile?.streak || 0);
+      // Current month
+      const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+      startOfMonth.setHours(0, 0, 0, 0);
+      const startOfMonthStr = startOfMonth.toISOString();
 
-      // Fetch current week workouts
-      const currentWeekSessions = await db.getAllAsync<any>(
+      // Previous month
+      const startOfPrevMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+      startOfPrevMonth.setHours(0, 0, 0, 0);
+      const startOfPrevMonthStr = startOfPrevMonth.toISOString();
+
+      // Start of current calendar year
+      const startOfYear = new Date(now.getFullYear(), 0, 1);
+      startOfYear.setHours(0, 0, 0, 0);
+      const startOfYearStr = startOfYear.toISOString();
+
+      // Determine query start date (earliest of startOfYear and startOfPrevMonth to capture comparison values)
+      const queryStartDate = startOfPrevMonth < startOfYear ? startOfPrevMonth : startOfYear;
+      const queryStartDateStr = queryStartDate.toISOString();
+
+      // Fetch workouts of current calendar year
+      const workouts = await db.getAllAsync<any>(
         "SELECT start_time, end_time, total_volume, total_sets, total_reps FROM workout_sessions WHERE status = 'completed' AND start_time >= ?",
-        [startOfWeekStr]
+        [queryStartDateStr]
       );
 
-      // Fetch current week PRs
-      const currentPRs = await db.getAllAsync<any>(
-        "SELECT date, exercise_name, weight FROM personal_records WHERE date >= ?",
-        [startOfWeekStr]
+      // Fetch PRs of current calendar year
+      const prs = await db.getAllAsync<any>(
+        "SELECT date FROM personal_records WHERE date >= ?",
+        [queryStartDateStr]
       );
 
-      // Initialize structures
-      let totalVolume = 0;
-      let totalSets = 0;
-      let totalReps = 0;
-      let totalDuration = 0;
+      // Fetch water logs of current calendar year
+      const waterLogsData = await db.getAllAsync<any>(
+        "SELECT amount, logged_at FROM water_logs WHERE logged_at >= ?",
+        [queryStartDateStr]
+      );
 
-      const dailyVol = [0, 0, 0, 0, 0, 0, 0];
-      const dailySess = [0, 0, 0, 0, 0, 0, 0];
-      const dailyP = [0, 0, 0, 0, 0, 0, 0];
-      const dailyT = [0, 0, 0, 0, 0, 0, 0];
+      // Fetch calorie logs of current calendar year
+      const calorieLogsData = await db.getAllAsync<any>(
+        "SELECT calories, logged_at FROM calorie_logs WHERE logged_at >= ?",
+        [queryStartDateStr]
+      );
 
-      currentWeekSessions.forEach((s) => {
-        const dayIdx = getDayIndex(s.start_time);
-        if (dayIdx >= 0 && dayIdx <= 6) {
-          dailyVol[dayIdx] += s.total_volume;
-          dailySess[dayIdx] += 1;
-          totalVolume += s.total_volume;
-          totalSets += s.total_sets;
-          totalReps += s.total_reps;
+      // Fetch set logs by muscle of current calendar year
+      const setLogsByMuscle = await db.getAllAsync<any>(
+        `SELECT 
+           w.start_time,
+           e.name as exercise_name,
+           e.primary_muscle,
+           e.secondary_muscles
+         FROM set_logs s
+         JOIN exercises e ON s.exercise_id = e.id
+         JOIN workout_sessions w ON s.session_id = w.id
+         WHERE w.status = 'completed' AND s.completed = 1 AND w.start_time >= ?`,
+        [queryStartDateStr]
+      );
 
-          const start = new Date(s.start_time);
-          const end = s.end_time ? new Date(s.end_time) : start;
-          const diff = Math.max(Math.round((end.getTime() - start.getTime()) / 60000), 1);
-          dailyT[dayIdx] += diff;
-          totalDuration += diff;
+      // Aggregate muscle sets
+      const weekSets: MuscleSetCount = {};
+      const monthSets: MuscleSetCount = {};
+      const yearSets: MuscleSetCount = {};
+      const monthlyMuscleSetsArray: MuscleSetCount[] = Array(12).fill(null).map(() => ({}));
+
+      // Raw exercise logs accumulation (slug -> { exercise_name: sets })
+      const weekExercisesRaw: { [key in Slug]?: { [exName: string]: number } } = {};
+      const monthExercisesRaw: { [key in Slug]?: { [exName: string]: number } } = {};
+      const yearExercisesRaw: { [key in Slug]?: { [exName: string]: number } } = {};
+      const monthlyMuscleExercisesArrayRaw: { [key in Slug]?: { [exName: string]: number } }[] = Array(12).fill(null).map(() => ({}));
+
+      const addSetsHelper = (map: MuscleSetCount, muscleName: string, amount: number) => {
+        const slugs = mapDbMuscleToSvgSlugs(muscleName);
+        slugs.forEach((slug) => {
+          map[slug] = (map[slug] || 0) + amount;
+        });
+      };
+
+      const addExercisesHelper = (
+        map: { [key in Slug]?: { [exName: string]: number } },
+        muscleName: string,
+        exName: string,
+        amount: number
+      ) => {
+        const slugs = mapDbMuscleToSvgSlugs(muscleName);
+        slugs.forEach((slug) => {
+          if (!map[slug]) {
+            map[slug] = {};
+          }
+          map[slug]![exName] = (map[slug]![exName] || 0) + amount;
+        });
+      };
+
+      setLogsByMuscle.forEach((log) => {
+        const prim = log.primary_muscle;
+        const secondaries = log.secondary_muscles ? log.secondary_muscles.split(',').map((s: string) => s.trim()) : [];
+        const exName = log.exercise_name || '';
+
+        // Current Week
+        if (log.start_time >= startOfWeekStr) {
+          addSetsHelper(weekSets, prim, 1);
+          addExercisesHelper(weekExercisesRaw, prim, exName, 1);
+          secondaries.forEach((sec: string) => {
+            addSetsHelper(weekSets, sec, 0.5);
+            addExercisesHelper(weekExercisesRaw, sec, exName, 0.5);
+          });
+        }
+
+        // Current Month
+        if (log.start_time >= startOfMonthStr) {
+          addSetsHelper(monthSets, prim, 1);
+          addExercisesHelper(monthExercisesRaw, prim, exName, 1);
+          secondaries.forEach((sec: string) => {
+            addSetsHelper(monthSets, sec, 0.5);
+            addExercisesHelper(monthExercisesRaw, sec, exName, 0.5);
+          });
+        }
+
+        // Current Year
+        if (log.start_time >= startOfYearStr) {
+          addSetsHelper(yearSets, prim, 1);
+          addExercisesHelper(yearExercisesRaw, prim, exName, 1);
+          secondaries.forEach((sec: string) => {
+            addSetsHelper(yearSets, sec, 0.5);
+            addExercisesHelper(yearExercisesRaw, sec, exName, 0.5);
+          });
+        }
+
+        // Aggregate by month for the current calendar year
+        try {
+          const logDate = new Date(log.start_time);
+          const logMonth = logDate.getMonth();
+          const logYear = logDate.getFullYear();
+          if (logYear === new Date().getFullYear() && logMonth >= 0 && logMonth < 12) {
+            const targetMap = monthlyMuscleSetsArray[logMonth];
+            const targetExMap = monthlyMuscleExercisesArrayRaw[logMonth];
+            addSetsHelper(targetMap, prim, 1);
+            addExercisesHelper(targetExMap, prim, exName, 1);
+            secondaries.forEach((sec: string) => {
+              addSetsHelper(targetMap, sec, 0.5);
+              addExercisesHelper(targetExMap, sec, exName, 0.5);
+            });
+          }
+        } catch (e) {
+          console.error("Failed to parse log date for month aggregation:", e);
         }
       });
 
-      currentPRs.forEach((pr) => {
-        const dayIdx = getDayIndex(pr.date);
-        if (dayIdx >= 0 && dayIdx <= 6) {
-          dailyP[dayIdx] += 1;
-        }
-      });
+      const roundSets = (map: MuscleSetCount) => {
+        const rounded: MuscleSetCount = {};
+        (Object.keys(map) as Slug[]).forEach((key) => {
+          rounded[key] = Math.round((map[key] || 0) * 10) / 10;
+        });
+        return rounded;
+      };
 
-      setWeeklyVolume(dailyVol);
-      setWeeklySessions(dailySess);
-      setWeeklyPRs(dailyP);
-      setWeeklyTime(dailyT);
+      const convertRawToCleanExercisesMap = (rawMap: { [key in Slug]?: { [exName: string]: number } }): MuscleExerciseMap => {
+        const cleanMap: MuscleExerciseMap = {};
+        (Object.keys(rawMap) as Slug[]).forEach((slug) => {
+          const exercisesObj = rawMap[slug] || {};
+          cleanMap[slug] = Object.keys(exercisesObj).map((name) => ({
+            name,
+            sets: Math.round(exercisesObj[name] * 10) / 10,
+          })).sort((a, b) => b.sets - a.sets);
+        });
+        return cleanMap;
+      };
 
-      // Fetch previous week workouts for trend calculations
-      const prevWeekSessions = await db.getAllAsync<any>(
-        "SELECT start_time, end_time, total_volume FROM workout_sessions WHERE status = 'completed' AND start_time >= ? AND start_time < ?",
-        [startOfPrevWeekStr, startOfWeekStr]
-      );
+      setWeekMuscleSets(roundSets(weekSets));
+      setMonthMuscleSets(roundSets(monthSets));
+      setYearMuscleSets(roundSets(yearSets));
+      setMonthlyMuscleSetsList(monthlyMuscleSetsArray.map(roundSets));
 
-      // Fetch previous week PRs
-      const prevPRsCount = await db.getAllAsync<any>(
-        "SELECT date FROM personal_records WHERE date >= ? AND date < ?",
-        [startOfPrevWeekStr, startOfWeekStr]
-      );
+      setWeekMuscleExercises(convertRawToCleanExercisesMap(weekExercisesRaw));
+      setMonthMuscleExercises(convertRawToCleanExercisesMap(monthExercisesRaw));
+      setYearMuscleExercises(convertRawToCleanExercisesMap(yearExercisesRaw));
+      setMonthlyMuscleExercisesList(monthlyMuscleExercisesArrayRaw.map(convertRawToCleanExercisesMap));
 
-      let prevVolume = 0;
-      let prevDuration = 0;
+      // ==========================================
+      // 1. WORKOUTS DATA AGGREGATION
+      // ==========================================
+      const dVol = [0, 0, 0, 0, 0, 0, 0];
+      const dSess = [0, 0, 0, 0, 0, 0, 0];
+      const dP = [0, 0, 0, 0, 0, 0, 0];
+      const dT = [0, 0, 0, 0, 0, 0, 0];
 
-      prevWeekSessions.forEach((s) => {
-        prevVolume += s.total_volume;
+      const wVol = [0, 0, 0, 0, 0];
+      const wSess = [0, 0, 0, 0, 0];
+      const wP = [0, 0, 0, 0, 0];
+      const wT = [0, 0, 0, 0, 0];
+
+      const mVol = Array(12).fill(0);
+      const mSess = Array(12).fill(0);
+      const mP = Array(12).fill(0);
+      const mT = Array(12).fill(0);
+
+      // Current vs Prev Week Totals
+      let totalVolumeCurrWeek = 0;
+      let totalSetsCurrWeek = 0;
+      let totalDurationCurrWeek = 0;
+      let totalSessCurrWeek = 0;
+
+      let totalVolumePrevWeek = 0;
+      let totalDurationPrevWeek = 0;
+      let totalSessPrevWeek = 0;
+
+      // Current vs Prev Month Totals
+      let totalVolumeCurrMonth = 0;
+      let totalDurationCurrMonth = 0;
+      let totalSessCurrMonth = 0;
+
+      let totalVolumePrevMonth = 0;
+      let totalDurationPrevMonth = 0;
+      let totalSessPrevMonth = 0;
+
+      workouts.forEach((s) => {
         const start = new Date(s.start_time);
         const end = s.end_time ? new Date(s.end_time) : start;
-        prevDuration += Math.max(Math.round((end.getTime() - start.getTime()) / 60000), 1);
+        const diff = Math.max(Math.round((end.getTime() - start.getTime()) / 60000), 1);
+
+        // Day view (current week only)
+        if (s.start_time >= startOfWeekStr) {
+          const dayIdx = getDayIndex(s.start_time);
+          if (dayIdx >= 0 && dayIdx <= 6) {
+            dVol[dayIdx] += s.total_volume;
+            dSess[dayIdx] += 1;
+            dT[dayIdx] += diff;
+
+            totalVolumeCurrWeek += s.total_volume;
+            totalSetsCurrWeek += s.total_sets;
+            totalDurationCurrWeek += diff;
+            totalSessCurrWeek += 1;
+          }
+        }
+
+        // Previous week workouts
+        if (s.start_time >= startOfPrevWeekStr && s.start_time < startOfWeekStr) {
+          totalVolumePrevWeek += s.total_volume;
+          totalDurationPrevWeek += diff;
+          totalSessPrevWeek += 1;
+        }
+
+        // Week view (current month only)
+        if (s.start_time >= startOfMonthStr) {
+          const wIdx = getWeekIndexInMonth(s.start_time);
+          if (wIdx >= 0 && wIdx <= 4) {
+            wVol[wIdx] += s.total_volume;
+            wSess[wIdx] += 1;
+            wT[wIdx] += diff;
+
+            totalVolumeCurrMonth += s.total_volume;
+            totalDurationCurrMonth += diff;
+            totalSessCurrMonth += 1;
+          }
+        }
+
+        // Previous month workouts
+        if (s.start_time >= startOfPrevMonthStr && s.start_time < startOfMonthStr) {
+          totalVolumePrevMonth += s.total_volume;
+          totalDurationPrevMonth += diff;
+          totalSessPrevMonth += 1;
+        }
+
+        // Month view (current calendar year, Jan-Dec)
+        if (s.start_time >= startOfYearStr) {
+          const mIdx = new Date(s.start_time).getMonth();
+          if (mIdx >= 0 && mIdx < 12) {
+            mVol[mIdx] += s.total_volume;
+            mSess[mIdx] += 1;
+            mT[mIdx] += diff;
+          }
+        }
       });
 
+      // PR Aggregation
+      let prCountCurrWeek = 0;
+      let prCountPrevWeek = 0;
+      let prCountCurrMonth = 0;
+      let prCountPrevMonth = 0;
+
+      prs.forEach((pr) => {
+        // Day view
+        if (pr.date >= startOfWeekStr) {
+          const dayIdx = getDayIndex(pr.date);
+          if (dayIdx >= 0 && dayIdx <= 6) {
+            dP[dayIdx] += 1;
+            prCountCurrWeek += 1;
+          }
+        }
+
+        // Prev week
+        if (pr.date >= startOfPrevWeekStr && pr.date < startOfWeekStr) {
+          prCountPrevWeek += 1;
+        }
+
+        // Week view
+        if (pr.date >= startOfMonthStr) {
+          const wIdx = getWeekIndexInMonth(pr.date);
+          if (wIdx >= 0 && wIdx <= 4) {
+            wP[wIdx] += 1;
+            prCountCurrMonth += 1;
+          }
+        }
+
+        // Prev month
+        if (pr.date >= startOfPrevMonthStr && pr.date < startOfMonthStr) {
+          prCountPrevMonth += 1;
+        }
+
+        // Month view (current calendar year, Jan-Dec)
+        if (pr.date >= startOfYearStr) {
+          const mIdx = new Date(pr.date).getMonth();
+          if (mIdx >= 0 && mIdx < 12) {
+            mP[mIdx] += 1;
+          }
+        }
+      });
+
+      // Update Workout States
+      setDayVolume(dVol.map(Math.round));
+      setDaySessions(dSess);
+      setDayPRs(dP);
+      setDayTime(dT);
+
+      setWeekVolume(wVol.map(Math.round));
+      setWeekSessions(wSess);
+      setWeekPRs(wP);
+      setWeekTime(wT);
+
+      setMonthVolume(mVol.map(Math.round));
+      setMonthSessions(mSess);
+      setMonthPRs(mP);
+      setMonthTime(mT);
+
+      // Save comparison values
       setTotals({
-        volume: Math.round(totalVolume),
-        sessions: currentWeekSessions.length,
-        prs: currentPRs.length,
-        time: totalDuration,
-        sets: totalSets,
+        volume: Math.round(totalVolumeCurrWeek),
+        sessions: totalSessCurrWeek,
+        prs: prCountCurrWeek,
+        time: totalDurationCurrWeek,
+        sets: totalSetsCurrWeek,
       });
 
       setPrevTotals({
-        volume: Math.round(prevVolume),
-        sessions: prevWeekSessions.length,
-        prs: prevPRsCount.length,
-        time: prevDuration,
+        volume: Math.round(totalVolumePrevWeek),
+        sessions: totalSessPrevWeek,
+        prs: prCountPrevWeek,
+        time: totalDurationPrevWeek,
       });
+
+      setPrevMonthTotals({
+        volume: Math.round(totalVolumePrevMonth),
+        sessions: totalSessPrevMonth,
+        prs: prCountPrevMonth,
+        time: totalDurationPrevMonth,
+      });
+
+      // ==========================================
+      // 2. NUTRIENT DATA AGGREGATION
+      // ==========================================
+      const nwD = [0, 0, 0, 0, 0, 0, 0];
+      const nwW = [0, 0, 0, 0, 0];
+      const nwM = Array(12).fill(0);
+
+      const ncD = [0, 0, 0, 0, 0, 0, 0];
+      const ncW = [0, 0, 0, 0, 0];
+      const ncM = Array(12).fill(0);
+
+      // Aggregate Water Logs
+      waterLogsData.forEach((l) => {
+        if (l.logged_at >= startOfWeekStr) {
+          const dIdx = getDayIndex(l.logged_at);
+          if (dIdx >= 0 && dIdx <= 6) nwD[dIdx] += l.amount;
+        }
+        if (l.logged_at >= startOfMonthStr) {
+          const wIdx = getWeekIndexInMonth(l.logged_at);
+          if (wIdx >= 0 && wIdx <= 4) nwW[wIdx] += l.amount;
+        }
+        if (l.logged_at >= startOfYearStr) {
+          const mIdx = new Date(l.logged_at).getMonth();
+          if (mIdx >= 0 && mIdx < 12) nwM[mIdx] += l.amount;
+        }
+      });
+
+      // Aggregate Calorie Logs
+      calorieLogsData.forEach((l) => {
+        if (l.logged_at >= startOfWeekStr) {
+          const dIdx = getDayIndex(l.logged_at);
+          if (dIdx >= 0 && dIdx <= 6) ncD[dIdx] += l.calories;
+        }
+        if (l.logged_at >= startOfMonthStr) {
+          const wIdx = getWeekIndexInMonth(l.logged_at);
+          if (wIdx >= 0 && wIdx <= 4) ncW[wIdx] += l.calories;
+        }
+        if (l.logged_at >= startOfYearStr) {
+          const mIdx = new Date(l.logged_at).getMonth();
+          if (mIdx >= 0 && mIdx < 12) ncM[mIdx] += l.calories;
+        }
+      });
+
+      setNutrientDayWater(nwD);
+      setNutrientWeekWater(nwW);
+      setNutrientMonthWater(nwM);
+
+      setNutrientDayCalorie(ncD);
+      setNutrientWeekCalorie(ncW);
+      setNutrientMonthCalorie(ncM);
 
       // Extra stats queries (Best PR / Recent PR)
       const bestPR = await db.getFirstAsync<{ exercise_name: string; weight: number }>(
@@ -661,12 +1092,84 @@ export default function Progress() {
     return today === 0 ? 6 : today - 1;
   };
 
+  const getWeekIndexInMonth = (dateStr: string) => {
+    const d = new Date(dateStr);
+    const day = d.getDate();
+    if (day <= 7) return 0;
+    if (day <= 14) return 1;
+    if (day <= 21) return 2;
+    if (day <= 28) return 3;
+    return 4;
+  };
+
+  const getMonthIndexInCurrentYear = (dateStr: string) => {
+    return new Date(dateStr).getMonth(); // returns 0 for Jan, 11 for Dec
+  };
+
+  const getNutrientChartData = () => {
+    if (activeNutrient === 'water') {
+      if (activeNutrientTimeframe === 'day') return nutrientDayWater;
+      if (activeNutrientTimeframe === 'week') return nutrientWeekWater;
+      return nutrientMonthWater;
+    } else {
+      if (activeNutrientTimeframe === 'day') return nutrientDayCalorie;
+      if (activeNutrientTimeframe === 'week') return nutrientWeekCalorie;
+      return nutrientMonthCalorie;
+    }
+  };
+
+  const getNutrientDetails = () => {
+    const data = getNutrientChartData();
+    const sumVal = sumArray(data);
+    const count = data.filter(v => v > 0).length || 1;
+    const avg = Math.round(sumVal / count);
+    
+    const targetVal = activeNutrient === 'water' ? 2000 : 2000;
+    const unit = activeNutrient === 'water' ? 'ml' : 'kcal';
+    
+    let daysTargetMet = 0;
+    if (activeNutrientTimeframe === 'day') {
+      daysTargetMet = data.filter(v => v >= targetVal).length;
+    } else if (activeNutrientTimeframe === 'week') {
+      daysTargetMet = data.filter(v => v >= targetVal * 7).length;
+    } else {
+      daysTargetMet = data.filter(v => v >= targetVal * 30).length;
+    }
+    const targetMetPercent = Math.round((daysTargetMet / (activeNutrientTimeframe === 'day' ? 7 : activeNutrientTimeframe === 'week' ? 5 : 12)) * 100);
+
+    const labels = getChartLabels();
+    const bestNutIndex = Math.max(...data) === 0 ? -1 : data.indexOf(Math.max(...data));
+    const bestTime = bestNutIndex !== -1 ? labels[bestNutIndex] : '-';
+
+    return {
+      sumVal,
+      avg,
+      unit,
+      targetVal,
+      targetMetPercent,
+      bestTime,
+      maxVal: Math.max(...data)
+    };
+  };
+
   // Helper to determine maximum value for chart heights scaling
   const getActiveChartData = () => {
-    if (activeMetric === 'volume') return weeklyVolume;
-    if (activeMetric === 'sessions') return weeklySessions;
-    if (activeMetric === 'prs') return weeklyPRs;
-    return weeklyTime;
+    if (activeTimeframe === 'day') {
+      if (activeMetric === 'volume') return dayVolume;
+      if (activeMetric === 'sessions') return daySessions;
+      if (activeMetric === 'prs') return dayPRs;
+      return dayTime;
+    } else if (activeTimeframe === 'week') {
+      if (activeMetric === 'volume') return weekVolume;
+      if (activeMetric === 'sessions') return weekSessions;
+      if (activeMetric === 'prs') return weekPRs;
+      return weekTime;
+    } else {
+      if (activeMetric === 'volume') return monthVolume;
+      if (activeMetric === 'sessions') return monthSessions;
+      if (activeMetric === 'prs') return monthPRs;
+      return monthTime;
+    }
   };
 
   const activeChartData = getActiveChartData();
@@ -674,90 +1177,353 @@ export default function Progress() {
   const chartMax = maxVal === 0 ? 100 : maxVal;
   const bestDayIndex = maxVal === 0 ? -1 : activeChartData.indexOf(maxVal);
 
+  const sumArray = (arr: number[]) => arr.reduce((a, b) => a + b, 0);
+
   // Helper to get active metric totals, trend text and sub metrics
   const getMetricDetails = () => {
-    let value = 0;
+    let mainValue = 0;
     let trendPercent = 0;
     let trendLabel = '';
+    let suffix = '';
+    let metrics: { label: string; value: string }[] = [];
 
-    if (activeMetric === 'volume') {
-      value = totals.volume;
-      const prev = prevTotals.volume;
-      trendPercent = prev > 0 ? Math.round(((value - prev) / prev) * 100) : 0;
+    // Calculate sum of active data
+    const activeData = getActiveChartData();
+    const sumVal = sumArray(activeData);
+    
+    // Extract monthly totals from states
+    const totalVolumeCurrMonth = sumArray(weekVolume);
+    const totalSessCurrMonth = sumArray(weekSessions);
+    const prCountCurrMonth = sumArray(weekPRs);
+    const totalDurationCurrMonth = sumArray(weekTime);
+
+    // Estimate or extract monthly totals for previous month
+    // These were computed inside loadProgressData and stored temporarily in totals
+    // (Note: we saved totalVolumePrevMonth, totalSessPrevMonth, totalDurationPrevMonth in DB query)
+    // We can infer or grab from prevTotals equivalents if we save them, but since we didn't store them in state,
+    // let's grab them directly or use estimates. Let's make sure we have robust values.
+
+    if (activeTimeframe === 'day') {
       trendLabel = language === 'vi' ? 'So với tuần trước' : 'vs last week';
-
-      return {
-        mainValue: value,
-        suffix: ' kg',
-        trendPercent,
-        trendLabel,
-        metrics: [
-          { label: language === 'vi' ? 'Trung bình / Ngày' : 'Avg / Day', value: `${Math.round(value / 7).toLocaleString()} kg` },
+      if (activeMetric === 'volume') {
+        mainValue = totals.volume;
+        const prev = prevTotals.volume;
+        trendPercent = prev > 0 ? Math.round(((mainValue - prev) / prev) * 100) : 0;
+        suffix = ' kg';
+        metrics = [
+          { label: language === 'vi' ? 'Trung bình / Ngày' : 'Avg / Day', value: `${Math.round(mainValue / 7).toLocaleString()} kg` },
           { label: language === 'vi' ? 'Tốt nhất' : 'Best Day', value: `${maxVal.toLocaleString()} kg` },
           { label: language === 'vi' ? 'Tổng hiệp' : 'Total Sets', value: language === 'vi' ? `${totals.sets} hiệp` : `${totals.sets} sets` },
-        ],
-      };
-    }
-
-    if (activeMetric === 'sessions') {
-      value = totals.sessions;
-      const prev = prevTotals.sessions;
-      trendPercent = prev > 0 ? Math.round(((value - prev) / prev) * 100) : 0;
-      trendLabel = language === 'vi' ? 'So với tuần trước' : 'vs last week';
-
-      return {
-        mainValue: value,
-        suffix: language === 'vi' ? ' buổi' : ' sessions',
-        trendPercent,
-        trendLabel,
-        metrics: [
-          { label: language === 'vi' ? 'Hoàn thành' : 'Completed', value: language === 'vi' ? `${value} buổi` : `${value} sessions` },
+        ];
+      } else if (activeMetric === 'sessions') {
+        mainValue = totals.sessions;
+        const prev = prevTotals.sessions;
+        trendPercent = prev > 0 ? Math.round(((mainValue - prev) / prev) * 100) : 0;
+        suffix = language === 'vi' ? ' buổi' : ' sessions';
+        metrics = [
+          { label: language === 'vi' ? 'Hoàn thành' : 'Completed', value: language === 'vi' ? `${mainValue} buổi` : `${mainValue} sessions` },
           { label: language === 'vi' ? 'Chuỗi tập' : 'Streak', value: language === 'vi' ? `${streak} ngày` : `${streak} days` },
-          { label: language === 'vi' ? 'Ngày nghỉ' : 'Rest Days', value: language === 'vi' ? `${7 - activeChartData.filter(d => d > 0).length} ngày` : `${7 - activeChartData.filter(d => d > 0).length} days` },
-        ],
-      };
-    }
-
-    if (activeMetric === 'prs') {
-      value = totals.prs;
-      const prev = prevTotals.prs;
-      trendPercent = prev > 0 ? Math.round(((value - prev) / prev) * 100) : 0;
-      trendLabel = language === 'vi' ? 'So với tuần trước' : 'vs last week';
-
-      return {
-        mainValue: value,
-        suffix: ' PR',
-        trendPercent,
-        trendLabel,
-        metrics: [
-          { label: language === 'vi' ? 'Kỷ lục mới' : 'New PRs', value: `${value} PR` },
+          { label: language === 'vi' ? 'Ngày nghỉ' : 'Rest Days', value: language === 'vi' ? `${7 - activeData.filter(d => d > 0).length} ngày` : `${7 - activeData.filter(d => d > 0).length} days` },
+        ];
+      } else if (activeMetric === 'prs') {
+        mainValue = totals.prs;
+        const prev = prevTotals.prs;
+        trendPercent = prev > 0 ? Math.round(((mainValue - prev) / prev) * 100) : 0;
+        suffix = ' PR';
+        metrics = [
+          { label: language === 'vi' ? 'Kỷ lục mới' : 'New PRs', value: `${mainValue} PR` },
           { label: language === 'vi' ? 'Tốt nhất' : 'Best Lift', value: bestPRName ? `${bestPRName} (${bestPRWeight}kg)` : '-' },
           { label: language === 'vi' ? 'Gần nhất' : 'Recent PR', value: recentPRName || '-' },
-        ],
-      };
+        ];
+      } else {
+        mainValue = totals.time;
+        const prev = prevTotals.time;
+        trendPercent = prev > 0 ? Math.round(((mainValue - prev) / prev) * 100) : 0;
+        suffix = language === 'vi' ? ' phút' : ' mins';
+        metrics = [
+          { label: language === 'vi' ? 'Trung bình' : 'Avg Session', value: language === 'vi' ? `${totals.sessions > 0 ? Math.round(mainValue / totals.sessions) : 0} phút` : `${totals.sessions > 0 ? Math.round(mainValue / totals.sessions) : 0} mins` },
+          { label: language === 'vi' ? 'Dài nhất' : 'Longest', value: language === 'vi' ? `${Math.max(...dayTime)} phút` : `${Math.max(...dayTime)} mins` },
+          { label: language === 'vi' ? 'Tổng tuần' : 'Total time', value: language === 'vi' ? `${mainValue} phút` : `${mainValue} mins` },
+        ];
+      }
+    } else if (activeTimeframe === 'week') {
+      trendLabel = language === 'vi' ? 'So với tháng trước' : 'vs last month';
+      if (activeMetric === 'volume') {
+        mainValue = totalVolumeCurrMonth;
+        const prev = prevMonthTotals.volume;
+        trendPercent = prev > 0 ? Math.round(((mainValue - prev) / prev) * 100) : 0;
+        suffix = ' kg';
+        metrics = [
+          { label: language === 'vi' ? 'Trung bình / Tuần' : 'Avg / Week', value: `${Math.round(mainValue / Math.max(1, weekVolume.filter(v => v > 0).length)).toLocaleString()} kg` },
+          { label: language === 'vi' ? 'Tuần đỉnh nhất' : 'Peak Week', value: bestDayIndex !== -1 ? `${language === 'vi' ? 'Tuần' : 'W'}${bestDayIndex + 1} (${activeData[bestDayIndex].toLocaleString()} kg)` : '-' },
+          { label: language === 'vi' ? 'Tổng tháng' : 'Monthly Total', value: `${mainValue.toLocaleString()} kg` },
+        ];
+      } else if (activeMetric === 'sessions') {
+        mainValue = totalSessCurrMonth;
+        const prev = prevMonthTotals.sessions;
+        trendPercent = prev > 0 ? Math.round(((mainValue - prev) / prev) * 100) : 0;
+        suffix = language === 'vi' ? ' buổi' : ' sessions';
+        metrics = [
+          { label: language === 'vi' ? 'Độ ổn định tuần' : 'Week Adherence', value: `${Math.round((weekSessions.filter(s => s >= 3).length / 5) * 100)}%` },
+          { label: language === 'vi' ? 'Tuần đỉnh nhất' : 'Peak Week', value: bestDayIndex !== -1 ? `${language === 'vi' ? 'Tuần' : 'W'}${bestDayIndex + 1} (${activeData[bestDayIndex]} buổi)` : '-' },
+          { label: language === 'vi' ? 'Tổng tháng' : 'Monthly Total', value: `${mainValue} buổi` },
+        ];
+      } else if (activeMetric === 'prs') {
+        mainValue = prCountCurrMonth;
+        const prev = prevMonthTotals.prs;
+        trendPercent = prev > 0 ? Math.round(((mainValue - prev) / prev) * 100) : 0;
+        suffix = ' PR';
+        metrics = [
+          { label: language === 'vi' ? 'Kỷ lục tháng' : 'Month PRs', value: `${mainValue} PR` },
+          { label: language === 'vi' ? 'Tuần đỉnh nhất' : 'Peak Week', value: bestDayIndex !== -1 ? `${language === 'vi' ? 'Tuần' : 'W'}${bestDayIndex + 1} (${activeData[bestDayIndex]} PR)` : '-' },
+          { label: language === 'vi' ? 'Tốt nhất' : 'Best Lift', value: bestPRName ? `${bestPRName} (${bestPRWeight}kg)` : '-' },
+        ];
+      } else {
+        mainValue = totalDurationCurrMonth;
+        const prev = prevMonthTotals.time;
+        trendPercent = prev > 0 ? Math.round(((mainValue - prev) / prev) * 100) : 0;
+        suffix = language === 'vi' ? ' phút' : ' mins';
+        metrics = [
+          { label: language === 'vi' ? 'Trung bình / Tuần' : 'Avg / Week', value: `${Math.round(mainValue / Math.max(1, weekTime.filter(t => t > 0).length))} phút` },
+          { label: language === 'vi' ? 'Tuần đỉnh nhất' : 'Peak Week', value: bestDayIndex !== -1 ? `${language === 'vi' ? 'Tuần' : 'W'}${bestDayIndex + 1} (${activeData[bestDayIndex]} phút)` : '-' },
+          { label: language === 'vi' ? 'Tổng tháng' : 'Monthly Total', value: `${mainValue} phút` },
+        ];
+      }
+    } else {
+      // Month view (last 12 months)
+      trendLabel = language === 'vi' ? 'So với tháng trước' : 'vs last month';
+      const currentMonthVal = activeData[11] || 0;
+      const prevMonthVal = activeData[10] || 0;
+      trendPercent = prevMonthVal > 0 ? Math.round(((currentMonthVal - prevMonthVal) / prevMonthVal) * 100) : 0;
+
+      if (activeMetric === 'volume') {
+        mainValue = sumVal;
+        suffix = ' kg';
+        metrics = [
+          { label: language === 'vi' ? 'Tổng năm (Tấn)' : 'Total Year (Tons)', value: `${(mainValue / 1000).toFixed(1)} Tấn` },
+          { label: language === 'vi' ? 'Tháng đỉnh nhất' : 'Peak Month', value: bestDayIndex !== -1 ? `${getChartLabels()[bestDayIndex]} (${activeData[bestDayIndex].toLocaleString()} kg)` : '-' },
+          { label: language === 'vi' ? 'Trung bình / Tháng' : 'Avg / Month', value: `${Math.round(mainValue / 12).toLocaleString()} kg` },
+        ];
+      } else if (activeMetric === 'sessions') {
+        mainValue = sumVal;
+        suffix = language === 'vi' ? ' buổi' : ' sessions';
+        metrics = [
+          { label: language === 'vi' ? 'Tổng năm' : 'Total Year', value: `${mainValue} buổi` },
+          { label: language === 'vi' ? 'Tháng đỉnh nhất' : 'Peak Month', value: bestDayIndex !== -1 ? `${getChartLabels()[bestDayIndex]} (${activeData[bestDayIndex]} buổi)` : '-' },
+          { label: language === 'vi' ? 'Tần suất duy trì' : 'Adherence Rate', value: `${(mainValue / 12).toFixed(1)} buổi/tháng` },
+        ];
+      } else if (activeMetric === 'prs') {
+        mainValue = sumVal;
+        suffix = ' PR';
+        metrics = [
+          { label: language === 'vi' ? 'Tổng năm' : 'Total Year', value: `${mainValue} PR` },
+          { label: language === 'vi' ? 'Tháng đỉnh nhất' : 'Peak Month', value: bestDayIndex !== -1 ? `${getChartLabels()[bestDayIndex]} (${activeData[bestDayIndex]} PR)` : '-' },
+          { label: language === 'vi' ? 'Tốt nhất' : 'Best Lift', value: bestPRName ? `${bestPRName} (${bestPRWeight}kg)` : '-' },
+        ];
+      } else {
+        mainValue = sumVal;
+        suffix = language === 'vi' ? ' phút' : ' mins';
+        metrics = [
+          { label: language === 'vi' ? 'Tổng năm' : 'Total Year', value: `${Math.round(mainValue / 60)} giờ` },
+          { label: language === 'vi' ? 'Tháng đỉnh nhất' : 'Peak Month', value: bestDayIndex !== -1 ? `${getChartLabels()[bestDayIndex]} (${activeData[bestDayIndex]} phút)` : '-' },
+          { label: language === 'vi' ? 'Trung bình / Tháng' : 'Avg / Month', value: `${Math.round(mainValue / 12)} phút` },
+        ];
+      }
     }
 
-    // Time metric
-    value = totals.time;
-    const prev = prevTotals.time;
-    trendPercent = prev > 0 ? Math.round(((value - prev) / prev) * 100) : 0;
-    trendLabel = language === 'vi' ? 'So với tuần trước' : 'vs last week';
-
     return {
-      mainValue: value >= 60 ? Math.round(value / 60) : value,
-      suffix: value >= 60 ? (language === 'vi' ? ' giờ' : ' hrs') : (language === 'vi' ? ' phút' : ' mins'),
+      mainValue,
+      suffix,
       trendPercent,
       trendLabel,
-      metrics: [
-        { label: language === 'vi' ? 'Trung bình' : 'Avg Session', value: language === 'vi' ? `${totals.sessions > 0 ? Math.round(value / totals.sessions) : 0} phút` : `${totals.sessions > 0 ? Math.round(value / totals.sessions) : 0} mins` },
-        { label: language === 'vi' ? 'Dài nhất' : 'Longest', value: language === 'vi' ? `${Math.max(...weeklyTime)} phút` : `${Math.max(...weeklyTime)} mins` },
-        { label: language === 'vi' ? 'Tổng tuần' : 'Total time', value: language === 'vi' ? `${value} phút` : `${value} mins` },
-      ],
+      metrics,
     };
   };
 
+  const getChartLabels = () => {
+    if (activeTimeframe === 'day') {
+      return language === 'vi' ? ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'] : ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'];
+    } else if (activeTimeframe === 'week') {
+      return language === 'vi' ? ['Tuần 1', 'Tuần 2', 'Tuần 3', 'Tuần 4', 'Tuần 5'] : ['W1', 'W2', 'W3', 'W4', 'W5'];
+    } else {
+      return language === 'vi' 
+        ? ['T1', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'T8', 'T9', 'T10', 'T11', 'T12']
+        : ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    }
+  };
+
+  const getInsightsList = () => {
+    const list: string[] = [];
+    const isVi = language === 'vi';
+
+    // Get active totals depending on timeframe
+    let curr = { volume: totals.volume, sessions: totals.sessions, prs: totals.prs, time: totals.time };
+    let prev = { volume: prevTotals.volume, sessions: prevTotals.sessions, prs: prevTotals.prs, time: prevTotals.time };
+
+    const totalVolumeCurrMonth = sumArray(weekVolume);
+    const totalSessCurrMonth = sumArray(weekSessions);
+    const prCountCurrMonth = sumArray(weekPRs);
+    const totalDurationCurrMonth = sumArray(weekTime);
+
+    if (activeTimeframe === 'week') {
+      curr = { volume: totalVolumeCurrMonth, sessions: totalSessCurrMonth, prs: prCountCurrMonth, time: totalDurationCurrMonth };
+      prev = { volume: prevMonthTotals.volume, sessions: prevMonthTotals.sessions, prs: prevMonthTotals.prs, time: prevMonthTotals.time };
+    }
+
+    if (activeTimeframe === 'day') {
+      // Week view (Day metrics)
+      const tons = (curr.volume / 1000).toFixed(1);
+      if (curr.volume > 0) {
+        const elephants = Math.round(curr.volume / 6000) || 1;
+        list.push(
+          isVi 
+            ? `Tuần này bạn đã nâng tổng cộng **${tons} Tấn tạ** — tương đương sức nặng của **${elephants} con voi**!` 
+            : `You lifted a total of **${tons} Tons** this week — equivalent to the weight of **${elephants} elephants**!`
+        );
+      } else {
+        list.push(
+          isVi 
+            ? "Bạn chưa có buổi tập nào trong tuần này. Hãy bắt đầu buổi tập đầu tiên để kích hoạt chỉ số!" 
+            : "No workouts logged this week. Complete your first session to trigger insights!"
+        );
+      }
+
+      if (prev.volume > 0 && curr.volume > 0) {
+        const pct = Math.round(((curr.volume - prev.volume) / prev.volume) * 100);
+        if (pct > 0) {
+          list.push(
+            isVi 
+              ? `Khối lượng tập tuần này **tăng ${pct}%** so với tuần trước. Bạn đang quá tải lũy tiến rất tốt!` 
+              : `Workout volume **increased by ${pct}%** vs last week. Great progressive overload progression!`
+          );
+        } else if (pct < 0) {
+          list.push(
+            isVi 
+              ? `Cường độ tập tuần này **giảm ${Math.abs(pct)}%** so với tuần trước. Đây là cơ hội tốt để cơ thể bạn deload và hồi phục.` 
+              : `Workout volume **decreased by ${Math.abs(pct)}%** vs last week. Good opportunity for deloading and recovery.`
+          );
+        }
+      }
+
+      // Muscle focus
+      let maxMuscle: Slug | null = null;
+      let maxSets = 0;
+      Object.keys(weekMuscleSets).forEach((k) => {
+        const s = weekMuscleSets[k as Slug] || 0;
+        if (s > maxSets) {
+          maxSets = s;
+          maxMuscle = k as Slug;
+        }
+      });
+
+      if (maxMuscle && maxSets > 0) {
+        const muscleLabels: Record<string, string> = {
+          abs: isVi ? "Cơ bụng" : "Abs",
+          chest: isVi ? "Cơ ngực" : "Chest",
+          deltoids: isVi ? "Cơ vai" : "Shoulders",
+          biceps: isVi ? "Tay trước" : "Biceps",
+          triceps: isVi ? "Tay sau" : "Triceps",
+          quadriceps: isVi ? "Đùi trước" : "Quads",
+          gluteal: isVi ? "Cơ mông" : "Glutes",
+          hamstring: isVi ? "Đùi sau" : "Hamstrings",
+          calves: isVi ? "Bắp chuối" : "Calves",
+          trapezius: isVi ? "Cầu vai" : "Traps",
+          "upper-back": isVi ? "Lưng trên & Xô" : "Upper Back",
+          "lower-back": isVi ? "Lưng dưới" : "Lower Back",
+        };
+        const name = muscleLabels[maxMuscle] || maxMuscle;
+        list.push(
+          isVi 
+            ? `Nhóm cơ được tập trung nhiều nhất: **${name}** (Tích lũy **${maxSets} hiệp** tập).` 
+            : `Most targeted muscle group: **${name}** (Accumulated **${maxSets} sets**).`
+        );
+      }
+    } else if (activeTimeframe === 'week') {
+      // Month view (Week metrics)
+      const tons = (curr.volume / 1000).toFixed(1);
+      if (curr.volume > 0) {
+        list.push(
+          isVi 
+            ? `Tổng khối lượng nâng trong tháng này đạt **${tons} Tấn**. Bạn đang xây dựng một nền tảng sức mạnh vững chắc.` 
+            : `Total monthly volume lifted reaches **${tons} Tons**. You are building a solid foundation of strength.`
+        );
+      }
+
+      if (prev.volume > 0 && curr.volume > 0) {
+        const pct = Math.round(((curr.volume - prev.volume) / prev.volume) * 100);
+        if (pct > 0) {
+          list.push(
+            isVi 
+              ? `Hiệu suất tháng này **tăng trưởng ${pct}%** so với tháng trước. Sự kiên trì của bạn đang đem lại kết quả.` 
+              : `Monthly volume **grew by ${pct}%** compared to last month. Your consistency is paying off.`
+          );
+        } else if (pct < 0) {
+          list.push(
+            isVi 
+              ? `Hiệu suất tháng này **giảm ${Math.abs(pct)}%** so với tháng trước. Hãy điều chỉnh cường độ tập để bắt kịp mục tiêu.` 
+              : `Monthly volume **decreased by ${Math.abs(pct)}%** vs last month. Adjust your training intensity to catch up.`
+          );
+        }
+      }
+
+      if (curr.sessions > 0) {
+        list.push(
+          isVi 
+            ? `Tần suất tập luyện: **${curr.sessions} buổi** trong tháng này. Bạn đang duy trì kỷ luật rất tốt.` 
+            : `Training frequency: **${curr.sessions} sessions** completed this month. You are maintaining excellent discipline.`
+        );
+      }
+    } else {
+      // Year view (Month metrics)
+      const totalVolumeYear = sumArray(monthVolume);
+      const totalSessYear = sumArray(monthSessions);
+      const tons = (totalVolumeYear / 1000).toFixed(0);
+      if (totalVolumeYear > 0) {
+        list.push(
+          isVi 
+            ? `Thành tựu cả năm: Bạn đã nâng tổng cộng **${tons} Tấn tạ**! Một khối lượng khổng lồ thể hiện tinh thần thép.` 
+            : `Annual achievement: You have lifted a total of **${tons} Tons**! A massive volume showing iron discipline.`
+        );
+      }
+
+      if (totalSessYear > 0) {
+        list.push(
+          isVi 
+            ? `Tổng cộng **${totalSessYear} buổi tập** trong năm nay. Mỗi buổi tập là một bước tiến gần hơn đến mục tiêu.` 
+            : `Total of **${totalSessYear} workouts** completed this year. Every session brings you closer to your goals.`
+        );
+      }
+    }
+
+    return list;
+  };
+
   const details = getMetricDetails();
-  const dayLabels = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
+
+  const getCurrentWeekLabel = () => {
+    const now = new Date();
+    const currentDay = now.getDay();
+    const diffToMonday = currentDay === 0 ? -6 : 1 - currentDay;
+    const startOfWeek = new Date(now.getFullYear(), now.getMonth(), now.getDate() + diffToMonday);
+    const endOfWeek = new Date(startOfWeek.getTime() + 6 * 24 * 60 * 60 * 1000);
+    const format = (d: Date) => `${d.getDate()}/${d.getMonth() + 1}`;
+    return language === 'vi' 
+      ? `Tuần này (${format(startOfWeek)} - ${format(endOfWeek)})`
+      : `This Week (${format(startOfWeek)} - ${format(endOfWeek)})`;
+  };
+
+  const getCurrentMonthYearLabel = () => {
+    const now = new Date();
+    const m = now.getMonth() + 1;
+    const y = now.getFullYear();
+    return language === 'vi' ? `Tháng ${m}/${y}` : `${now.toLocaleDateString('en-US', { month: 'long' })} ${y}`;
+  };
+
+  const getCurrentYearLabel = () => {
+    return language === 'vi' ? `Năm ${new Date().getFullYear()}` : `Year ${new Date().getFullYear()}`;
+  };
+
+  const dayLabels = getChartLabels();
 
   // Icon mapping for each metric's sub-metrics
   const getMetricIcon = (metric: string, idx: number) => {
@@ -819,6 +1585,12 @@ export default function Progress() {
     return (
       <ScreenTransition style={styles.container}>
         <SafeAreaView style={styles.container}>
+          <LinearGradient
+            colors={['#242428', '#080808']}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 0.8, y: 0.65 }}
+            style={StyleSheet.absoluteFillObject}
+          />
           <View style={styles.header}>
             <Text style={styles.headerTitle}>{language === 'vi' ? 'Tiến độ' : 'Progress'}</Text>
             <Text style={styles.headerSubtitle}>
@@ -836,9 +1608,38 @@ export default function Progress() {
     );
   }
 
+  const calculateBMI = () => {
+    const w = weightLogs.length > 0 ? weightLogs[0].weight : (userProfile?.weight || 0);
+    const h = userProfile?.height || 0;
+    if (w <= 0 || h <= 0) return null;
+    const hMeter = h / 100;
+    const bmiVal = w / (hMeter * hMeter);
+    return parseFloat(bmiVal.toFixed(1));
+  };
+
+  const getBMICategory = (val: number) => {
+    if (val < 18.5) return { label: language === 'vi' ? 'Gầy' : 'Underweight', color: '#3A86FF', desc: language === 'vi' ? 'Chỉ số dưới mức chuẩn. Bạn cần bổ sung thêm calo và tăng cơ.' : 'Underweight. Try eating surplus calories and train.' };
+    if (val < 25) return { label: language === 'vi' ? 'Bình thường' : 'Normal', color: '#00F5D4', desc: language === 'vi' ? 'Chỉ số lý tưởng! Cơ thể của bạn đang ở mức cân đối khỏe mạnh.' : 'Healthy weight! You are in great shape.' };
+    if (val < 30) return { label: language === 'vi' ? 'Thừa cân' : 'Overweight', color: '#FFB703', desc: language === 'vi' ? 'Vượt chuẩn. Hãy kiểm soát chế độ dinh dưỡng và tăng cardio.' : 'Overweight. Watch your caloric intake and increase cardio.' };
+    return { label: language === 'vi' ? 'Béo phì' : 'Obese', color: '#FF006E', desc: language === 'vi' ? 'Cảnh báo béo phì. Cần có chế độ giảm cân bài bản và nghiêm túc.' : 'Obese. Serious weight reduction protocol is advised.' };
+  };
+
+  const getGaugePosition = (val: number) => {
+    const minBmi = 15;
+    const maxBmi = 35;
+    const pct = ((val - minBmi) / (maxBmi - minBmi)) * 100;
+    return Math.max(2, Math.min(98, pct));
+  };
+
   return (
     <ScreenTransition style={styles.container}>
       <SafeAreaView style={styles.container}>
+        <LinearGradient
+          colors={['#242428', '#080808']}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 0.8, y: 0.65 }}
+          style={StyleSheet.absoluteFillObject}
+        />
         {/* Header is always visible immediately - no animation reset */}
         <View style={styles.header}>
           <Text style={styles.headerTitle}>{language === 'vi' ? 'Tiến độ' : 'Progress'}</Text>
@@ -858,9 +1659,45 @@ export default function Progress() {
                 style={[StyleSheet.absoluteFillObject, { borderRadius: 30 }]}
               />
               
-              <Text style={styles.cardHeaderTitle}>
-                {language === 'vi' ? 'Phân tích tập luyện' : 'Weekly Training Analytics'}
-              </Text>
+              <View style={{ marginBottom: 16 }}>
+                <Text style={styles.cardHeaderTitle}>
+                  {language === 'vi' ? 'Phân tích tập luyện' : 'Training Analytics'}
+                </Text>
+                {/* Timeframe Selector Pill Row */}
+                <View style={{ flexDirection: 'row', backgroundColor: 'rgba(255, 255, 255, 0.05)', borderRadius: 14, padding: 4, marginTop: 12 }}>
+                  {(['day', 'week', 'month'] as const).map((tf) => {
+                    const active = activeTimeframe === tf;
+                    const labelMap = {
+                      day: language === 'vi' ? 'Ngày' : 'Day',
+                      week: language === 'vi' ? 'Tuần' : 'Week',
+                      month: language === 'vi' ? 'Tháng' : 'Month'
+                    };
+                    return (
+                      <TouchableOpacity
+                        key={tf}
+                        onPress={() => {
+                          if (Platform.OS !== 'web') {
+                            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+                          }
+                          setActiveTimeframe(tf);
+                        }}
+                        style={{
+                          flex: 1,
+                          paddingVertical: 8,
+                          borderRadius: 10,
+                          backgroundColor: active ? 'rgba(255, 255, 255, 0.08)' : 'transparent',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                        }}
+                      >
+                        <Text style={{ color: active ? '#FFFFFF' : '#8E8E93', fontSize: 13, fontWeight: '700' }}>
+                          {labelMap[tf]}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              </View>
 
               {/* Metric Tab Bar */}
               <MetricTabBar
@@ -889,10 +1726,22 @@ export default function Progress() {
                   {/* Premium Typography Stack for Value & Trend */}
                   <View style={styles.mainNumberContainer}>
                     <Text style={styles.metricSubLabel}>
-                      {activeMetric === 'volume' ? (language === 'vi' ? 'Tổng khối lượng tuần' : 'Total weekly volume')
-                       : activeMetric === 'sessions' ? (language === 'vi' ? 'Tổng số buổi tập' : 'Total sessions')
-                       : activeMetric === 'prs' ? (language === 'vi' ? 'Kỷ lục cá nhân mới' : 'New personal records')
-                       : (language === 'vi' ? 'Tổng thời gian tập' : 'Total training time')}
+                      {activeMetric === 'volume' 
+                        ? (activeTimeframe === 'day' ? (language === 'vi' ? `Khối lượng · ${getCurrentWeekLabel()}` : `Volume · ${getCurrentWeekLabel()}`)
+                           : activeTimeframe === 'week' ? (language === 'vi' ? `Khối lượng · ${getCurrentMonthYearLabel()}` : `Volume · ${getCurrentMonthYearLabel()}`)
+                           : (language === 'vi' ? `Khối lượng · ${getCurrentYearLabel()}` : `Volume · ${getCurrentYearLabel()}`))
+                        : activeMetric === 'sessions'
+                        ? (activeTimeframe === 'day' ? (language === 'vi' ? `Buổi tập · ${getCurrentWeekLabel()}` : `Sessions · ${getCurrentWeekLabel()}`)
+                           : activeTimeframe === 'week' ? (language === 'vi' ? `Buổi tập · ${getCurrentMonthYearLabel()}` : `Sessions · ${getCurrentMonthYearLabel()}`)
+                           : (language === 'vi' ? `Buổi tập · ${getCurrentYearLabel()}` : `Sessions · ${getCurrentYearLabel()}`))
+                        : activeMetric === 'prs'
+                        ? (activeTimeframe === 'day' ? (language === 'vi' ? `Kỷ lục mới · ${getCurrentWeekLabel()}` : `New PRs · ${getCurrentWeekLabel()}`)
+                           : activeTimeframe === 'week' ? (language === 'vi' ? `Kỷ lục mới · ${getCurrentMonthYearLabel()}` : `New PRs · ${getCurrentMonthYearLabel()}`)
+                           : (language === 'vi' ? `Kỷ lục mới · ${getCurrentYearLabel()}` : `New PRs · ${getCurrentYearLabel()}`))
+                        : (activeTimeframe === 'day' ? (language === 'vi' ? `Thời lượng · ${getCurrentWeekLabel()}` : `Duration · ${getCurrentWeekLabel()}`)
+                           : activeTimeframe === 'week' ? (language === 'vi' ? `Thời lượng · ${getCurrentMonthYearLabel()}` : `Duration · ${getCurrentMonthYearLabel()}`)
+                           : (language === 'vi' ? `Thời lượng · ${getCurrentYearLabel()}` : `Duration · ${getCurrentYearLabel()}`))
+                      }
                     </Text>
                     <CountUpText
                       value={details.mainValue}
@@ -927,9 +1776,20 @@ export default function Progress() {
                     <View style={styles.barsContainer}>
                       {activeChartData.map((val, idx) => {
                         const percent = (val / chartMax) * 100;
-                        const isToday = getTodayIndex() === idx;
+                        
+                        // Compute standard isToday indicators depending on activeTimeframe
+                        let isToday = false;
+                        if (activeTimeframe === 'day') {
+                          isToday = getTodayIndex() === idx;
+                        } else if (activeTimeframe === 'week') {
+                          isToday = getWeekIndexInMonth(new Date().toISOString()) === idx;
+                        } else {
+                          isToday = idx === 11;
+                        }
+
                         const isBest = bestDayIndex === idx;
                         const isSelected = selectedColIndex === idx;
+                        const barWidth = activeTimeframe === 'day' ? 22 : activeTimeframe === 'week' ? 28 : 14;
 
                         return (
                           <Pressable
@@ -960,8 +1820,13 @@ export default function Progress() {
                               delay={idx * 40}
                               activeMetric={activeMetric}
                               hasGlow={isSelected}
+                              barWidth={barWidth}
                             />
-                            <Text style={[styles.dayLabel, isBest && styles.dayLabelActive]}>
+                            <Text 
+                              numberOfLines={1}
+                              ellipsizeMode="clip"
+                              style={[styles.dayLabel, isBest && styles.dayLabelActive]}
+                            >
                               {dayLabels[idx]}
                             </Text>
                           </Pressable>
@@ -998,13 +1863,128 @@ export default function Progress() {
                       </View>
                     ))}
                   </MetricBoxesContainer>
+
+                  {/* Training Insights Panel */}
+                  {getActiveChartData().some(v => v > 0) && (
+                    <View style={{
+                      backgroundColor: 'rgba(255,255,255,0.02)',
+                      borderRadius: 16,
+                      borderWidth: 1,
+                      borderColor: 'rgba(255,255,255,0.05)',
+                      padding: 16,
+                      marginTop: 16,
+                    }}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 12 }}>
+                        <MaterialCommunityIcons name="lightning-bolt" size={16} color={Colors.gold} />
+                        <Text style={{ color: Colors.gold, fontSize: 11, fontWeight: '900', letterSpacing: 1, textTransform: 'uppercase' }}>
+                          {language === 'vi' ? 'Phân tích chuyên sâu' : 'Training Insights'}
+                        </Text>
+                      </View>
+                      <View style={{ gap: 8 }}>
+                        {getInsightsList().map((insight, index) => {
+                          const parts = insight.split('**');
+                          return (
+                            <View key={index} style={{ flexDirection: 'row', gap: 8, alignItems: 'flex-start' }}>
+                              <Text style={{ color: 'rgba(255,255,255,0.3)', fontSize: 12, marginTop: 1 }}>•</Text>
+                              <Text style={{ flex: 1, color: '#A3A3A3', fontSize: 13, lineHeight: 18 }}>
+                                {parts.map((part, i) => (
+                                  <Text key={i} style={i % 2 === 1 ? { color: '#FFFFFF', fontWeight: '800' } : {}}>
+                                    {part}
+                                  </Text>
+                                ))}
+                              </Text>
+                            </View>
+                          );
+                        })}
+                      </View>
+                    </View>
+                  )}
                 </>
               )}
           </Animated.View>
 
-          {/* Theo dõi cân nặng */}
+          {/* Bản đồ hoạt động cơ bắp */}
           <View style={styles.sectionHeader}>
+            <Text style={styles.sectionTitle}>
+              {language === 'vi' ? 'Bản đồ hoạt động cơ bắp' : 'Muscle Activation Map'}
+            </Text>
+          </View>
+          <CoreCard style={{ backgroundColor: '#111111', borderColor: 'rgba(255, 255, 255, 0.05)', borderRadius: 24, padding: Spacing.lg, marginBottom: Spacing.md }}>
+            <Text style={{ color: '#8C877D', fontSize: 11, fontWeight: '700', letterSpacing: 0.5, textTransform: 'uppercase', marginBottom: 16 }}>
+              {activeTimeframe === 'day' 
+                ? (language === 'vi' ? `Kích hoạt tuần này` : `Activation this week`)
+                : activeTimeframe === 'week'
+                ? (language === 'vi' ? `Kích hoạt tháng này` : `Activation this month`)
+                : (language === 'vi' ? `Kích hoạt Tháng ${selectedMuscleMapMonth + 1} năm ${new Date().getFullYear()}` : `Activation in Month ${selectedMuscleMapMonth + 1}, ${new Date().getFullYear()}`)
+              }
+            </Text>
+
+            {activeTimeframe === 'month' && (
+              <View style={{ marginBottom: 16 }}>
+                <Text style={{ color: '#8C877D', fontSize: 10, fontWeight: '700', textTransform: 'uppercase', marginBottom: 8, letterSpacing: 0.5 }}>
+                  {language === 'vi' ? 'Xem tiến trình theo tháng:' : 'View progress by month:'}
+                </Text>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+                  {Array(new Date().getMonth() + 1).fill(null).map((_, idx) => {
+                    const isSelected = selectedMuscleMapMonth === idx;
+                    const monthLabel = language === 'vi' ? `Tháng ${idx + 1}` : `Month ${idx + 1}`;
+                    return (
+                      <TouchableOpacity
+                        key={idx}
+                        onPress={() => {
+                          if (Platform.OS !== 'web') {
+                            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+                          }
+                          setSelectedMuscleMapMonth(idx);
+                        }}
+                        style={{
+                          paddingHorizontal: 12,
+                          paddingVertical: 6,
+                          borderRadius: 10,
+                          backgroundColor: isSelected ? 'rgba(0, 245, 212, 0.15)' : 'rgba(255, 255, 255, 0.03)',
+                          borderWidth: 1,
+                          borderColor: isSelected ? '#00F5D4' : 'rgba(255, 255, 255, 0.06)',
+                        }}
+                      >
+                        <Text style={{ color: isSelected ? '#00F5D4' : '#8E8E93', fontSize: 12, fontWeight: '700' }}>
+                          {monthLabel}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </ScrollView>
+              </View>
+            )}
+
+            <MuscleMap 
+              muscleSets={
+                activeTimeframe === 'day' 
+                  ? weekMuscleSets 
+                  : activeTimeframe === 'week' 
+                  ? monthMuscleSets 
+                  : (monthlyMuscleSetsList[selectedMuscleMapMonth] || {})
+              }
+              muscleExercises={
+                activeTimeframe === 'day' 
+                  ? weekMuscleExercises 
+                  : activeTimeframe === 'week' 
+                  ? monthMuscleExercises 
+                  : (monthlyMuscleExercisesList[selectedMuscleMapMonth] || {})
+              }
+              gender={userGender}
+              language={language}
+              timeframe={activeTimeframe}
+            />
+          </CoreCard>
+
+          {/* Theo dõi cân nặng */}
+          <View style={[styles.sectionHeader, { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }]}>
             <Text style={styles.sectionTitle}>{language === 'vi' ? 'Theo dõi cân nặng' : 'Body Weight Progress'}</Text>
+            <TouchableOpacity onPress={() => setIsWeightHistoryModalVisible(true)}>
+              <Text style={{ color: Colors.gold, fontSize: 13, fontWeight: '600', marginRight: 4 }}>
+                {language === 'vi' ? 'Xem lịch sử' : 'History'}
+              </Text>
+            </TouchableOpacity>
           </View>
           <CoreCard style={{ backgroundColor: '#111111', borderColor: 'rgba(255, 255, 255, 0.05)', borderRadius: 24, padding: Spacing.lg, marginBottom: Spacing.md }}>
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: Spacing.md }}>
@@ -1049,7 +2029,8 @@ export default function Progress() {
 
             {/* Custom SVG line chart */}
             {weightLogs.length > 0 ? (
-              <View style={{ height: 135, width: '100%', justifyContent: 'center', alignItems: 'center', marginBottom: Spacing.md }}>
+              <TouchableOpacity activeOpacity={0.9} onPress={() => setIsWeightHistoryModalVisible(true)}>
+                <View style={{ height: 135, width: '100%', justifyContent: 'center', alignItems: 'center', marginBottom: Spacing.md }}>
                 {(() => {
                   const svgWidth = SCREEN_WIDTH - 64;
                   const svgHeight = 120;
@@ -1128,6 +2109,7 @@ export default function Progress() {
                   ))}
                 </View>
               </View>
+            </TouchableOpacity>
             ) : (
               <View style={{ paddingVertical: Spacing.xl, alignItems: 'center' }}>
                 <Weight size={28} color="#444444" style={{ marginBottom: Spacing.sm }} />
@@ -1242,7 +2224,10 @@ export default function Progress() {
           animationType="fade"
           onRequestClose={() => setIsWeightModalVisible(false)}
         >
-          <View style={styles.modalOverlay}>
+          <KeyboardAvoidingView
+            behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+            style={styles.modalOverlay}
+          >
             <Animated.View 
               entering={SlideInDown.springify().damping(28).stiffness(300).mass(0.4)}
               style={styles.modalContent}
@@ -1308,6 +2293,119 @@ export default function Progress() {
               >
                 <Text style={{ color: '#000000', fontSize: 15, fontWeight: '700' }}>
                   {language === 'vi' ? 'Lưu cân nặng' : 'Save Weight'}
+                </Text>
+              </TouchableOpacity>
+            </Animated.View>
+          </KeyboardAvoidingView>
+        </Modal>
+
+        {/* Modal Lịch sử cân nặng */}
+        <Modal
+          visible={isWeightHistoryModalVisible}
+          transparent
+          animationType="fade"
+          onRequestClose={() => setIsWeightHistoryModalVisible(false)}
+        >
+          <View style={styles.modalOverlay}>
+            <Animated.View 
+              entering={SlideInDown.springify().damping(28).stiffness(300).mass(0.4)}
+              style={[styles.modalContent, { maxHeight: '75%' }]}
+            >
+              <View style={styles.modalHeader}>
+                <Text style={styles.modalTitle}>
+                  {language === 'vi' ? 'Lịch sử cân nặng' : 'Body Weight History'}
+                </Text>
+                <TouchableOpacity onPress={() => setIsWeightHistoryModalVisible(false)}>
+                  <X size={20} color={Colors.textSecondary} />
+                </TouchableOpacity>
+              </View>
+
+              <ScrollView 
+                showsVerticalScrollIndicator={false}
+                style={{ marginVertical: Spacing.md }}
+              >
+                {weightLogs.length > 0 ? (
+                  weightLogs.map((log) => (
+                    <View 
+                      key={log.id} 
+                      style={{ 
+                        flexDirection: 'row', 
+                        justifyContent: 'space-between', 
+                        alignItems: 'center', 
+                        backgroundColor: 'rgba(255, 255, 255, 0.02)', 
+                        borderWidth: 1, 
+                        borderColor: 'rgba(255, 255, 255, 0.03)', 
+                        paddingHorizontal: 16, 
+                        paddingVertical: 14, 
+                        borderRadius: 14, 
+                        marginBottom: 8 
+                      }}
+                    >
+                      <View>
+                        <Text style={{ color: '#FFFFFF', fontSize: 16, fontWeight: '700' }}>
+                          {log.weight} kg
+                        </Text>
+                        <Text style={{ color: Colors.textTertiary, fontSize: 12, marginTop: 2 }}>
+                          {new Date(log.logged_at).toLocaleDateString(language === 'vi' ? 'vi-VN' : 'en-US', {
+                            weekday: 'short',
+                            year: 'numeric',
+                            month: 'short',
+                            day: 'numeric',
+                          })}
+                        </Text>
+                      </View>
+                      <TouchableOpacity
+                        style={{ padding: 8 }}
+                        onPress={() => {
+                          Alert.alert(
+                            language === 'vi' ? 'Xác nhận xóa' : 'Confirm Delete',
+                            language === 'vi' ? 'Bạn có chắc chắn muốn xóa bản ghi cân nặng này?' : 'Are you sure you want to delete this weight log?',
+                            [
+                              { text: language === 'vi' ? 'Hủy' : 'Cancel', style: 'cancel' },
+                              { text: language === 'vi' ? 'Xóa' : 'Delete', style: 'destructive', onPress: async () => {
+                                  await deleteWeightLog(log.id);
+                                  loadProgressData();
+                                }
+                              }
+                            ]
+                          );
+                        }}
+                      >
+                        <Trash2 size={16} color="#FF4D4D" />
+                      </TouchableOpacity>
+                    </View>
+                  ))
+                ) : (
+                  <View style={{ paddingVertical: 40, alignItems: 'center' }}>
+                    <Weight size={32} color="#444444" style={{ marginBottom: Spacing.sm }} />
+                    <Text style={{ color: Colors.textTertiary, fontSize: 14, textAlign: 'center' }}>
+                      {language === 'vi' ? 'Chưa có lịch sử cân nặng.' : 'No body weight history logged yet.'}
+                    </Text>
+                  </View>
+                )}
+              </ScrollView>
+
+              <TouchableOpacity
+                style={{
+                  backgroundColor: '#FFFFFF',
+                  borderRadius: 16,
+                  paddingVertical: 14,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  marginTop: Spacing.xs,
+                }}
+                onPress={() => {
+                  setIsWeightHistoryModalVisible(false);
+                  if (weightLogs.length > 0) {
+                    setWeightInput(weightLogs[0].weight.toString());
+                  } else {
+                    setWeightInput('');
+                  }
+                  setIsWeightModalVisible(true);
+                }}
+              >
+                <Text style={{ color: '#000000', fontSize: 15, fontWeight: '700' }}>
+                  {language === 'vi' ? 'Ghi nhận cân nặng mới' : 'Log New Weight'}
                 </Text>
               </TouchableOpacity>
             </Animated.View>
@@ -1377,7 +2475,7 @@ const styles = StyleSheet.create({
   tabItem: {
     flex: 1,
     alignItems: 'center',
-    paddingVertical: 6,
+    paddingVertical: 12,
   },
   tabItemText: {
     fontSize: 14,
@@ -1388,7 +2486,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   tabItemTextInactive: {
-    color: '#8C877D', // warm gray
+    color: '#9E9E9E', // warmer, higher contrast gray
   },
   tabUnderlineIndicator: {
     position: 'absolute',
@@ -1779,11 +2877,11 @@ const styles = StyleSheet.create({
   },
   tooltipContainer: {
     position: 'absolute',
-    top: -24,
+    top: -30,
     backgroundColor: '#D4AF37',
-    borderRadius: 6,
-    paddingVertical: 3,
-    paddingHorizontal: 6,
+    borderRadius: 8,
+    paddingVertical: 4,
+    paddingHorizontal: 8,
     alignItems: 'center',
     justifyContent: 'center',
     shadowColor: '#000',
@@ -1792,11 +2890,14 @@ const styles = StyleSheet.create({
     shadowRadius: 3,
     elevation: 4,
     zIndex: 99,
+    width: 72, // Prevents text wrap/vertical orientation on narrow columns
+    alignSelf: 'center', // Centers absolute box horizontally
   },
   tooltipText: {
     color: '#050505',
-    fontSize: 9,
-    fontWeight: '700',
+    fontSize: 10,
+    fontWeight: '800',
+    textAlign: 'center',
   },
   chartOverlay: {
     position: 'absolute',

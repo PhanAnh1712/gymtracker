@@ -313,6 +313,42 @@ export async function getDatabase(): Promise<SQLite.SQLiteDatabase> {
     );
   `);
 
+  // Migrate or create new water/calorie tables if schema mismatch exists
+  try {
+    await db.execAsync("SELECT amount FROM water_logs LIMIT 1");
+  } catch (e) {
+    try {
+      await db.execAsync("DROP TABLE IF EXISTS water_logs;");
+      await db.execAsync(`
+        CREATE TABLE IF NOT EXISTS water_logs (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          amount INTEGER NOT NULL,
+          logged_at TEXT NOT NULL
+        );
+      `);
+    } catch (innerErr) {
+      console.warn("Failed migrating water_logs:", innerErr);
+    }
+  }
+
+  try {
+    await db.execAsync("SELECT calories FROM calorie_logs LIMIT 1");
+  } catch (e) {
+    try {
+      await db.execAsync("DROP TABLE IF EXISTS calorie_logs;");
+      await db.execAsync(`
+        CREATE TABLE IF NOT EXISTS calorie_logs (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          calories INTEGER NOT NULL,
+          category TEXT NOT NULL,
+          logged_at TEXT NOT NULL
+        );
+      `);
+    } catch (innerErr) {
+      console.warn("Failed migrating calorie_logs:", innerErr);
+    }
+  }
+
   // Migration: Add columns if they don't exist
   try {
     await db.execAsync("ALTER TABLE user_profile ADD COLUMN avatar_uri TEXT");
@@ -382,6 +418,10 @@ export async function getDatabase(): Promise<SQLite.SQLiteDatabase> {
     }
     const countCheck = await db.getFirstAsync<{ count: number }>("SELECT COUNT(*) as count FROM exercises");
     if (!countCheck || countCheck.count !== 1325) {
+      needsCleanSeed = true;
+    }
+    const plankCheck = await db.getFirstAsync<{ measure_type: string }>("SELECT measure_type FROM exercises WHERE name = 'Plank'");
+    if (plankCheck && plankCheck.measure_type === 'reps') {
       needsCleanSeed = true;
     }
   } catch (e) {
@@ -484,15 +524,27 @@ async function seedExercises(db: SQLite.SQLiteDatabase) {
       // Check if exercise already exists
       const existing = await db.getFirstAsync<{ id: number }>('SELECT id FROM exercises WHERE name = ?', [formattedName]);
       
+      let measureType = 'reps';
+      const nameLower = formattedName.toLowerCase();
+      if (ex.category === 'cardio' || 
+          nameLower.includes('plank') || 
+          nameLower.includes('hold') || 
+          nameLower.includes('hang') || 
+          nameLower.includes('carry') || 
+          nameLower.includes('stretch') ||
+          nameLower === 'bear crawl') {
+        measureType = 'time';
+      }
+
       if (existing) {
         await db.runAsync(
-          'UPDATE exercises SET primary_muscle = ?, secondary_muscles = ?, equipment = ?, instructions = ?, common_mistakes = ?, image_url = ? WHERE id = ?',
-          [primaryMuscle, secondaryMuscles, equipment, instructions, mistakes, ex.id, existing.id]
+          'UPDATE exercises SET primary_muscle = ?, secondary_muscles = ?, equipment = ?, instructions = ?, common_mistakes = ?, image_url = ?, measure_type = ? WHERE id = ?',
+          [primaryMuscle, secondaryMuscles, equipment, instructions, mistakes, ex.id, measureType, existing.id]
         );
       } else {
         await db.runAsync(
           'INSERT INTO exercises (name, primary_muscle, secondary_muscles, equipment, difficulty, instructions, common_mistakes, image_url, measure_type) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-          [formattedName, primaryMuscle, secondaryMuscles, equipment, 'intermediate', instructions, mistakes, ex.id, ex.category === 'cardio' ? 'time' : 'reps']
+          [formattedName, primaryMuscle, secondaryMuscles, equipment, 'intermediate', instructions, mistakes, ex.id, measureType]
         );
       }
     }
@@ -734,26 +786,7 @@ async function seedBadges(db: SQLite.SQLiteDatabase) {
 }
 
 async function seedWeightLogs(db: SQLite.SQLiteDatabase) {
-  try {
-    const countCheck = await db.getFirstAsync<{ count: number }>("SELECT COUNT(*) as count FROM weight_logs");
-    if (countCheck && countCheck.count === 0) {
-      console.log('Seeding initial mock weight logs...');
-      const today = new Date();
-      // Insert 5 logs for the last 5 days
-      for (let i = 4; i >= 0; i--) {
-        const d = new Date();
-        d.setDate(today.getDate() - i * 2);
-        const dateStr = d.toISOString().split('T')[0];
-        const mockWeight = 74.5 - (4 - i) * 0.3 + (Math.random() * 0.2 - 0.1);
-        await db.runAsync('INSERT OR REPLACE INTO weight_logs (weight, logged_at) VALUES (?, ?)', [
-          parseFloat(mockWeight.toFixed(1)),
-          dateStr
-        ]);
-      }
-    }
-  } catch (e) {
-    console.error('Failed to seed weight logs:', e);
-  }
+  // No mock weight logs seeding, start fresh
 }
 
 // ============================================================
@@ -1618,5 +1651,79 @@ export async function deleteWeightLog(id: number): Promise<void> {
   const db = await getDatabase();
   await db.runAsync('DELETE FROM weight_logs WHERE id = ?', [id]);
 }
+
+export interface WaterLog {
+  id: number;
+  amount: number;
+  logged_at: string;
+}
+
+export interface CalorieLog {
+  id: number;
+  calories: number;
+  category: 'breakfast' | 'lunch' | 'dinner' | 'snack' | 'supplement';
+  logged_at: string;
+}
+
+export async function getDailyWaterIntake(dateStr: string): Promise<number> {
+  const db = await getDatabase();
+  const res = await db.getFirstAsync<{ total: number }>(
+    "SELECT COALESCE(SUM(amount), 0) as total FROM water_logs WHERE logged_at LIKE ?",
+    [`${dateStr}%`]
+  );
+  return res ? res.total : 0;
+}
+
+export async function logWater(amount: number, loggedAt: string): Promise<void> {
+  const db = await getDatabase();
+  await db.runAsync(
+    'INSERT INTO water_logs (amount, logged_at) VALUES (?, ?)',
+    [amount, loggedAt]
+  );
+}
+
+export async function deleteWaterLog(id: number): Promise<void> {
+  const db = await getDatabase();
+  await db.runAsync('DELETE FROM water_logs WHERE id = ?', [id]);
+}
+
+export async function getWaterLogsForDate(dateStr: string): Promise<WaterLog[]> {
+  const db = await getDatabase();
+  return db.getAllAsync<WaterLog>(
+    "SELECT * FROM water_logs WHERE logged_at LIKE ? ORDER BY logged_at DESC",
+    [`${dateStr}%`]
+  );
+}
+
+export async function getDailyCalorieIntake(dateStr: string): Promise<number> {
+  const db = await getDatabase();
+  const res = await db.getFirstAsync<{ total: number }>(
+    "SELECT COALESCE(SUM(calories), 0) as total FROM calorie_logs WHERE logged_at LIKE ?",
+    [`${dateStr}%`]
+  );
+  return res ? res.total : 0;
+}
+
+export async function getCalorieLogsForDate(dateStr: string): Promise<CalorieLog[]> {
+  const db = await getDatabase();
+  return db.getAllAsync<CalorieLog>(
+    "SELECT * FROM calorie_logs WHERE logged_at LIKE ? ORDER BY logged_at DESC",
+    [`${dateStr}%`]
+  );
+}
+
+export async function logCalories(calories: number, category: string, loggedAt: string): Promise<void> {
+  const db = await getDatabase();
+  await db.runAsync(
+    'INSERT INTO calorie_logs (calories, category, logged_at) VALUES (?, ?, ?)',
+    [calories, category, loggedAt]
+  );
+}
+
+export async function deleteCalorieLog(id: number): Promise<void> {
+  const db = await getDatabase();
+  await db.runAsync('DELETE FROM calorie_logs WHERE id = ?', [id]);
+}
+
 
 

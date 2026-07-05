@@ -1,0 +1,38 @@
+{
+  "gender": "male",
+  "theme": "dark",
+  "layout": "side-by-side",
+  "front": {
+    "chest": 0.7,
+    "deltoids_left": 0.5,
+    "deltoids_right": 0.8,
+    "abs": 0.3,
+    "obliques": 0.2,
+    "biceps": 0.6,
+    "triceps": 0.4,
+    "forearm": 0.1,
+    "quadriceps": 0.9,
+    "calves": 0.5,
+    "tibialis": 0.3,
+    "adductors": 0.4,
+    "trapezius": 0.55,
+    "neck": 0.2
+  },
+  "back": {
+    "trapezius": 0.6,
+    "upper_back": 0.5,
+    "lower_back": 0.7,
+    "deltoids": 0.5,
+    "triceps": 0.4,
+    "forearm": 0.1,
+    "gluteal": 0.4,
+    "hamstring": 0.8,
+    "calves": 0.5,
+    "adductors": 0.3,
+    "neck": 0.2
+  },
+  "meta": {
+    "title": "Daily Recovery Heatmap",
+    "subtitle": "Generated from workout fatigue model"
+  }
+}

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
   StyleSheet,
@@ -12,6 +12,8 @@ import {
   Modal,
   Dimensions,
   Platform,
+  Pressable,
+  KeyboardAvoidingView,
 } from 'react-native';
 import { router } from 'expo-router';
 import { 
@@ -46,14 +48,18 @@ import {
   getUserProfile,
   updateUserProfile,
 } from '@/database/db';
-import { generateWorkoutPlan } from '@/database/plan-generator';
+
 import { useLanguage } from '@/context/LanguageContext';
-import { ScreenTransition } from '@/components/core';
+import { ScreenTransition, RulerPicker } from '@/components/core';
 import PrimaryButton from '@/components/core/PrimaryButton';
 import { playSFX } from '@/utils/audio';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
 import * as MediaLibrary from 'expo-media-library';
+import * as DocumentPicker from 'expo-document-picker';
+import * as Notifications from 'expo-notifications';
+import { LinearGradient } from 'expo-linear-gradient';
+
 
 const { height: SCREEN_HEIGHT } = Dimensions.get('window');
 
@@ -208,6 +214,12 @@ export default function SettingsScreen() {
   // Reminders state
   const [remindersEnabled, setRemindersEnabled] = useState(true);
   const [reminderTime, setReminderTime] = useState('18:00');
+  const [pickerHours, setPickerHours] = useState(18);
+  const [pickerMinutes, setPickerMinutes] = useState(0);
+
+  const hourScrollRef = useRef<ScrollView>(null);
+  const minScrollRef = useRef<ScrollView>(null);
+
   const [timerAlertsEnabled, setTimerAlertsEnabled] = useState(true);
   const [weeklyReviewEnabled, setWeeklyReviewEnabled] = useState(true);
 
@@ -223,13 +235,14 @@ export default function SettingsScreen() {
   // Form Temp States
   const [tempName, setTempName] = useState('');
   const [tempAge, setTempAge] = useState('');
-  const [tempHeight, setTempHeight] = useState('');
-  const [tempWeight, setTempWeight] = useState('');
+  const [tempHeight, setTempHeight] = useState(170);
+  const [tempWeight, setTempWeight] = useState(70);
   const [tempTime, setTempTime] = useState('18:00');
 
-  // Plan Confirmation Dialog
-  const [planConfirmVisible, setPlanConfirmVisible] = useState(false);
-  const [pendingPlanData, setPendingPlanData] = useState<any>(null);
+
+
+  const [confirmTextHistory, setConfirmTextHistory] = useState('');
+  const [confirmTextAccount, setConfirmTextAccount] = useState('');
 
   // 2-Step deletion states
   const [clearHistoryStep, setClearHistoryStep] = useState(0);
@@ -275,6 +288,114 @@ export default function SettingsScreen() {
       Alert.alert(
         language === 'vi' ? 'Lỗi' : 'Error',
         language === 'vi' ? 'Không thể xuất dữ liệu: ' + e.message : 'Failed to export data: ' + e.message
+      );
+    }
+  };
+
+  const handleImportData = async () => {
+    try {
+      if (Platform.OS !== 'web') {
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+      }
+      
+      const result = await DocumentPicker.getDocumentAsync({
+        type: 'application/json',
+        copyToCacheDirectory: true,
+      });
+
+      if (result.canceled || !result.assets || result.assets.length === 0) {
+        return;
+      }
+
+      const fileUri = result.assets[0].uri;
+      const fileContent = await FileSystem.readAsStringAsync(fileUri, {
+        encoding: FileSystem.EncodingType.UTF8,
+      });
+
+      const importPayload = JSON.parse(fileContent);
+
+      if (!importPayload.profile || !importPayload.routines) {
+        throw new Error(
+          language === 'vi' 
+            ? 'Định dạng file sao lưu không hợp lệ.' 
+            : 'Invalid backup file format.'
+        );
+      }
+
+      Alert.alert(
+        language === 'vi' ? 'Xác nhận khôi phục' : 'Confirm Restore',
+        language === 'vi'
+          ? 'Tất cả dữ liệu hiện tại trong app sẽ bị ghi đè hoàn toàn bởi bản sao lưu này. Bạn có chắc chắn muốn tiếp tục?'
+          : 'All current data in the app will be completely overwritten by this backup. Are you sure you want to continue?',
+        [
+          { text: language === 'vi' ? 'Hủy' : 'Cancel', style: 'cancel' },
+          {
+            text: language === 'vi' ? 'Khôi phục ngay' : 'Restore Now',
+            style: 'destructive',
+            onPress: async () => {
+              setLoading(true);
+              try {
+                const db = await getDatabase();
+
+                const tables = [
+                  { name: 'user_profile', data: importPayload.profile },
+                  { name: 'routines', data: importPayload.routines },
+                  { name: 'routine_exercises', data: importPayload.routine_exercises },
+                  { name: 'workout_sessions', data: importPayload.workout_sessions },
+                  { name: 'set_logs', data: importPayload.set_logs },
+                  { name: 'personal_records', data: importPayload.personal_records },
+                  { name: 'user_milestones', data: importPayload.user_milestones },
+                ];
+
+                await db.withTransactionAsync(async () => {
+                  for (const table of tables) {
+                    if (table.data && Array.isArray(table.data)) {
+                      await db.runAsync(`DELETE FROM ${table.name}`);
+                      for (const row of table.data) {
+                        const keys = Object.keys(row);
+                        const values = Object.values(row);
+                        const placeholders = keys.map(() => '?').join(', ');
+                        const sql = `INSERT INTO ${table.name} (${keys.join(', ')}) VALUES (${placeholders})`;
+                        await db.runAsync(sql, values as any[]);
+                      }
+                    }
+                  }
+                });
+
+                if (Platform.OS !== 'web') {
+                  Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+                }
+                playSFX('badading_celebration').catch(() => {});
+
+                Alert.alert(
+                  language === 'vi' ? 'Thành công' : 'Success',
+                  language === 'vi'
+                    ? 'Dữ liệu của bạn đã được khôi phục thành công. Vui lòng khởi động lại app để áp dụng.'
+                    : 'Your data has been successfully restored. Please restart the app to apply changes.',
+                  [{ text: 'OK', onPress: () => router.replace('/') }]
+                );
+              } catch (err: any) {
+                console.error(err);
+                Alert.alert(
+                  language === 'vi' ? 'Lỗi' : 'Error',
+                  language === 'vi'
+                    ? 'Khôi phục dữ liệu thất bại: ' + err.message
+                    : 'Restore failed: ' + err.message
+                );
+              } finally {
+                setLoading(false);
+              }
+            }
+          }
+        ]
+      );
+    } catch (e: any) {
+      console.error('Failed to import data:', e);
+      Alert.alert(
+        language === 'vi' ? 'Lỗi' : 'Error',
+        language === 'vi'
+          ? 'Không thể mở hoặc phân tích file: ' + e.message
+          : 'Cannot open or parse file: ' + e.message
       );
     }
   };
@@ -391,10 +512,19 @@ export default function SettingsScreen() {
       setTempName(name);
       setTempAge(age);
     } else if (type === 'bodyEdit') {
-      setTempHeight(height);
-      setTempWeight(weight);
+      setTempHeight(parseFloat(height) || 170);
+      setTempWeight(parseFloat(weight) || 70);
     } else if (type === 'reminderTime') {
       setTempTime(reminderTime);
+      const parts = reminderTime.split(':');
+      const h = parseInt(parts[0], 10) || 0;
+      const m = parseInt(parts[1], 10) || 0;
+      setPickerHours(h);
+      setPickerMinutes(m);
+      setTimeout(() => {
+        hourScrollRef.current?.scrollTo({ y: h * 44, animated: false });
+        minScrollRef.current?.scrollTo({ y: m * 44, animated: false });
+      }, 120);
     }
     
     setSheetVisible(true);
@@ -454,15 +584,18 @@ export default function SettingsScreen() {
         hasChanged = true;
       }
     } else if (sheetType === 'bodyEdit') {
-      if (tempHeight !== height || tempWeight !== weight) {
-        setHeight(tempHeight);
-        setWeight(tempWeight);
-        updateFields.height = parseFloat(tempHeight) || 0;
-        updateFields.weight = parseFloat(tempWeight) || 0;
+      const hStr = tempHeight.toString();
+      const wStr = tempWeight.toString();
+      if (hStr !== height || wStr !== weight) {
+        setHeight(hStr);
+        setWeight(wStr);
+        updateFields.height = tempHeight;
+        updateFields.weight = tempWeight;
         hasChanged = true;
       }
     } else if (sheetType === 'reminderTime') {
-      setReminderTime(tempTime);
+      const formattedTime = `${pickerHours.toString().padStart(2, '0')}:${pickerMinutes.toString().padStart(2, '0')}`;
+      setReminderTime(formattedTime);
     }
 
     if (hasChanged) {
@@ -470,19 +603,7 @@ export default function SettingsScreen() {
       try {
         await updateUserProfile(updateFields);
         
-        if (['goal', 'experience', 'duration', 'days', 'equipment'].includes(sheetType || '')) {
-          setPendingPlanData({
-            goal: updateFields.goal || goal,
-            experience: updateFields.experience_level || experience,
-            trainingDays: updateFields.training_days_per_week || trainingDays,
-            equipment: updateFields.equipment || equipment.join(','),
-            duration: updateFields.preferred_duration || duration,
-            priorityMuscles: updateFields.priority_muscles || limitations.join(','),
-          });
-          setLoading(false);
-          setPlanConfirmVisible(true);
-          return;
-        }
+
       } catch (e) {
         console.error(e);
       } finally {
@@ -491,29 +612,71 @@ export default function SettingsScreen() {
     }
   };
 
-  const handleUpdatePlanChoice = async (mode: 'next_week' | 'current_week' | 'cancel') => {
-    setPlanConfirmVisible(false);
-    if (mode === 'cancel' || !pendingPlanData) {
-      setPendingPlanData(null);
-      return;
+  const triggerTestNotification = async (type: 'reminders' | 'timer' | 'weekly') => {
+    let title = '';
+    let body = '';
+    if (type === 'reminders') {
+      title = language === 'vi' ? 'Kỷ luật tập luyện' : 'Training Protocol';
+      body = language === 'vi' 
+        ? 'Đã đến giờ thực hiện buổi tập. Mở CORE để ghi nhận hiệu suất hôm nay.' 
+        : 'Time for your workout. Open CORE to log your performance.';
+    } else if (type === 'timer') {
+      title = language === 'vi' ? 'Khởi động hiệp mới' : 'Rest Completed';
+      body = language === 'vi' 
+        ? 'Thời gian nghỉ đã kết thúc. Hãy thực hiện ngay hiệp tiếp theo.' 
+        : 'Rest period is over. Start your next set immediately.';
+    } else if (type === 'weekly') {
+      title = language === 'vi' ? 'Báo cáo hiệu suất' : 'Performance Review';
+      try {
+        const db = await getDatabase();
+        const now = new Date();
+        const currentDay = now.getDay();
+        const diffToMonday = currentDay === 0 ? -6 : 1 - currentDay;
+        const startOfWeek = new Date(now.getFullYear(), now.getMonth(), now.getDate() + diffToMonday);
+        startOfWeek.setHours(0, 0, 0, 0);
+        const startOfWeekStr = startOfWeek.toISOString();
+
+        const volumeRes = await db.getFirstAsync<{ total: number }>(
+          "SELECT SUM(total_volume) as total FROM workout_sessions WHERE status = 'completed' AND start_time >= ?",
+          [startOfWeekStr]
+        );
+        const weeklyVol = volumeRes?.total || 0;
+
+        const sessionsRes = await db.getFirstAsync<{ total: number }>(
+          "SELECT COUNT(*) as total FROM workout_sessions WHERE status = 'completed' AND start_time >= ?",
+          [startOfWeekStr]
+        );
+        const weeklySessions = sessionsRes?.total || 0;
+
+        if (weeklySessions > 0) {
+          body = language === 'vi'
+            ? `Tuần này: hoàn thành ${weeklySessions} buổi tập, tích lũy ${weeklyVol.toLocaleString()} kg tạ. Nhấp để xem tiến trình.`
+            : `This week: ${weeklySessions} sessions, ${weeklyVol.toLocaleString()} kg volume. Tap to view progress.`;
+        } else {
+          body = language === 'vi'
+            ? 'Chưa có buổi tập nào trong tuần này. Hãy bắt đầu ngay hôm nay!'
+            : 'No sessions logged this week. Start today to stay on track!';
+        }
+      } catch (dbErr) {
+        console.warn('Failed to query db for weekly review stats:', dbErr);
+        body = language === 'vi' 
+          ? 'Báo cáo tuần đã sẵn sàng. Mở CORE để xem chi tiết.' 
+          : 'Weekly report ready. Open CORE to check details.';
+      }
     }
 
-    setLoading(true);
     try {
-      await generateWorkoutPlan(pendingPlanData);
-      if (Platform.OS !== 'web') Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      Alert.alert(
-        t('common.success'),
-        mode === 'current_week' 
-          ? t('plan_updated')
-          : (language === 'vi' ? 'Lịch tập mới sẽ được áp dụng từ thứ Hai tuần sau.' : 'New plan will apply from next week.')
-      );
-    } catch (e) {
-      console.error(e);
-      Alert.alert(t('common.error'), 'Failed to update plan');
-    } finally {
-      setPendingPlanData(null);
-      setLoading(false);
+      await Notifications.scheduleNotificationAsync({
+        content: {
+          title,
+          body,
+          sound: true,
+          priority: Notifications.AndroidNotificationPriority.HIGH,
+        },
+        trigger: null,
+      });
+    } catch (err) {
+      console.warn('Failed to fire test notification:', err);
     }
   };
 
@@ -538,10 +701,15 @@ export default function SettingsScreen() {
   };
 
   const triggerClearHistory = () => {
+    setConfirmTextHistory('');
     setClearHistoryStep(1);
   };
 
   const confirmClearHistory = async () => {
+    if (confirmTextHistory.toLowerCase() !== 'core') {
+      Alert.alert(language === 'vi' ? 'Lỗi' : 'Error', language === 'vi' ? 'Vui lòng nhập chính xác "core" để xác nhận.' : 'Please enter "core" to confirm.');
+      return;
+    }
     setClearHistoryStep(0);
     setLoading(true);
     try {
@@ -549,6 +717,9 @@ export default function SettingsScreen() {
       await db.execAsync('DELETE FROM set_logs');
       await db.execAsync('DELETE FROM workout_sessions');
       await db.execAsync('DELETE FROM personal_records');
+      await db.execAsync('DELETE FROM weight_logs');
+      await db.execAsync('DELETE FROM water_logs');
+      await db.execAsync('DELETE FROM calorie_logs');
       
       await db.runAsync('UPDATE user_profile SET level = 1, xp = 0, streak = 0, last_workout_date = NULL, avatar_uri = NULL');
       await db.execAsync('UPDATE badges SET unlocked = 0, unlocked_at = NULL');
@@ -566,10 +737,15 @@ export default function SettingsScreen() {
   };
 
   const triggerDeleteAccount = () => {
+    setConfirmTextAccount('');
     setDeleteAccountStep(1);
   };
 
   const confirmDeleteAccount = async () => {
+    if (confirmTextAccount.toLowerCase() !== 'core') {
+      Alert.alert(language === 'vi' ? 'Lỗi' : 'Error', language === 'vi' ? 'Vui lòng nhập chính xác "core" để xác nhận.' : 'Please enter "core" to confirm.');
+      return;
+    }
     setDeleteAccountStep(0);
     setLoading(true);
     try {
@@ -579,6 +755,9 @@ export default function SettingsScreen() {
       await db.execAsync('DELETE FROM personal_records');
       await db.execAsync('DELETE FROM routine_exercises');
       await db.execAsync('DELETE FROM routines');
+      await db.execAsync('DELETE FROM weight_logs');
+      await db.execAsync('DELETE FROM water_logs');
+      await db.execAsync('DELETE FROM calorie_logs');
       
       await db.runAsync(
         `UPDATE user_profile SET 
@@ -627,6 +806,12 @@ export default function SettingsScreen() {
   return (
     <ScreenTransition style={styles.container}>
       <SafeAreaView style={styles.container}>
+        <LinearGradient
+          colors={['#242428', '#080808']}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 0.8, y: 0.65 }}
+          style={StyleSheet.absoluteFillObject}
+        />
         
         {/* Header bar */}
         <View style={styles.header}>
@@ -674,46 +859,6 @@ export default function SettingsScreen() {
             />
           </View>
 
-          {/* 2. SECTION: TRAINING */}
-          <Text style={styles.sectionTitle}>{t('settings.section.training')}</Text>
-          <View style={styles.settingsCard}>
-            <SettingsRow
-              icon={Sparkles}
-              title={t('settings.workout_goal')}
-              value={t('goal.' + goal)}
-              onPress={() => openOptionSheet('goal')}
-            />
-            <SettingsRow
-              icon={Dumbbell}
-              title={t('settings.experience_level')}
-              value={t(experience)}
-              onPress={() => openOptionSheet('experience')}
-            />
-            <SettingsRow
-              icon={Calendar}
-              title={t('settings.training_frequency')}
-              value={t('settings.days_per_week_val', { days: trainingDays })}
-              onPress={() => openOptionSheet('days')}
-            />
-            <SettingsRow
-              icon={Clock}
-              title={t('settings.session_duration')}
-              value={t('settings.duration_val', { mins: duration })}
-              onPress={() => openOptionSheet('duration')}
-            />
-            <SettingsRow
-              icon={Dumbbell}
-              title={t('settings.available_equipment')}
-              value={t('settings.equipment_val', { count: equipment.length })}
-              onPress={() => openOptionSheet('equipment')}
-            />
-            <SettingsRow
-              icon={ShieldAlert}
-              title={t('settings.physical_limitations')}
-              value={limitations.length > 0 ? t('settings.limitations_val', { count: limitations.length }) : t('settings.limitations_none')}
-              onPress={() => openOptionSheet('limitations')}
-            />
-          </View>
 
           {/* 3. SECTION: NOTIFICATIONS */}
           <Text style={styles.sectionTitle}>{t('settings.section.notifications')}</Text>
@@ -723,7 +868,12 @@ export default function SettingsScreen() {
               title={t('settings.workout_reminders')}
               hasSwitch
               switchValue={remindersEnabled}
-              onSwitchChange={setRemindersEnabled}
+              onSwitchChange={async (val) => {
+                setRemindersEnabled(val);
+                if (val) {
+                  await triggerTestNotification('reminders');
+                }
+              }}
             />
             {remindersEnabled && (
               <SettingsRow
@@ -738,14 +888,24 @@ export default function SettingsScreen() {
               title={t('settings.rest_timer_alerts')}
               hasSwitch
               switchValue={timerAlertsEnabled}
-              onSwitchChange={setTimerAlertsEnabled}
+              onSwitchChange={async (val) => {
+                setTimerAlertsEnabled(val);
+                if (val) {
+                  await triggerTestNotification('timer');
+                }
+              }}
             />
             <SettingsRow
               icon={Calendar}
               title={t('settings.weekly_review')}
               hasSwitch
               switchValue={weeklyReviewEnabled}
-              onSwitchChange={setWeeklyReviewEnabled}
+              onSwitchChange={async (val) => {
+                setWeeklyReviewEnabled(val);
+                if (val) {
+                  await triggerTestNotification('weekly');
+                }
+              }}
             />
           </View>
 
@@ -757,6 +917,12 @@ export default function SettingsScreen() {
               title={t('settings.export_data')}
               value="JSON / CSV"
               onPress={handleExportData}
+            />
+            <SettingsRow
+              icon={Database}
+              title={language === 'vi' ? 'Nhập dữ liệu tập luyện' : 'Import Workout Data'}
+              value="JSON"
+              onPress={handleImportData}
             />
             <SettingsRow
               icon={Database}
@@ -778,6 +944,7 @@ export default function SettingsScreen() {
             />
           </View>
 
+
         </ScrollView>
       </SafeAreaView>
 
@@ -788,13 +955,19 @@ export default function SettingsScreen() {
         animationType="fade"
         onRequestClose={() => setSheetVisible(false)}
       >
-        <TouchableOpacity 
-          style={styles.sheetOverlay} 
-          activeOpacity={1} 
-          onPress={() => setSheetVisible(false)}
-        >
-          <Animated.View entering={SlideInDown.springify().damping(28).stiffness(300).mass(0.4)} style={styles.sheetContainer}>
-            <TouchableOpacity activeOpacity={1} style={styles.sheetContent}>
+        <View style={StyleSheet.absoluteFill}>
+          {/* Backdrop absolute pressable */}
+          <Pressable 
+            style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0, 0, 0, 0.4)' }]} 
+            onPress={() => setSheetVisible(false)} 
+          />
+
+          {/* Bottom Sheet Container */}
+          <Animated.View 
+            entering={SlideInDown.springify().damping(28).stiffness(300).mass(0.4)} 
+            style={[styles.sheetContainer, { position: 'absolute', bottom: 0, left: 0, right: 0 }]}
+          >
+            <View style={styles.sheetContent}>
               <View style={styles.sheetDragHandle} />
               
               <View style={styles.sheetHeader}>
@@ -1013,25 +1186,40 @@ export default function SettingsScreen() {
                 {/* Body Edit */}
                 {sheetType === 'bodyEdit' && (
                   <View style={styles.sheetForm}>
-                    <Text style={styles.formLabel}>{language === 'vi' ? 'Chiều cao (cm)' : 'Height (cm)'}</Text>
-                    <TextInput 
-                      style={styles.formInput} 
-                      value={tempHeight} 
-                      onChangeText={setTempHeight}
-                      placeholder="Height"
-                      placeholderTextColor="#6B6B6B"
-                      keyboardType="numeric"
-                    />
+                    {/* Weight Card */}
+                    <View style={[styles.sliderCard, { backgroundColor: 'rgba(212, 175, 55, 0.03)', borderColor: 'rgba(212, 175, 55, 0.12)', width: '100%' }]}>
+                      <View style={styles.sliderHeader}>
+                        <Text style={styles.sliderTitle}>{language === 'vi' ? 'CÂN NẶNG' : 'WEIGHT'}</Text>
+                        <Text style={[styles.sliderValue, { color: Colors.gold }]}>
+                          {unit === 'kg' ? tempWeight.toFixed(1).replace('.', ',') : Math.round(tempWeight)} <Text style={styles.sliderUnit}>{unit}</Text>
+                        </Text>
+                      </View>
+                      <RulerPicker
+                        min={unit === 'kg' ? 30 : 66}
+                        max={unit === 'kg' ? 180 : 396}
+                        value={tempWeight}
+                        onChange={setTempWeight}
+                        unit={unit}
+                        themeColor={Colors.gold}
+                        step={unit === 'kg' ? 0.1 : 1}
+                      />
+                    </View>
 
-                    <Text style={styles.formLabel}>{language === 'vi' ? 'Cân nặng (kg)' : 'Weight (kg)'}</Text>
-                    <TextInput 
-                      style={styles.formInput} 
-                      value={tempWeight} 
-                      onChangeText={setTempWeight}
-                      placeholder="Weight"
-                      placeholderTextColor="#6B6B6B"
-                      keyboardType="numeric"
-                    />
+                    {/* Height Card */}
+                    <View style={[styles.sliderCard, { backgroundColor: 'rgba(0, 245, 212, 0.03)', borderColor: 'rgba(0, 245, 212, 0.12)', width: '100%' }]}>
+                      <View style={styles.sliderHeader}>
+                        <Text style={styles.sliderTitle}>{language === 'vi' ? 'CHIỀU CAO' : 'HEIGHT'}</Text>
+                        <Text style={[styles.sliderValue, { color: '#00F5D4' }]}>{tempHeight} <Text style={styles.sliderUnit}>cm</Text></Text>
+                      </View>
+                      <RulerPicker
+                        min={100}
+                        max={220}
+                        value={tempHeight}
+                        onChange={setTempHeight}
+                        unit="cm"
+                        themeColor="#00F5D4"
+                      />
+                    </View>
 
                     <PrimaryButton 
                       title={t('save')} 
@@ -1043,14 +1231,70 @@ export default function SettingsScreen() {
                 {/* Reminder Time */}
                 {sheetType === 'reminderTime' && (
                   <View style={styles.sheetForm}>
-                    <Text style={styles.formLabel}>{language === 'vi' ? 'Giờ nhắc nhở hàng ngày (HH:MM)' : 'Daily Reminder Time (HH:MM)'}</Text>
-                    <TextInput 
-                      style={styles.formInput} 
-                      value={tempTime} 
-                      onChangeText={setTempTime}
-                      placeholder="18:00"
-                      placeholderTextColor="#6B6B6B"
-                    />
+                    <Text style={[styles.formLabel, { marginBottom: 12 }]}>
+                      {language === 'vi' ? 'Giờ nhắc nhở hàng ngày' : 'Daily Reminder Time'}
+                    </Text>
+                    
+                    {/* Wheel Selection Area */}
+                    <View style={styles.wheelPickerContainer}>
+                      {/* Highlight selector overlay bar */}
+                      <View style={styles.wheelHighlightBar} pointerEvents="none" />
+
+                      {/* Hours Wheel */}
+                      <View style={styles.wheelColumn}>
+                        <ScrollView
+                          ref={hourScrollRef}
+                          showsVerticalScrollIndicator={false}
+                          snapToInterval={44}
+                          decelerationRate="fast"
+                          contentContainerStyle={styles.wheelScrollContent}
+                          onMomentumScrollEnd={(e) => {
+                            const idx = Math.round(e.nativeEvent.contentOffset.y / 44);
+                            setPickerHours(idx);
+                          }}
+                        >
+                          <View style={styles.wheelPaddingItem} />
+                          <View style={styles.wheelPaddingItem} />
+                          {Array.from({ length: 24 }).map((_, i) => (
+                            <View key={`h-${i}`} style={styles.wheelItem}>
+                              <Text style={[styles.wheelItemText, pickerHours === i && styles.wheelItemTextActive]}>
+                                {i.toString().padStart(2, '0')}h
+                              </Text>
+                            </View>
+                          ))}
+                          <View style={styles.wheelPaddingItem} />
+                          <View style={styles.wheelPaddingItem} />
+                        </ScrollView>
+                      </View>
+
+                      {/* Minutes Wheel */}
+                      <View style={styles.wheelColumn}>
+                        <ScrollView
+                          ref={minScrollRef}
+                          showsVerticalScrollIndicator={false}
+                          snapToInterval={44}
+                          decelerationRate="fast"
+                          contentContainerStyle={styles.wheelScrollContent}
+                          onMomentumScrollEnd={(e) => {
+                            const idx = Math.round(e.nativeEvent.contentOffset.y / 44);
+                            setPickerMinutes(idx);
+                          }}
+                        >
+                          <View style={styles.wheelPaddingItem} />
+                          <View style={styles.wheelPaddingItem} />
+                          {Array.from({ length: 60 }).map((_, i) => (
+                            <View key={`m-${i}`} style={styles.wheelItem}>
+                              <Text style={[styles.wheelItemText, pickerMinutes === i && styles.wheelItemTextActive]}>
+                                {i.toString().padStart(2, '0')}m
+                              </Text>
+                            </View>
+                          ))}
+                          <View style={styles.wheelPaddingItem} />
+                          <View style={styles.wheelPaddingItem} />
+                        </ScrollView>
+                      </View>
+                    </View>
+
                     <PrimaryButton 
                       title={t('save')} 
                       onPress={() => handleApplyOption()}
@@ -1059,18 +1303,36 @@ export default function SettingsScreen() {
                 )}
 
               </View>
-            </TouchableOpacity>
+            </View>
           </Animated.View>
-        </TouchableOpacity>
+        </View>
       </Modal>
 
       {/* Confirmation Modals */}
       <Modal visible={clearHistoryStep === 1} transparent animationType="fade">
-        <View style={styles.dialogOverlay}>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          style={styles.dialogOverlay}
+        >
           <View style={styles.dialogContainer}>
             <Text style={styles.dialogTitle}>{t('settings.clear_history_confirm_title')}</Text>
             <Text style={styles.dialogMessage}>{t('settings.clear_history_confirm_desc')}</Text>
             
+            <View style={styles.dialogVerifyContainer}>
+              <Text style={styles.dialogVerifyLabel}>
+                {language === 'vi' ? 'Nhập "core" để xác nhận:' : 'Type "core" to confirm:'}
+              </Text>
+              <TextInput
+                style={styles.dialogVerifyInput}
+                value={confirmTextHistory}
+                onChangeText={setConfirmTextHistory}
+                placeholder="core"
+                placeholderTextColor="#6B6B6B"
+                autoCapitalize="none"
+                autoCorrect={false}
+              />
+            </View>
+
             <View style={styles.dialogActionRow}>
               <TouchableOpacity 
                 style={[styles.dialogBtn, styles.dialogCancelBtn]}
@@ -1080,23 +1342,46 @@ export default function SettingsScreen() {
                 <Text style={styles.dialogCancelText}>{t('cancel')}</Text>
               </TouchableOpacity>
               <TouchableOpacity 
-                style={[styles.dialogBtn, { backgroundColor: '#FF3B30' }]}
+                style={[
+                  styles.dialogBtn, 
+                  { backgroundColor: '#FF3B30' },
+                  confirmTextHistory.toLowerCase() !== 'core' && { opacity: 0.4 }
+                ]}
                 onPress={confirmClearHistory}
+                disabled={confirmTextHistory.toLowerCase() !== 'core'}
                 activeOpacity={0.7}
               >
                 <Text style={[styles.dialogConfirmText, { color: '#FFFFFF' }]}>{t('delete')}</Text>
               </TouchableOpacity>
             </View>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       <Modal visible={deleteAccountStep === 1} transparent animationType="fade">
-        <View style={styles.dialogOverlay}>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          style={styles.dialogOverlay}
+        >
           <View style={styles.dialogContainer}>
             <Text style={styles.dialogTitle}>{t('settings.delete_account_confirm_title')}</Text>
             <Text style={styles.dialogMessage}>{t('settings.delete_account_confirm_desc')}</Text>
             
+            <View style={styles.dialogVerifyContainer}>
+              <Text style={styles.dialogVerifyLabel}>
+                {language === 'vi' ? 'Nhập "core" để xác nhận:' : 'Type "core" to confirm:'}
+              </Text>
+              <TextInput
+                style={styles.dialogVerifyInput}
+                value={confirmTextAccount}
+                onChangeText={setConfirmTextAccount}
+                placeholder="core"
+                placeholderTextColor="#6B6B6B"
+                autoCapitalize="none"
+                autoCorrect={false}
+              />
+            </View>
+
             <View style={styles.dialogActionRow}>
               <TouchableOpacity 
                 style={[styles.dialogBtn, styles.dialogCancelBtn]}
@@ -1106,48 +1391,23 @@ export default function SettingsScreen() {
                 <Text style={styles.dialogCancelText}>{t('cancel')}</Text>
               </TouchableOpacity>
               <TouchableOpacity 
-                style={[styles.dialogBtn, { backgroundColor: '#FF3B30' }]}
+                style={[
+                  styles.dialogBtn, 
+                  { backgroundColor: '#FF3B30' },
+                  confirmTextAccount.toLowerCase() !== 'core' && { opacity: 0.4 }
+                ]}
                 onPress={confirmDeleteAccount}
+                disabled={confirmTextAccount.toLowerCase() !== 'core'}
                 activeOpacity={0.7}
               >
                 <Text style={[styles.dialogConfirmText, { color: '#FFFFFF' }]}>{t('delete')}</Text>
               </TouchableOpacity>
             </View>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
 
-      <Modal visible={planConfirmVisible} transparent animationType="fade">
-        <View style={styles.dialogOverlay}>
-          <View style={styles.dialogContainer}>
-            <Text style={styles.dialogTitle}>{t('settings.update_plan_title')}</Text>
-            <Text style={styles.dialogMessage}>{t('settings.update_plan_desc')}</Text>
-            
-            <View style={{ width: '100%', gap: 10 }}>
-              <TouchableOpacity 
-                style={styles.dialogChoiceBtn}
-                onPress={() => handleUpdatePlanChoice('current_week')}
-              >
-                <Text style={styles.dialogChoiceBtnText}>{t('settings.update_plan_current')}</Text>
-              </TouchableOpacity>
-              
-              <TouchableOpacity 
-                style={styles.dialogChoiceBtn}
-                onPress={() => handleUpdatePlanChoice('next_week')}
-              >
-                <Text style={styles.dialogChoiceBtnText}>{t('settings.update_plan_next')}</Text>
-              </TouchableOpacity>
-              
-              <TouchableOpacity 
-                style={[styles.dialogChoiceBtn, { backgroundColor: 'rgba(255,255,255,0.03)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.08)' }]}
-                onPress={() => handleUpdatePlanChoice('cancel')}
-              >
-                <Text style={[styles.dialogChoiceBtnText, { color: Colors.textSecondary }]}>{t('cancel')}</Text>
-              </TouchableOpacity>
-            </View>
-          </View>
-        </View>
-      </Modal>
+      
 
     </ScreenTransition>
   );
@@ -1466,6 +1726,30 @@ const styles = StyleSheet.create({
     marginTop: 8,
     marginBottom: Spacing.lg,
   },
+  dialogVerifyContainer: {
+    width: '100%',
+    marginBottom: Spacing.md,
+    gap: 6,
+  },
+  dialogVerifyLabel: {
+    color: Colors.textTertiary,
+    fontSize: FontSize.xs - 1,
+    fontWeight: FontWeight.semibold,
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+  },
+  dialogVerifyInput: {
+    width: '100%',
+    height: 44,
+    backgroundColor: 'rgba(255, 255, 255, 0.03)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+    borderRadius: 10,
+    color: '#FF3B30',
+    paddingHorizontal: 12,
+    fontSize: FontSize.sm,
+    fontWeight: FontWeight.bold,
+  },
   dialogActionRow: {
     flexDirection: 'row',
     gap: 12,
@@ -1492,6 +1776,34 @@ const styles = StyleSheet.create({
     fontSize: FontSize.sm,
     fontWeight: FontWeight.bold,
   },
+  sliderCard: {
+    borderWidth: 1,
+    borderRadius: 20,
+    padding: 16,
+    alignItems: 'center',
+  },
+  sliderHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    width: '100%',
+    paddingHorizontal: 8,
+    alignItems: 'baseline',
+  },
+  sliderTitle: {
+    color: '#8E8E93',
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 1,
+  },
+  sliderValue: {
+    fontSize: 24,
+    fontWeight: '900',
+  },
+  sliderUnit: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#8E8E93',
+  },
   dialogChoiceBtn: {
     width: '100%',
     height: 50,
@@ -1504,5 +1816,49 @@ const styles = StyleSheet.create({
     color: '#050505',
     fontSize: FontSize.sm,
     fontWeight: FontWeight.bold,
+  },
+  wheelPickerContainer: {
+    flexDirection: 'row',
+    height: 220,
+    position: 'relative',
+    marginVertical: 16,
+    paddingHorizontal: 24,
+  },
+  wheelHighlightBar: {
+    position: 'absolute',
+    left: 24,
+    right: 24,
+    top: 88,
+    height: 44,
+    borderRadius: 12,
+    backgroundColor: 'rgba(255, 255, 255, 0.06)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+  },
+  wheelColumn: {
+    flex: 1,
+    height: 220,
+  },
+  wheelScrollContent: {
+    alignItems: 'center',
+  },
+  wheelItem: {
+    height: 44,
+    justifyContent: 'center',
+    alignItems: 'center',
+    width: '100%',
+  },
+  wheelPaddingItem: {
+    height: 44,
+  },
+  wheelItemText: {
+    color: '#8E8E93',
+    fontSize: 18,
+    fontWeight: '500',
+  },
+  wheelItemTextActive: {
+    color: '#FFFFFF',
+    fontSize: 20,
+    fontWeight: '700',
   },
 });

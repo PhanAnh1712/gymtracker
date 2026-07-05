@@ -6,6 +6,7 @@ import { useRestTimer } from '@/context/RestTimerContext';
 import { useLanguage } from '@/context/LanguageContext';
 import { Colors } from '@/constants/theme';
 import { Radius, FontSize, FontWeight, Spacing } from '@/constants/design';
+import { playSFX } from '@/utils/audio';
 
 export default function RestTimerWidget() {
   const { language } = useLanguage();
@@ -38,7 +39,10 @@ export default function RestTimerWidget() {
       <View style={styles.controlsRow}>
         <TouchableOpacity
           style={styles.adjustBtn}
-          onPress={() => addTime(-15)}
+          onPress={() => {
+            playSFX('bop_high').catch(() => {});
+            addTime(-15);
+          }}
           activeOpacity={0.7}
         >
           <Text style={styles.adjustBtnText}>-15s</Text>
@@ -46,7 +50,10 @@ export default function RestTimerWidget() {
 
         <TouchableOpacity
           style={styles.adjustBtn}
-          onPress={() => addTime(15)}
+          onPress={() => {
+            playSFX('bop_high').catch(() => {});
+            addTime(15);
+          }}
           activeOpacity={0.7}
         >
           <Text style={styles.adjustBtnText}>+15s</Text>
@@ -54,7 +61,10 @@ export default function RestTimerWidget() {
 
         <TouchableOpacity
           style={styles.skipBtn}
-          onPress={stopTimer}
+          onPress={() => {
+            playSFX('dingdoo_skip').catch(() => {});
+            stopTimer();
+          }}
           activeOpacity={0.7}
         >
           <ChevronsRight size={22} color="#050505" strokeWidth={2.5} />

@@ -87,7 +87,7 @@ export default function AddExerciseSheet({
         }
       });
     } else if (onSelectExercise) {
-      playSFX('bading_success').catch(() => {});
+      playSFX('beew_expand').catch(() => {});
       onSelectExercise(exercise);
       onClose();
     }
@@ -95,7 +95,7 @@ export default function AddExerciseSheet({
 
   const handleConfirmSelection = () => {
     if (onSelectExercises && selectedExs.length > 0) {
-      playSFX('bading_success').catch(() => {});
+      playSFX('beew_expand').catch(() => {});
       onSelectExercises(selectedExs);
       onClose();
     }

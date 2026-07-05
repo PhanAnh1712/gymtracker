@@ -8,11 +8,12 @@ import Animated, {
   Easing,
 } from 'react-native-reanimated';
 import * as Haptics from 'expo-haptics';
-import { Check, Trash2 } from 'lucide-react-native';
+import { Check, Trash2, Play, Square } from 'lucide-react-native';
 import { Colors } from '@/constants/theme';
 import { Radius, FontSize, FontWeight } from '@/constants/design';
 import Swipeable from 'react-native-gesture-handler/Swipeable';
 import { LinearGradient } from 'expo-linear-gradient';
+import { useLanguage } from '@/context/LanguageContext';
 
 interface SetInputRowProps {
   setNumber: number;
@@ -26,6 +27,8 @@ interface SetInputRowProps {
   previousWeight?: string;
   previousReps?: string;
   isTime?: boolean;
+  onStartTimer?: () => void;
+  onStartPicker?: () => void;
 }
 
 export default function SetInputRow({
@@ -40,7 +43,19 @@ export default function SetInputRow({
   previousWeight = '-',
   previousReps = '-',
   isTime = false,
+  onStartTimer,
+  onStartPicker,
 }: SetInputRowProps) {
+  const { language } = useLanguage();
+  const [isEditing, setIsEditing] = React.useState(false);
+
+  const formatSeconds = (secStr: string) => {
+    const totalSec = parseInt(secStr, 10) || 0;
+    const m = Math.floor(totalSec / 60);
+    const s = totalSec % 60;
+    return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
+  };
+
   const opacity = useSharedValue(completed ? 0.45 : 1);
   const checkScale = useSharedValue(completed ? 1 : 0);
   const swipeableRef = useRef<Swipeable>(null);
@@ -57,9 +72,9 @@ export default function SetInputRow({
     // Fire haptic IMMEDIATELY on press — no await, no delay
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     if (!completed) {
-      playSFX('bading_success');
+      playSFX('boop_subtle');
     } else {
-      playSFX('dingdoo_skip');
+      playSFX('boop_subtle');
     }
 
     if (!completed) {
@@ -133,80 +148,108 @@ export default function SetInputRow({
       <View style={styles.row}>
         {/* Animated Wrapper for row details/inputs ONLY (leaving check button bright at 1.0 opacity) */}
         <Animated.View style={[styles.contentRow, contentAnimatedStyle]}>
-          {/* Set Number */}
-          <View style={styles.colSet}>
+          <Pressable 
+            style={styles.colSet}
+            onPress={onComplete}
+            hitSlop={8}
+          >
             <Text style={styles.setText}>{setNumber}</Text>
-          </View>
+          </Pressable>
 
           {/* Previous Target */}
           <View style={styles.colPrev}>
             <Text style={styles.prevText}>
-              {previousReps === '-' ? '-' : (isTime ? `${previousReps}s` : `${previousWeight} kg × ${previousReps}`)}
+              {previousReps === '-' ? '-' : (isTime ? formatSeconds(previousReps) : `${previousWeight} kg × ${previousReps}`)}
             </Text>
           </View>
 
-          {/* Weight Input */}
-          {isTime ? (
-            <View style={styles.colInput}>
-              <Text style={styles.timesText}>-</Text>
-            </View>
-          ) : (
-            <View style={styles.colInput}>
+          {/* Weight Input (Only for reps-based exercises) */}
+          {!isTime && (
+            <>
+              <View style={styles.colInput}>
+                <TextInput
+                  style={styles.input}
+                  keyboardType="numeric"
+                  value={weight}
+                  onChangeText={onWeightChange}
+                  placeholder="0"
+                  placeholderTextColor={Colors.textTertiary}
+                  editable={!completed}
+                  onFocus={() => playSFX('clack_mechanical')}
+                />
+              </View>
+              <Text style={styles.timesText}>×</Text>
+            </>
+          )}
+
+          {/* Reps/Time Input */}
+          <View style={styles.colInput}>
+            {isTime ? (
+              <TouchableOpacity
+                style={[styles.input, styles.timePickerTrigger]}
+                onPress={onStartPicker}
+                disabled={completed}
+                activeOpacity={0.7}
+              >
+                <Text style={styles.timePickerText}>{formatSeconds(reps)}</Text>
+              </TouchableOpacity>
+            ) : (
               <TextInput
                 style={styles.input}
-                keyboardType="numeric"
-                value={weight}
-                onChangeText={onWeightChange}
+                keyboardType="number-pad"
+                value={reps}
+                onChangeText={onRepsChange}
                 placeholder="0"
                 placeholderTextColor={Colors.textTertiary}
                 editable={!completed}
                 onFocus={() => playSFX('clack_mechanical')}
               />
-            </View>
-          )}
-
-          <Text style={styles.timesText}>{isTime ? '' : '×'}</Text>
-
-          {/* Reps Input */}
-          <View style={styles.colInput}>
-            <TextInput
-              style={styles.input}
-              keyboardType="number-pad"
-              value={reps}
-              onChangeText={onRepsChange}
-              placeholder="0"
-              placeholderTextColor={Colors.textTertiary}
-              editable={!completed}
-              onFocus={() => playSFX('clack_mechanical')}
-            />
+            )}
           </View>
         </Animated.View>
 
-        {/* Complete/Check Button — stays at 100% opacity, glows gold when completed */}
-        <Pressable
-          style={({ pressed }) => [
-            styles.checkButton,
-            completed && styles.checkButtonCompleted,
-            pressed && styles.checkButtonPressed,
-          ]}
-          onPress={handleCheck}
-          hitSlop={12}
-          android_ripple={null}
-          unstable_pressDelay={0}
-        >
-          {completed && (
+        {/* Action Button: Check mark when completed, Play button when time-based incomplete, empty check button when reps-based incomplete */}
+        {completed ? (
+          <Pressable
+            style={({ pressed }) => [
+              styles.checkButton,
+              styles.checkButtonCompleted,
+              pressed && styles.checkButtonPressed,
+            ]}
+            onPress={handleCheck}
+            hitSlop={12}
+            unstable_pressDelay={0}
+          >
             <LinearGradient
               colors={['#FFDF00', '#D4AF37']}
               style={StyleSheet.absoluteFillObject}
               start={{ x: 0, y: 0 }}
               end={{ x: 1, y: 1 }}
             />
-          )}
-          <Animated.View style={checkStyle}>
-            <Check size={18} color="#050505" strokeWidth={3} />
-          </Animated.View>
-          {!completed && <View style={styles.checkInnerEmpty} />}
-        </Pressable>
+            <Check size={14} color="#050505" strokeWidth={3.5} />
+          </Pressable>
+        ) : isTime ? (
+          <TouchableOpacity
+            style={styles.playButtonCircular}
+            onPress={onStartTimer}
+            activeOpacity={0.7}
+            hitSlop={12}
+          >
+            <Play size={11} color="#FFFFFF" fill="#FFFFFF" style={{ marginLeft: 2 }} />
+          </TouchableOpacity>
+        ) : (
+          <Pressable
+            style={({ pressed }) => [
+              styles.checkButton,
+              pressed && styles.checkButtonPressed,
+            ]}
+            onPress={handleCheck}
+            hitSlop={12}
+            unstable_pressDelay={0}
+          >
+            <View style={styles.checkInnerEmpty} />
+          </Pressable>
+        )}
       </View>
     </Swipeable>
   );
@@ -317,5 +360,50 @@ const styles = StyleSheet.create({
     height: 12,
     borderRadius: 6,
     backgroundColor: 'transparent',
+  },
+  timerButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(255, 255, 255, 0.05)',
+    borderRadius: 12,
+    height: 42,
+    width: '90%',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+  },
+  timerButtonRunning: {
+    backgroundColor: 'rgba(255, 69, 58, 0.1)',
+    borderColor: 'rgba(255, 69, 58, 0.2)',
+  },
+  timerButtonText: {
+    color: '#34C759',
+    fontSize: 10,
+    fontWeight: '700',
+    marginLeft: 4,
+    textTransform: 'uppercase',
+  },
+  timerButtonTextRunning: {
+    color: '#FF453A',
+  },
+  playButtonCircular: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    borderWidth: 1.5,
+    borderColor: 'rgba(255, 255, 255, 0.25)',
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginLeft: 12,
+  },
+  timePickerTrigger: {
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  timePickerText: {
+    color: '#FFFFFF',
+    fontSize: 16,
+    fontWeight: '600',
   },
 });

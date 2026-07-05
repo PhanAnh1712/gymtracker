@@ -8,13 +8,14 @@ import {
   ScrollView,
   Dimensions,
   Platform,
-  Alert
+  Alert,
+  TextInput
 } from 'react-native';
 import { X, Check, Flame, Plus, Minus, Award } from 'lucide-react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { Colors } from '@/constants/theme';
 import { Spacing, Radius, FontSize, FontWeight } from '@/constants/design';
-import { getDatabase, awardXP, updateStreak } from '@/database/db';
+import { getDatabase, awardXP, updateStreak, getUserProfile } from '@/database/db';
 import { useLanguage } from '@/context/LanguageContext';
 import * as Haptics from 'expo-haptics';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -89,8 +90,28 @@ export default function AlternativeWorkoutSheet({
   const [selectedSport, setSelectedSport] = useState(ACTIVITIES[0]);
   const [duration, setDuration] = useState(30);
   const [loading, setLoading] = useState(false);
+  const [userWeight, setUserWeight] = useState(70);
+  const [manualKcal, setManualKcal] = useState<string | null>(null);
 
-  const calculatedKcal = duration * selectedSport.kcalPerMin;
+  React.useEffect(() => {
+    const loadWeight = async () => {
+      try {
+        const profile = await getUserProfile();
+        if (profile && profile.weight > 0) {
+          setUserWeight(profile.weight);
+        }
+      } catch (e) {
+        console.log(e);
+      }
+    };
+    if (visible) {
+      loadWeight();
+      setManualKcal(null);
+    }
+  }, [visible]);
+
+  const proposedKcal = Math.round((selectedSport.met * 3.5 * userWeight / 200) * duration);
+  const calculatedKcal = manualKcal !== null ? (parseInt(manualKcal, 10) || 0) : proposedKcal;
   const xpReward = Math.round(duration * 1.67);
 
   const handleSelectSport = (sport: typeof ACTIVITIES[0]) => {
@@ -312,9 +333,17 @@ export default function AlternativeWorkoutSheet({
                 <Text style={styles.summaryLabel}>
                   {t('workout.est_calories')}
                 </Text>
-                <Text style={styles.summaryValue}>
-                  ~{calculatedKcal} kcal
-                </Text>
+                <View style={styles.kcalInputContainer}>
+                  <TextInput
+                    style={styles.kcalInput}
+                    keyboardType="numeric"
+                    value={manualKcal !== null ? manualKcal : proposedKcal.toString()}
+                    onChangeText={(text) => setManualKcal(text.replace(/[^0-9]/g, ''))}
+                    placeholder={proposedKcal.toString()}
+                    placeholderTextColor="#6B6B6B"
+                  />
+                  <Text style={styles.kcalInputUnit}>kcal</Text>
+                </View>
               </View>
               <View style={[styles.summaryItem, { marginTop: 10 }]}>
                 <Award size={16} color={Colors.gold} style={{ marginRight: 6 }} />
@@ -562,5 +591,30 @@ const styles = StyleSheet.create({
     fontSize: FontSize.sm,
     fontWeight: FontWeight.heavy,
     letterSpacing: 0.5,
-  }
+  },
+  kcalInputContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(255, 255, 255, 0.03)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+    borderRadius: 8,
+    paddingHorizontal: 8,
+    height: 32,
+    marginLeft: 'auto',
+  },
+  kcalInput: {
+    color: '#FF6820',
+    fontSize: FontSize.sm,
+    fontWeight: FontWeight.bold,
+    textAlign: 'right',
+    padding: 0,
+    width: 60,
+  },
+  kcalInputUnit: {
+    color: Colors.textSecondary,
+    fontSize: FontSize.xs,
+    marginLeft: 4,
+    fontWeight: FontWeight.semibold,
+  },
 });

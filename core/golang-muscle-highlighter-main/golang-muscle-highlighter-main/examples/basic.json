@@ -1,0 +1,22 @@
+{
+  "gender": "male",
+  "front": {
+    "chest": 0.6,
+    "deltoids": 0.5,
+    "biceps": 0.4,
+    "abs": 0.2,
+    "quadriceps": 0.7
+  },
+  "back": {
+    "trapezius": 0.5,
+    "upper_back": 0.4,
+    "lower_back": 0.3,
+    "hamstring": 0.6,
+    "gluteal": 0.3,
+    "calves": 0.4
+  },
+  "meta": {
+    "title": "Push Day Recovery",
+    "subtitle": "24 hours post-workout"
+  }
+}

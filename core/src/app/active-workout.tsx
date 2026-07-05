@@ -13,9 +13,10 @@ import {
   Modal,
   TextInput,
   Linking,
+  Pressable,
 } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
-import { X, Plus, ChevronLeft, ChevronRight, CheckCircle, Minus, Timer, Camera, Trophy, Sparkles, Clock, Activity, Award, Zap, Dumbbell, Check, MoreHorizontal, Play, ChevronDown, ChevronUp } from 'lucide-react-native';
+import { X, Plus, ChevronLeft, ChevronRight, CheckCircle, Minus, Timer, Camera, Trophy, Sparkles, Clock, Activity, Award, Zap, Dumbbell, Check, MoreHorizontal, Play, ChevronDown, ChevronUp, Square, Pause } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
 import * as ImagePicker from 'expo-image-picker';
 import { playWorkoutComplete, playSFX } from '@/utils/audio';
@@ -48,6 +49,7 @@ import { getRankTitle, getLevelProgress } from '@/utils/levelSystem';
 import {
   FileText,
   Flame,
+  TrendingUp,
   Footprints,
   Target,
   Crown,
@@ -622,10 +624,33 @@ interface WorkoutExercise {
   }[];
 }
 
+const getMuscleName = (muscle: string, language: string) => {
+  const m = (muscle || '').toLowerCase().trim();
+  if (language === 'vi') {
+    if (m.includes('chest') || m.includes('ngực')) return 'Ngực';
+    if (m.includes('back') || m.includes('lưng')) return 'Lưng';
+    if (m.includes('shoulders') || m.includes('vai')) return 'Vai';
+    if (m.includes('biceps') || m.includes('tay trước')) return 'Tay trước';
+    if (m.includes('triceps') || m.includes('tay sau')) return 'Tay sau';
+    if (m.includes('legs') || m.includes('quads') || m.includes('hamstrings') || m.includes('đùi') || m.includes('glutes') || m.includes('mông') || m.includes('chân')) return 'Chân';
+    if (m.includes('core') || m.includes('abs') || m.includes('bụng')) return 'Bụng / Cốt lõi';
+    return 'Khác';
+  } else {
+    if (m.includes('chest') || m.includes('ngực')) return 'Chest';
+    if (m.includes('back') || m.includes('lưng')) return 'Back';
+    if (m.includes('shoulders') || m.includes('vai')) return 'Shoulders';
+    if (m.includes('biceps') || m.includes('tay trước')) return 'Biceps';
+    if (m.includes('triceps') || m.includes('tay sau')) return 'Triceps';
+    if (m.includes('legs') || m.includes('quads') || m.includes('hamstrings') || m.includes('đùi') || m.includes('glutes') || m.includes('mông') || m.includes('chân')) return 'Legs';
+    if (m.includes('core') || m.includes('abs') || m.includes('bụng')) return 'Core / Abs';
+    return 'Other';
+  }
+};
+
 export default function ActiveWorkout() {
   const { t, language } = useLanguage();
   const { routineId, sessionId: paramSessionId, isEmptyWorkout } = useLocalSearchParams<{ routineId?: string; sessionId?: string; isEmptyWorkout?: string }>();
-  const { startTimer, stopTimer } = useRestTimer();
+  const { startTimer, stopTimer, isActive: isRestActive } = useRestTimer();
 
   // Add Exercise state
   const [addExerciseModalVisible, setAddExerciseModalVisible] = useState(false);
@@ -637,6 +662,160 @@ export default function ActiveWorkout() {
   const [sessionId, setSessionId] = useState<number | null>(null);
   const [routineName, setRoutineName] = useState('');
   const [exercises, setExercises] = useState<WorkoutExercise[]>([]);
+
+  // Active Exercise Timer States
+  const [activeTimerExIdx, setActiveTimerExIdx] = useState<number | null>(null);
+  const [activeTimerSetIdx, setActiveTimerSetIdx] = useState<number | null>(null);
+
+  // Time Picker wheel states
+  const [timePickerVisible, setTimePickerVisible] = useState(false);
+  const [pickerExIdx, setPickerExIdx] = useState<number | null>(null);
+  const [pickerSetIdx, setPickerSetIdx] = useState<number | null>(null);
+  const [pickerMinutes, setPickerMinutes] = useState(0);
+  const [pickerSeconds, setPickerSeconds] = useState(0);
+
+  const minScrollRef = useRef<ScrollView>(null);
+  const secScrollRef = useRef<ScrollView>(null);
+
+  const openTimePicker = (exIdx: number, setIdx: number) => {
+    const ex = exercises[exIdx];
+    const set = ex.sets[setIdx];
+    const totalSecs = parseInt(set.reps, 10) || 0;
+    const mins = Math.floor(totalSecs / 60);
+    const secs = totalSecs % 60;
+    
+    setPickerExIdx(exIdx);
+    setPickerSetIdx(setIdx);
+    setPickerMinutes(mins);
+    setPickerSeconds(secs);
+    setTimePickerVisible(true);
+
+    setTimeout(() => {
+      minScrollRef.current?.scrollTo({ y: mins * 44, animated: false });
+      secScrollRef.current?.scrollTo({ y: secs * 44, animated: false });
+    }, 120);
+  };
+
+  const confirmTimePicker = () => {
+    if (pickerExIdx !== null && pickerSetIdx !== null) {
+      const totalSecs = pickerMinutes * 60 + pickerSeconds;
+      handleUpdateSetField(pickerExIdx, pickerSetIdx, 'reps', totalSecs.toString());
+      playSFX('beew_expand').catch(() => {});
+    }
+    setTimePickerVisible(false);
+  };
+  const [activeTimerSeconds, setActiveTimerSeconds] = useState<number>(0);
+  const [isActiveTimerRunning, setIsActiveTimerRunning] = useState<boolean>(false);
+  const [activeTimerTarget, setActiveTimerTarget] = useState<number>(60);
+  const activeTimerIntervalRef = useRef<any>(null);
+
+  useEffect(() => {
+    return () => {
+      if (activeTimerIntervalRef.current) {
+        clearInterval(activeTimerIntervalRef.current);
+      }
+    };
+  }, []);
+
+  const startActiveTimer = (exIdx: number, setIdx: number) => {
+    if (isRestActive) {
+      stopTimer();
+    }
+    if (activeTimerIntervalRef.current) {
+      clearInterval(activeTimerIntervalRef.current);
+    }
+
+    const ex = exercises[exIdx];
+    const set = ex.sets[setIdx];
+    const targetSecs = parseInt(set.reps, 10) || ex.reps_target || 60;
+
+    setActiveTimerExIdx(exIdx);
+    setActiveTimerSetIdx(setIdx);
+    setActiveTimerSeconds(targetSecs);
+    setIsActiveTimerRunning(true);
+    setActiveTimerTarget(targetSecs);
+
+    let currentSecs = targetSecs;
+    activeTimerIntervalRef.current = setInterval(() => {
+      currentSecs -= 1;
+      if (currentSecs <= 0) {
+        clearInterval(activeTimerIntervalRef.current);
+        activeTimerIntervalRef.current = null;
+        setIsActiveTimerRunning(false);
+        setActiveTimerExIdx(null);
+        setActiveTimerSetIdx(null);
+        
+        handleUpdateSetField(exIdx, setIdx, 'reps', targetSecs.toString());
+        handleToggleSetComplete(exIdx, setIdx, true);
+        
+        playSFX('dingdong_timer_end').catch(() => {});
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      } else {
+        setActiveTimerSeconds(currentSecs);
+        if (currentSecs <= 3) {
+          playSFX('thump_countdown').catch(() => {});
+        }
+      }
+    }, 1000);
+  };
+
+  const pauseActiveTimer = () => {
+    if (activeTimerIntervalRef.current) {
+      clearInterval(activeTimerIntervalRef.current);
+      activeTimerIntervalRef.current = null;
+    }
+    setIsActiveTimerRunning(false);
+    playSFX('dingdoo_skip').catch(() => {});
+  };
+
+  const resumeActiveTimer = () => {
+    if (activeTimerExIdx === null || activeTimerSetIdx === null) return;
+    setIsActiveTimerRunning(true);
+    let currentSecs = activeTimerSeconds;
+    
+    activeTimerIntervalRef.current = setInterval(() => {
+      currentSecs -= 1;
+      if (currentSecs <= 0) {
+        clearInterval(activeTimerIntervalRef.current);
+        activeTimerIntervalRef.current = null;
+        setIsActiveTimerRunning(false);
+        setActiveTimerExIdx(null);
+        setActiveTimerSetIdx(null);
+        
+        handleToggleSetComplete(activeTimerExIdx, activeTimerSetIdx, true);
+        playSFX('dingdong_timer_end').catch(() => {});
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      } else {
+        setActiveTimerSeconds(currentSecs);
+        if (currentSecs <= 3) {
+          playSFX('thump_countdown').catch(() => {});
+        }
+      }
+    }, 1000);
+    playSFX('beew_expand').catch(() => {});
+  };
+
+  const stopActiveTimer = (saveCompleted = true) => {
+    if (activeTimerIntervalRef.current) {
+      clearInterval(activeTimerIntervalRef.current);
+      activeTimerIntervalRef.current = null;
+    }
+    const exIdx = activeTimerExIdx;
+    const setIdx = activeTimerSetIdx;
+    setIsActiveTimerRunning(false);
+    setActiveTimerExIdx(null);
+    setActiveTimerSetIdx(null);
+
+    if (saveCompleted && exIdx !== null && setIdx !== null) {
+      const elapsed = activeTimerTarget - activeTimerSeconds;
+      const finalSecs = elapsed > 0 ? elapsed : activeTimerTarget;
+      handleUpdateSetField(exIdx, setIdx, 'reps', finalSecs.toString());
+      handleToggleSetComplete(exIdx, setIdx, true);
+      playSFX('bading_success').catch(() => {});
+    } else {
+      playSFX('dingdoo_skip').catch(() => {});
+    }
+  };
   const [swapTargetIdx, setSwapTargetIdx] = useState<number | null>(null);
 
   // Swap modal state
@@ -745,7 +924,6 @@ export default function ActiveWorkout() {
       }
 
       setExercises((prev) => [...prev, ...newWorkoutExs]);
-      playSFX('bading_success').catch(() => {});
     } catch (e) {
       console.error('Failed to add exercises in active session:', e);
     }
@@ -767,6 +945,7 @@ export default function ActiveWorkout() {
   const [sessionPRs, setSessionPRs] = useState<any[]>([]);
   const [userProfile, setUserProfile] = useState<any>(null);
   const [profileBefore, setProfileBefore] = useState<any>(null);
+  const [volumeChangePercent, setVolumeChangePercent] = useState<number | null>(null);
   const [photoSheetVisible, setPhotoSheetVisible] = useState(false);
   const [historySheetVisible, setHistorySheetVisible] = useState(false);
   
@@ -1132,6 +1311,7 @@ export default function ActiveWorkout() {
 
   const handleDeleteSet = async (exIdx: number, setIdx: number) => {
     if (!sessionId) return;
+    playSFX('dingdoo_skip').catch(() => {});
     
     const db = await getDatabase();
     const currentEx = exercises[exIdx];
@@ -1225,12 +1405,12 @@ export default function ActiveWorkout() {
     }
   };
 
-  const handleToggleSetComplete = async (exIdx: number, setIndex: number) => {
+  const handleToggleSetComplete = async (exIdx: number, setIndex: number, forceState?: boolean) => {
     if (!sessionId) return;
     
     const currentEx = exercises[exIdx];
     const currentSet = currentEx.sets[setIndex];
-    const newCompletedState = !currentSet.completed;
+    const newCompletedState = forceState !== undefined ? forceState : !currentSet.completed;
 
     // 1. Instant Haptics feedback (Sync) — SFX moved to SetInputRow for zero-delay
     if (newCompletedState) {
@@ -1436,6 +1616,29 @@ export default function ActiveWorkout() {
       setTotalSets(sets);
       setTotalReps(reps);
 
+      // Get previous session volume dynamically from SQLite for comparison
+      try {
+        const db = await getDatabase();
+        const rows = await db.getAllAsync<{ volume: number }>(
+          `SELECT total_volume as volume FROM workout_sessions 
+           WHERE id != ? AND total_volume > 0 
+           ORDER BY id DESC LIMIT 1`,
+          [sessionId]
+        );
+        if (rows && rows.length > 0) {
+          const prevVol = rows[0].volume;
+          if (prevVol > 0) {
+            const diff = ((vol - prevVol) / prevVol) * 100;
+            setVolumeChangePercent(parseFloat(diff.toFixed(1)));
+          }
+        } else {
+          setVolumeChangePercent(null);
+        }
+      } catch (err) {
+        console.error('Error fetching previous volume:', err);
+        setVolumeChangePercent(null);
+      }
+
       // Transition to completion screen IMMEDIATELY
       setIsFinished(true);
 
@@ -1478,6 +1681,7 @@ export default function ActiveWorkout() {
   }
 
   // Celebration Screen
+  // Celebration Screen
   if (isFinished) {
     const finishTime = (() => {
       const now = new Date();
@@ -1500,8 +1704,73 @@ export default function ActiveWorkout() {
       return best;
     })();
 
+    const muscleSplit = (() => {
+      const splitSets: Record<string, number> = {};
+      const splitVolume: Record<string, number> = {};
+      let totalCompletedSets = 0;
+
+      exercises.forEach(ex => {
+        const muscleKey = getMuscleName(ex.primary_muscle, language);
+        let completedSetsForEx = 0;
+        let exVolume = 0;
+        ex.sets.forEach(s => {
+          if (s.completed) {
+            completedSetsForEx += 1;
+            const w = parseFloat(s.weight) || 0;
+            const r = parseInt(s.reps, 10) || 0;
+            exVolume += w * r;
+          }
+        });
+        if (completedSetsForEx > 0) {
+          splitSets[muscleKey] = (splitSets[muscleKey] || 0) + completedSetsForEx;
+          splitVolume[muscleKey] = (splitVolume[muscleKey] || 0) + exVolume;
+          totalCompletedSets += completedSetsForEx;
+        }
+      });
+
+      if (totalCompletedSets === 0) return [];
+
+      return Object.entries(splitSets)
+        .map(([name, setsCount]) => ({
+          name,
+          sets: setsCount,
+          volume: splitVolume[name] || 0,
+          percentage: Math.round((setsCount / totalCompletedSets) * 100),
+        }))
+        .sort((a, b) => b.sets - a.sets);
+    })();
+
+    const primaryFocusText = (() => {
+      if (muscleSplit.length === 0) return '';
+      const topMuscle = muscleSplit[0].name;
+      const secondMuscle = muscleSplit.length > 1 ? muscleSplit[1].name : null;
+      if (language === 'vi') {
+        return secondMuscle ? `Trọng tâm: ${topMuscle} & ${secondMuscle}` : `Trọng tâm: ${topMuscle}`;
+      } else {
+        return secondMuscle ? `Primary Focus: ${topMuscle} & ${secondMuscle}` : `Primary Focus: ${topMuscle}`;
+      }
+    })();
+
+    const calculatedCalories = (() => {
+      const userWeight = userProfile?.weight || 75;
+      const minutes = durationSec / 60;
+      const MET = 6.0;
+      const caloriesBurned = (MET * 3.5 * userWeight / 200) * minutes;
+      const volumeBonus = totalVolume * 0.005;
+      return Math.max(5, Math.round(caloriesBurned + volumeBonus));
+    })();
+
     return (
       <SafeAreaView style={styles.finishedContainer}>
+        {/* Custom Header Bar */}
+        <View style={styles.finishedHeaderBar}>
+          <TouchableOpacity onPress={() => router.replace('/')} style={styles.finishedHeaderCloseBtn}>
+            <X size={20} color="#FFFFFF" />
+          </TouchableOpacity>
+          <Text style={styles.finishedHeaderTitle}>CORE</Text>
+          <View style={{ width: 40 }} />
+        </View>
+
         <ScrollView 
           contentContainerStyle={styles.finishedScrollContent}
           showsVerticalScrollIndicator={false}
@@ -1509,50 +1778,69 @@ export default function ActiveWorkout() {
         >
           {/* Top Completion Visual Area */}
           <Animated.View entering={FadeInDown.duration(300)} style={styles.completionHeaderArea}>
-            <CompletionRing />
-            
-            <Text style={styles.premiumSavedLabel}>{language === 'vi' ? 'Buổi tập đã lưu' : 'Workout saved'}</Text>
-            <Text style={styles.premiumWorkoutName}>{routineName || (language === 'vi' ? 'Buổi tập tự do' : 'Blank Workout')}</Text>
+            <Text style={styles.premiumSavedLabel}>{language === 'vi' ? 'TỔNG KẾT BUỔI TẬP' : 'WORKOUT SUMMARY'}</Text>
+            <Text style={styles.premiumWorkoutName}>
+              {language === 'vi' ? 'HOÀN THÀNH\nTẬP LUYỆN' : 'WORKOUT\nCOMPLETED'}
+            </Text>
+            <View style={styles.completionTitleDivider} />
             <Text style={styles.premiumWorkoutMeta}>
-              {language === 'vi' ? 'Hôm nay' : 'Today'} · {finishTime} · {Math.max(1, Math.round(durationSec / 60))} {language === 'vi' ? 'phút' : 'mins'}
+              {routineName || (language === 'vi' ? 'Buổi tập tự do' : 'Blank Workout')} · {finishTime}
             </Text>
           </Animated.View>
 
-          {/* Stats Report Card (2x2 Grid) */}
-          <Animated.View entering={FadeInDown.duration(300).delay(100)} style={styles.premiumReportCard}>
-            <View style={styles.premiumStatRow}>
-              <View style={styles.premiumStatCol}>
-                <CountUpText value={Math.max(1, Math.round(durationSec / 60))} style={styles.premiumStatVal} suffix="" />
-                <Text style={styles.premiumStatLabel}>{language === 'vi' ? 'Thời gian' : 'Duration'}</Text>
+          {/* Stats Report Card (Grid + Banner) */}
+          <Animated.View entering={FadeInDown.duration(300).delay(100)} style={{ width: '100%', paddingHorizontal: 20 }}>
+            {/* Split row: Duration & Calories */}
+            <View style={styles.premiumStatsRowSplit}>
+              <View style={styles.premiumStatSplitCol}>
+                <Text style={styles.premiumStatLabelMuted}>{language === 'vi' ? 'THỜI GIAN' : 'DURATION'}</Text>
+                <Text style={styles.premiumStatSplitVal}>
+                  {Math.max(1, Math.round(durationSec / 60))}
+                  <Text style={styles.premiumStatSplitSubVal}> {language === 'vi' ? 'phút' : 'mins'}</Text>
+                </Text>
               </View>
-              <View style={styles.premiumVerticalDivider} />
-              <View style={styles.premiumStatCol}>
-                <CountUpText 
-                  value={totalVolume} 
-                  formatter={(v) => v >= 1000 ? `${(v / 1000).toFixed(1)}k` : Math.round(v).toLocaleString()} 
-                  style={styles.premiumStatVal} 
-                  suffix=" kg" 
-                />
-                <Text style={styles.premiumStatLabel}>{language === 'vi' ? 'Tổng tạ' : 'Volume'}</Text>
+              <View style={styles.premiumStatSplitCol}>
+                <Text style={styles.premiumStatLabelMuted}>{language === 'vi' ? 'CALO' : 'CALO'}</Text>
+                <Text style={styles.premiumStatSplitVal}>
+                  {calculatedCalories}
+                  <Text style={styles.premiumStatSplitSubVal}> kcal</Text>
+                </Text>
               </View>
             </View>
-            <View style={styles.premiumStatDivider} />
-            <View style={styles.premiumStatRow}>
-              <View style={styles.premiumStatCol}>
-                <CountUpText value={totalSets} style={styles.premiumStatVal} />
-                <Text style={styles.premiumStatLabel}>{language === 'vi' ? 'Tổng set' : 'Total sets'}</Text>
+
+            {/* Volume Highlight Banner */}
+            <View style={styles.premiumStatVolumeBanner}>
+              <View>
+                <Text style={styles.premiumStatLabelMuted}>{language === 'vi' ? 'TỔNG KHỐI LƯỢNG' : 'TOTAL VOLUME'}</Text>
+                <Text style={styles.premiumStatVolumeVal}>
+                  {totalVolume >= 1000 ? `${(totalVolume / 1000).toFixed(1)}k` : totalVolume.toLocaleString()}
+                  <Text style={styles.premiumStatSplitSubVal}> kg</Text>
+                </Text>
               </View>
-              <View style={styles.premiumVerticalDivider} />
-              <View style={styles.premiumStatCol}>
-                <CountUpText value={totalReps} style={styles.premiumStatVal} />
-                <Text style={styles.premiumStatLabel}>{language === 'vi' ? 'Tổng reps' : 'Total reps'}</Text>
-              </View>
+              {volumeChangePercent !== null && (
+                <View style={[
+                  styles.premiumStatVolumeBadge,
+                  volumeChangePercent < 0 && styles.premiumStatVolumeBadgeNegative
+                ]}>
+                  <TrendingUp 
+                    size={12} 
+                    color={volumeChangePercent >= 0 ? '#34C759' : '#FF453A'} 
+                    style={{ marginRight: 4, transform: [{ rotate: volumeChangePercent >= 0 ? '0deg' : '180deg' }] }} 
+                  />
+                  <Text style={[
+                    styles.premiumStatVolumeBadgeText,
+                    volumeChangePercent < 0 && styles.premiumStatVolumeBadgeTextNegative
+                  ]}>
+                    {volumeChangePercent >= 0 ? `+${volumeChangePercent}%` : `${volumeChangePercent}%`}
+                  </Text>
+                </View>
+              )}
             </View>
           </Animated.View>
 
           {dbLoading ? (
             <Animated.View entering={FadeIn.duration(200)} style={styles.dbLoadingContainer}>
-              <ActivityIndicator size="small" color="#D4AF37" style={{ marginBottom: 12 }} />
+              <ActivityIndicator size="small" color="#FFFFFF" style={{ marginBottom: 12 }} />
               <Text style={styles.dbLoadingText}>
                 {language === 'vi' ? 'Đang cập nhật thành tích...' : 'Calculating achievements...'}
               </Text>
@@ -1585,7 +1873,7 @@ export default function ActiveWorkout() {
                     style={styles.premiumLevelUpSummaryCardGradient}
                   >
                     <View style={styles.levelUpIconCircle}>
-                      <Sparkles size={18} color="#D4AF37" fill="#D4AF37" />
+                      <Sparkles size={18} color="#FFFFFF" fill="#FFFFFF" />
                     </View>
                     <View style={{ flex: 1, marginLeft: 14 }}>
                       <Text style={styles.unlockedHeaderLabel}>
@@ -1608,8 +1896,59 @@ export default function ActiveWorkout() {
                 language={language}
               />
 
+              {/* Muscle Distribution Split Bar Chart Card */}
+              {muscleSplit.length > 0 && (
+                <Animated.View entering={FadeInDown.duration(300).delay(150)} style={styles.premiumCard}>
+                  <Text style={styles.muscleSplitHeader}>{language === 'vi' ? 'PHÂN BỐ CƠ BẮP' : 'MUSCLE GROUPS'}</Text>
+                  <Text style={styles.muscleSplitSubHeader}>{primaryFocusText}</Text>
+                  
+                  <View style={{ marginTop: 8 }}>
+                    {muscleSplit.map((item, idx) => (
+                      <View style={styles.muscleBarRow} key={idx}>
+                        <View style={styles.muscleTextRow}>
+                          <Text style={styles.muscleNameText}>
+                            {item.name.toUpperCase()}
+                            {item.volume > 0 ? (
+                              <Text style={styles.muscleWeightText}>  ·  {item.volume.toLocaleString()} kg</Text>
+                            ) : null}
+                          </Text>
+                          <Text style={styles.muscleVolText}>{item.percentage}%</Text>
+                        </View>
+                        <View style={styles.muscleBarTrack}>
+                          <View style={[styles.muscleBarFill, { width: `${item.percentage}%` }]} />
+                        </View>
+                      </View>
+                    ))}
+                  </View>
+                </Animated.View>
+              )}
+
+              {/* Workout Summary Card */}
+              <Animated.View entering={FadeInDown.duration(300).delay(180)} style={styles.premiumCard}>
+                <Text style={styles.summarySectionTitle}>{language === 'vi' ? 'TÓM TẮT BÀI TẬP' : 'WORKOUT SUMMARY'}</Text>
+                <View style={{ marginTop: 12 }}>
+                  {exercises.map((ex, idx) => {
+                    const completedSets = ex.sets.filter(s => s.completed);
+                    if (completedSets.length === 0) return null;
+                    const avgReps = Math.round(completedSets.reduce((sum, s) => sum + (parseInt(s.reps, 10) || 0), 0) / completedSets.length);
+                    const maxWeight = Math.max(...completedSets.map(s => parseFloat(s.weight) || 0));
+                    return (
+                      <View key={idx} style={[styles.summaryExRow, idx > 0 && styles.summaryExRowBorder]}>
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.summaryExName}>{ex.exercise_name}</Text>
+                          <Text style={styles.summaryExMeta}>
+                            {completedSets.length} {language === 'vi' ? 'hiệp' : 'sets'} · {avgReps} {language === 'vi' ? 'lần' : 'reps'} · {maxWeight} kg
+                          </Text>
+                        </View>
+                        <ChevronRight size={16} color="#48484A" />
+                      </View>
+                    );
+                  })}
+                </View>
+              </Animated.View>
+
               {/* Workout Memory Photo Card */}
-              <Animated.View entering={FadeInDown.duration(300).delay(100)} style={styles.photoSection}>
+              <Animated.View entering={FadeInDown.duration(300).delay(200)} style={styles.photoSection}>
                 {photoUri ? (
                   <Animated.View entering={FadeIn.duration(300)} style={styles.photoMemoryContainer}>
                     <Image source={{ uri: photoUri }} style={styles.photoMemoryImage} />
@@ -1640,7 +1979,7 @@ export default function ActiveWorkout() {
               </Animated.View>
 
               {/* Workout Notes Card */}
-              <Animated.View entering={FadeInDown.duration(300).delay(150)} style={styles.notesSection}>
+              <Animated.View entering={FadeInDown.duration(300).delay(220)} style={styles.notesSection}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: Spacing.sm }}>
                   <FileText size={16} color="#A3A3A3" style={{ marginRight: 6 }} />
                   <Text style={styles.notesSectionTitle}>{language === 'vi' ? 'Ghi chú buổi tập' : 'Workout Notes'}</Text>
@@ -1669,27 +2008,25 @@ export default function ActiveWorkout() {
               </Animated.View>
 
               {/* Premium Actions Area */}
-              <Animated.View entering={FadeInDown.duration(300).delay(200)} style={styles.premiumActionArea}>
+              <Animated.View entering={FadeInDown.duration(300).delay(250)} style={styles.premiumActionArea}>
                 <TouchableOpacity 
-                  style={styles.premiumPrimaryBtn} 
+                  style={{ width: '100%', borderRadius: 18, overflow: 'hidden' }}
                   onPress={() => {
                     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
                     router.replace('/');
                   }}
                   activeOpacity={0.85}
                 >
-                  <Text style={styles.premiumPrimaryBtnText}>{language === 'vi' ? 'Hoàn tất' : 'Done'}</Text>
-                </TouchableOpacity>
-                
-                <TouchableOpacity 
-                  style={styles.premiumSecondaryBtn} 
-                  onPress={() => {
-                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                    router.push({ pathname: '/workout-detail', params: { id: sessionId } });
-                  }}
-                  activeOpacity={0.85}
-                >
-                  <Text style={styles.premiumSecondaryBtnText}>{language === 'vi' ? 'Xem chi tiết' : 'View Details'}</Text>
+                  <LinearGradient
+                    colors={['#FFFFFF', '#E5E5EA']}
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 1, y: 1 }}
+                    style={{ height: 56, justifyContent: 'center', alignItems: 'center', width: '100%' }}
+                  >
+                    <Text style={{ color: '#050505', fontSize: 16, fontWeight: '700' }}>
+                      {language === 'vi' ? 'Hoàn tất' : 'Done'}
+                    </Text>
+                  </LinearGradient>
                 </TouchableOpacity>
               </Animated.View>
             </Animated.View>
@@ -1828,9 +2165,13 @@ export default function ActiveWorkout() {
               <View style={styles.tableHeader}>
                 <Text style={[styles.tableLabel, { width: 45, textAlign: 'center' }]}>{t('set', { default: 'HIỆP' })}</Text>
                 <Text style={[styles.tableLabel, { flex: 2.2, textAlign: 'center' }]}>{t('previous', { default: 'LẦN TRƯỚC' })}</Text>
-                <Text style={[styles.tableLabel, { flex: 1.5, textAlign: 'center' }]}>{exercise.measure_type === 'time' ? '' : t('kg', { default: 'KG' })}</Text>
-                <View style={{ width: 12 }} />
-                <Text style={[styles.tableLabel, { flex: 1.5, textAlign: 'center' }]}>{exercise.measure_type === 'time' ? t('sec', { default: 'GIÂY' }) : t('reps', { default: 'LẦN' })}</Text>
+                {exercise.measure_type !== 'time' && (
+                  <>
+                    <Text style={[styles.tableLabel, { flex: 1.5, textAlign: 'center' }]}>{t('kg', { default: 'KG' })}</Text>
+                    <View style={{ width: 12 }} />
+                  </>
+                )}
+                <Text style={[styles.tableLabel, { flex: 1.5, textAlign: 'center' }]}>{exercise.measure_type === 'time' ? (language === 'vi' ? 'T.GIAN' : 'TIME') : t('reps', { default: 'LẦN' })}</Text>
                 <Text style={[styles.tableLabel, { width: 32, marginLeft: 12, textAlign: 'center' }]}>✓</Text>
               </View>
 
@@ -1849,6 +2190,8 @@ export default function ActiveWorkout() {
                   previousWeight={set.previousWeight}
                   previousReps={set.previousReps}
                   isTime={exercise.measure_type === 'time'}
+                  onStartTimer={() => startActiveTimer(exIdx, setIdx)}
+                  onStartPicker={() => openTimePicker(exIdx, setIdx)}
                 />
               ))}
 
@@ -1904,6 +2247,68 @@ export default function ActiveWorkout() {
       {/* Rest Timer Widget - Floating overlay */}
       <RestTimerWidget />
 
+      {/* Active Exercise Countdown/Stopwatch Timer Widget - Floating overlay */}
+      {activeTimerExIdx !== null && activeTimerSetIdx !== null && (
+        <Animated.View 
+          entering={FadeInDown.duration(300)} 
+          exiting={FadeOut.duration(200)}
+          style={styles.floatingActiveTimerContainer}
+        >
+          {/* Left section: Icon + Label + Timer */}
+          <View style={styles.activeTimerSection}>
+            <View style={styles.activeTimerLabelRow}>
+              <Activity size={14} color="#34C759" style={{ marginRight: 6 }} />
+              <Text style={styles.activeTimerLabel} numberOfLines={1}>
+                {exercises[activeTimerExIdx]?.exercise_name} · H{activeTimerSetIdx + 1}
+              </Text>
+            </View>
+            <Text style={styles.activeTimerText}>
+              {Math.floor(activeTimerSeconds / 60).toString().padStart(2, '0')}:{(activeTimerSeconds % 60).toString().padStart(2, '0')}
+            </Text>
+          </View>
+
+          {/* Right section: Control buttons */}
+          <View style={styles.activeTimerControlsRow}>
+            {/* Pause / Resume button */}
+            <TouchableOpacity
+              style={styles.activeTimerAdjustBtn}
+              onPress={() => {
+                if (isActiveTimerRunning) {
+                  pauseActiveTimer();
+                } else {
+                  resumeActiveTimer();
+                }
+              }}
+              activeOpacity={0.7}
+            >
+              {isActiveTimerRunning ? (
+                <Pause size={18} color="#FFFFFF" fill="#FFFFFF" />
+              ) : (
+                <Play size={18} color="#FFFFFF" fill="#FFFFFF" style={{ marginLeft: 2 }} />
+              )}
+            </TouchableOpacity>
+
+            {/* Check/Finish button */}
+            <TouchableOpacity
+              style={styles.activeTimerSkipBtn}
+              onPress={() => stopActiveTimer(true)}
+              activeOpacity={0.75}
+            >
+              <Check size={22} color="#050505" strokeWidth={3.5} />
+            </TouchableOpacity>
+
+            {/* Close/Discard button */}
+            <TouchableOpacity
+              style={styles.activeTimerCloseBtn}
+              onPress={() => stopActiveTimer(false)}
+              activeOpacity={0.7}
+            >
+              <X size={16} color="#FF453A" />
+            </TouchableOpacity>
+          </View>
+        </Animated.View>
+      )}
+
       <SwapExerciseSheet
         visible={swapModalVisible}
         onClose={() => setSwapModalVisible(false)}
@@ -1918,6 +2323,129 @@ export default function ActiveWorkout() {
         onSelectExercises={handleSelectAddExercises}
         language={language}
       />
+
+      {/* Scroll Wheel Time Picker Bottom Sheet Modal */}
+      {/* Scroll Wheel Time Picker Bottom Sheet Modal */}
+      <Modal
+        visible={timePickerVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setTimePickerVisible(false)}
+      >
+        <View style={StyleSheet.absoluteFill}>
+          {/* Backdrop absolute pressable */}
+          <Pressable 
+            style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0, 0, 0, 0.4)' }]} 
+            onPress={() => setTimePickerVisible(false)} 
+          />
+
+          {/* Bottom Sheet Container */}
+          <Animated.View 
+            entering={SlideInDown.springify().damping(28).stiffness(300).mass(0.4)} 
+            style={[styles.sheetContainer, { position: 'absolute', bottom: 0, left: 0, right: 0 }]}
+          >
+            <View style={styles.sheetContent}>
+              <View style={styles.sheetDragHandle} />
+              
+              {/* Header Title */}
+              <View style={[styles.sheetHeader, { borderBottomWidth: 0 }]}>
+                <Text style={styles.sheetTitle}>
+                  {language === 'vi' ? 'Thời gian' : 'Duration'}
+                </Text>
+              </View>
+
+              {/* Scroll Wheels Container */}
+              <View style={styles.wheelPickerContainer}>
+                {/* Highlight selector overlay bar */}
+                <View style={styles.wheelHighlightBar} pointerEvents="none" />
+
+                {/* Hours Wheel (Fixed to 0h for standard exercises) */}
+                <View style={styles.wheelColumn}>
+                  <ScrollView
+                    showsVerticalScrollIndicator={false}
+                    snapToInterval={44}
+                    decelerationRate="fast"
+                    contentContainerStyle={styles.wheelScrollContent}
+                  >
+                    <View style={styles.wheelPaddingItem} />
+                    <View style={styles.wheelPaddingItem} />
+                    <View style={styles.wheelItem}>
+                      <Text style={[styles.wheelItemText, styles.wheelItemTextActive]}>0h</Text>
+                    </View>
+                    <View style={styles.wheelPaddingItem} />
+                    <View style={styles.wheelPaddingItem} />
+                  </ScrollView>
+                </View>
+
+                {/* Minutes Wheel */}
+                <View style={styles.wheelColumn}>
+                  <ScrollView
+                    ref={minScrollRef}
+                    showsVerticalScrollIndicator={false}
+                    snapToInterval={44}
+                    decelerationRate="fast"
+                    contentContainerStyle={styles.wheelScrollContent}
+                    onMomentumScrollEnd={(e) => {
+                      const idx = Math.round(e.nativeEvent.contentOffset.y / 44);
+                      setPickerMinutes(idx);
+                    }}
+                  >
+                    <View style={styles.wheelPaddingItem} />
+                    <View style={styles.wheelPaddingItem} />
+                    {Array.from({ length: 60 }).map((_, i) => (
+                      <View key={`m-${i}`} style={styles.wheelItem}>
+                        <Text style={[styles.wheelItemText, pickerMinutes === i && styles.wheelItemTextActive]}>
+                          {i}m
+                        </Text>
+                      </View>
+                    ))}
+                    <View style={styles.wheelPaddingItem} />
+                    <View style={styles.wheelPaddingItem} />
+                  </ScrollView>
+                </View>
+
+                {/* Seconds Wheel */}
+                <View style={styles.wheelColumn}>
+                  <ScrollView
+                    ref={secScrollRef}
+                    showsVerticalScrollIndicator={false}
+                    snapToInterval={44}
+                    decelerationRate="fast"
+                    contentContainerStyle={styles.wheelScrollContent}
+                    onMomentumScrollEnd={(e) => {
+                      const idx = Math.round(e.nativeEvent.contentOffset.y / 44);
+                      setPickerSeconds(idx);
+                    }}
+                  >
+                    <View style={styles.wheelPaddingItem} />
+                    <View style={styles.wheelPaddingItem} />
+                    {Array.from({ length: 60 }).map((_, i) => (
+                      <View key={`s-${i}`} style={styles.wheelItem}>
+                        <Text style={[styles.wheelItemText, pickerSeconds === i && styles.wheelItemTextActive]}>
+                          {i}s
+                        </Text>
+                      </View>
+                    ))}
+                    <View style={styles.wheelPaddingItem} />
+                    <View style={styles.wheelPaddingItem} />
+                  </ScrollView>
+                </View>
+              </View>
+
+              {/* Confirm Button */}
+              <TouchableOpacity
+                style={styles.wheelConfirmBtn}
+                onPress={confirmTimePicker}
+                activeOpacity={0.8}
+              >
+                <Text style={styles.wheelConfirmBtnText}>
+                  {language === 'vi' ? 'XÁC NHẬN' : 'CONFIRM'}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </Animated.View>
+        </View>
+      </Modal>
 
 
 
@@ -2580,19 +3108,7 @@ const styles = StyleSheet.create({
   },
   finishedContainer: {
     flex: 1,
-    backgroundColor: '#050505',
-  },
-  finishedScrollContent: {
-    paddingVertical: 40,
-    alignItems: 'center',
-    width: '100%',
-  },
-  completionHeaderArea: {
-    alignItems: 'center',
-    marginTop: 20,
-    marginBottom: 28,
-    paddingHorizontal: 20,
-    width: '100%',
+    backgroundColor: 'transparent',
   },
   premiumCheckRing: {
     width: 80,
@@ -2610,68 +3126,211 @@ const styles = StyleSheet.create({
     shadowRadius: 15,
     elevation: 2,
   },
+  finishedHeaderBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 20,
+    height: 56,
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(255, 255, 255, 0.03)',
+  },
+  finishedHeaderCloseBtn: {
+    padding: 8,
+  },
+  finishedHeaderTitle: {
+    color: '#FFFFFF',
+    fontSize: 16,
+    fontWeight: '800',
+    letterSpacing: 2,
+  },
+  finishedScrollContent: {
+    paddingTop: 24,
+    paddingBottom: 40,
+    alignItems: 'center',
+    width: '100%',
+  },
+  completionHeaderArea: {
+    alignItems: 'center',
+    marginBottom: 32,
+    paddingHorizontal: 24,
+    width: '100%',
+  },
+  completionTitleDivider: {
+    width: 40,
+    height: 2,
+    backgroundColor: 'rgba(255, 255, 255, 0.15)',
+    marginVertical: 14,
+  },
   premiumSavedLabel: {
     color: '#A3A3A3',
-    fontSize: FontSize.sm,
-    fontWeight: '600',
+    fontSize: 12,
+    fontWeight: '700',
     letterSpacing: 1.5,
     textTransform: 'uppercase',
-    marginBottom: 6,
   },
   premiumWorkoutName: {
     color: '#FFFFFF',
-    fontSize: FontSize.xxl,
+    fontSize: 32,
     fontWeight: '800',
     textAlign: 'center',
-    marginBottom: 8,
+    marginTop: 8,
+    letterSpacing: -0.5,
+    lineHeight: 38,
   },
   premiumWorkoutMeta: {
-    color: '#6B6B6B',
-    fontSize: FontSize.md,
+    color: '#8E8E93',
+    fontSize: 14,
     fontWeight: '500',
     textAlign: 'center',
   },
-  premiumReportCard: {
-    backgroundColor: '#111111',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
-    borderRadius: 28,
-    padding: 22,
-    marginHorizontal: 20,
-    marginBottom: 16,
-    alignSelf: 'stretch',
+  premiumStatsRowSplit: {
+    flexDirection: 'row',
+    gap: 12,
+    width: '100%',
+    marginBottom: 12,
   },
-  premiumStatRow: {
+  premiumStatSplitCol: {
+    flex: 1,
+    backgroundColor: 'rgba(255, 255, 255, 0.02)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.05)',
+    borderRadius: 24,
+    padding: 20,
+  },
+  premiumStatLabelMuted: {
+    color: '#8E8E93',
+    fontSize: 10,
+    fontWeight: '700',
+    letterSpacing: 1,
+    textTransform: 'uppercase',
+    marginBottom: 8,
+  },
+  premiumStatSplitVal: {
+    color: '#FFFFFF',
+    fontSize: 24,
+    fontWeight: '800',
+  },
+  premiumStatSplitSubVal: {
+    color: '#8E8E93',
+    fontSize: 14,
+    fontWeight: '500',
+  },
+  premiumStatVolumeBanner: {
+    width: '100%',
+    backgroundColor: 'rgba(255, 255, 255, 0.02)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.05)',
+    borderRadius: 24,
+    padding: 20,
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    marginBottom: 16,
   },
-  premiumStatCol: {
-    flex: 1,
-    alignItems: 'center',
-  },
-  premiumStatVal: {
+  premiumStatVolumeVal: {
     color: '#FFFFFF',
-    fontSize: 32,
+    fontSize: 28,
     fontWeight: '800',
-    marginBottom: 4,
   },
-  premiumStatLabel: {
-    color: '#A3A3A3',
-    fontSize: 13,
+  premiumStatVolumeBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(52, 199, 89, 0.1)',
+    borderWidth: 1,
+    borderColor: 'rgba(52, 199, 89, 0.2)',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 12,
+  },
+  premiumStatVolumeBadgeText: {
+    color: '#34C759',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  premiumStatVolumeBadgeNegative: {
+    backgroundColor: 'rgba(255, 69, 58, 0.1)',
+    borderColor: 'rgba(255, 69, 58, 0.2)',
+  },
+  premiumStatVolumeBadgeTextNegative: {
+    color: '#FF453A',
+  },
+  muscleSplitHeader: {
+    color: '#8E8E93',
+    fontSize: 12,
+    fontWeight: '700',
+    letterSpacing: 1.5,
+    textTransform: 'uppercase',
+  },
+  muscleSplitSubHeader: {
+    color: '#FFFFFF',
+    fontSize: 16,
+    fontWeight: '700',
+    marginTop: 6,
+    marginBottom: 16,
+  },
+  muscleBarRow: {
+    marginBottom: 20,
+  },
+  muscleTextRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginBottom: 8,
+  },
+  muscleNameText: {
+    color: '#8E8E93',
+    fontSize: 12,
+    fontWeight: '700',
+    letterSpacing: 0.5,
+  },
+  muscleWeightText: {
+    color: '#636366',
+    fontSize: 10,
     fontWeight: '500',
   },
-  premiumStatDivider: {
-    height: 1,
+  muscleVolText: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  muscleBarTrack: {
+    height: 6,
     backgroundColor: 'rgba(255, 255, 255, 0.05)',
-    marginVertical: 18,
+    borderRadius: 3,
+    overflow: 'hidden',
     width: '100%',
   },
-  premiumVerticalDivider: {
-    width: 1,
-    height: 36,
-    backgroundColor: 'rgba(255, 255, 255, 0.05)',
-    alignSelf: 'center',
+  muscleBarFill: {
+    height: '100%',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 3,
+  },
+  summarySectionTitle: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '700',
+    letterSpacing: 1,
+    textTransform: 'uppercase',
+  },
+  summaryExRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 14,
+  },
+  summaryExRowBorder: {
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(255, 255, 255, 0.03)',
+  },
+  summaryExName: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '600',
+    marginBottom: 4,
+  },
+  summaryExMeta: {
+    color: '#8E8E93',
+    fontSize: 12,
   },
   premiumCard: {
     backgroundColor: '#111111',
@@ -3462,5 +4121,143 @@ const styles = StyleSheet.create({
     color: '#6B6B6B',
     fontSize: 14,
     fontWeight: '500',
+  },
+  floatingActiveTimerContainer: {
+    position: 'absolute',
+    bottom: 24,
+    left: '5%',
+    right: '5%',
+    width: '90%',
+    height: 78,
+    borderRadius: 39,
+    backgroundColor: 'rgba(11, 11, 11, 0.95)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 22,
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.45,
+    shadowRadius: 16,
+    elevation: 8,
+    zIndex: 999,
+  },
+  activeTimerSection: {
+    flexDirection: 'column',
+    justifyContent: 'center',
+    flex: 1,
+    marginRight: 10,
+  },
+  activeTimerLabelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 2,
+  },
+  activeTimerLabel: {
+    color: '#8E8E93',
+    fontSize: 12,
+    fontWeight: '600',
+    letterSpacing: 0.3,
+  },
+  activeTimerText: {
+    color: '#34C759',
+    fontSize: 26,
+    fontWeight: '800',
+  },
+  activeTimerControlsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  activeTimerAdjustBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.12)',
+    backgroundColor: 'rgba(255, 255, 255, 0.04)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  activeTimerSkipBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  activeTimerCloseBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: 'rgba(255, 69, 58, 0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 69, 58, 0.25)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginLeft: 4,
+  },
+  wheelPickerContainer: {
+    flexDirection: 'row',
+    height: 220,
+    position: 'relative',
+    marginVertical: 16,
+    paddingHorizontal: 24,
+  },
+  wheelHighlightBar: {
+    position: 'absolute',
+    left: 24,
+    right: 24,
+    top: 88,
+    height: 44,
+    borderRadius: 12,
+    backgroundColor: 'rgba(255, 255, 255, 0.06)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+  },
+  wheelColumn: {
+    flex: 1,
+    height: 220,
+  },
+  wheelScrollContent: {
+    alignItems: 'center',
+  },
+  wheelItem: {
+    height: 44,
+    justifyContent: 'center',
+    alignItems: 'center',
+    width: '100%',
+  },
+  wheelPaddingItem: {
+    height: 44,
+  },
+  wheelItemText: {
+    color: '#8E8E93',
+    fontSize: 18,
+    fontWeight: '500',
+  },
+  wheelItemTextActive: {
+    color: '#FFFFFF',
+    fontSize: 20,
+    fontWeight: '700',
+  },
+  wheelConfirmBtn: {
+    backgroundColor: '#FFFFFF',
+    height: 52,
+    borderRadius: 26,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginTop: 8,
+    marginBottom: 24,
+    marginHorizontal: 24,
+  },
+  wheelConfirmBtnText: {
+    color: '#050505',
+    fontSize: 16,
+    fontWeight: '700',
+    letterSpacing: 0.5,
   },
 });
