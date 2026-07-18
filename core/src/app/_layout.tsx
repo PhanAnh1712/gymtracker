@@ -11,6 +11,7 @@ import { SystemQuestProvider } from '@/context/SystemQuestContext';
 import { getDatabase, getUserProfile } from '@/database/db';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { initAudio, playSFX } from '@/utils/audio';
+import '@/utils/notifications';
 
 export default function RootLayout() {
   const [isReady, setIsReady] = useState(false);

@@ -19,9 +19,26 @@ export async function requestNotificationPermissions() {
     const { status: existingStatus } = await Notifications.getPermissionsAsync();
     let finalStatus = existingStatus;
     if (existingStatus !== 'granted') {
-      const { status } = await Notifications.requestPermissionsAsync();
+      const { status } = await Notifications.requestPermissionsAsync({
+        ios: {
+          allowAlert: true,
+          allowBadge: true,
+          allowSound: true,
+          allowCriticalAlerts: true,
+        },
+      });
       finalStatus = status;
     }
+    
+    if (Platform.OS === 'android') {
+      await Notifications.setNotificationChannelAsync('default', {
+        name: 'default',
+        importance: Notifications.AndroidImportance.MAX,
+        vibrationPattern: [0, 250, 250, 250],
+        lightColor: '#FF231F7C',
+      });
+    }
+
     return finalStatus === 'granted';
   } catch (error) {
     console.warn('Failed to get notification permissions:', error);
@@ -30,7 +47,7 @@ export async function requestNotificationPermissions() {
 }
 
 /**
- * Schedules daily reminder notifications for specified workout days
+ * Schedules daily reminder reminders for specified workout days
  * @param hour Hour of the day (0-23)
  * @param minute Minute of the hour (0-59)
  * @param daysOfWeek Array of workout days (0 = Monday, 6 = Sunday)
@@ -63,6 +80,7 @@ export async function scheduleWorkoutReminder(
           title: "Kỷ luật tập luyện",
           body: "Đã đến giờ thực hiện buổi tập. Mở CORE để ghi nhận hiệu suất hôm nay.",
           sound: true,
+          channelId: 'default',
         },
         trigger: {
           weekday: expoDay,

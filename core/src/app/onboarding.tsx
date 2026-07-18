@@ -25,6 +25,7 @@ import * as Haptics from 'expo-haptics';
 import { Colors } from '@/constants/theme';
 import { Spacing } from '@/constants/design';
 import { scheduleWorkoutReminder } from '@/utils/notifications';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { updateUserProfile, getDatabase } from '@/database/db';
 
 import PrimaryButton from '@/components/core/PrimaryButton';
@@ -148,6 +149,8 @@ export default function Onboarding() {
       // Schedule notifications reminder at 18:00
       try {
         await scheduleWorkoutReminder(18, 0, selectedDays);
+        await AsyncStorage.setItem('reminders_enabled', 'true');
+        await AsyncStorage.setItem('reminder_time', '18:00');
       } catch (ne) {
         console.warn('Failed to schedule notifications:', ne);
       }

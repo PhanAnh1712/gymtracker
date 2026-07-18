@@ -48,7 +48,8 @@ import {
   getUserProfile,
   updateUserProfile,
 } from '@/database/db';
-
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { scheduleWorkoutReminder, cancelAllReminders } from '@/utils/notifications';
 import { useLanguage } from '@/context/LanguageContext';
 import { ScreenTransition, RulerPicker } from '@/components/core';
 import PrimaryButton from '@/components/core/PrimaryButton';
@@ -490,10 +491,111 @@ export default function SettingsScreen() {
       
       const limitArr = p.priority_muscles ? p.priority_muscles.split(',').filter(Boolean) : [];
       setLimitations(limitArr);
+
+      // Load notifications configurations from AsyncStorage
+      const savedRemindersEnabled = await AsyncStorage.getItem('reminders_enabled');
+      const savedReminderTime = await AsyncStorage.getItem('reminder_time');
+      const savedTimerAlertsEnabled = await AsyncStorage.getItem('timer_alerts_enabled');
+      const savedWeeklyReviewEnabled = await AsyncStorage.getItem('weekly_review_enabled');
+
+      if (savedRemindersEnabled !== null) {
+        setRemindersEnabled(savedRemindersEnabled === 'true');
+      }
+      if (savedReminderTime !== null) {
+        setReminderTime(savedReminderTime);
+      }
+      if (savedTimerAlertsEnabled !== null) {
+        setTimerAlertsEnabled(savedTimerAlertsEnabled === 'true');
+      }
+      if (savedWeeklyReviewEnabled !== null) {
+        setWeeklyReviewEnabled(savedWeeklyReviewEnabled === 'true');
+      }
     } catch (e) {
       console.error(e);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const rescheduleReminders = async (enabled: boolean, timeStr: string) => {
+    try {
+      if (!enabled) {
+        await cancelAllReminders();
+        return;
+      }
+      
+      const parts = timeStr.split(':');
+      const h = parseInt(parts[0], 10) || 18;
+      const m = parseInt(parts[1], 10) || 0;
+      
+      const db = await getDatabase();
+      const routines = await db.getAllAsync<{ day_of_week: number }>(
+        "SELECT day_of_week FROM routines WHERE day_of_week >= 0 AND day_of_week <= 6 AND (is_rest IS NULL OR is_rest != 1)"
+      );
+      
+      const workoutDays = routines.map(r => r.day_of_week);
+      
+      if (workoutDays.length > 0) {
+        await scheduleWorkoutReminder(h, m, workoutDays);
+      } else {
+        await cancelAllReminders();
+      }
+    } catch (e) {
+      console.warn('Failed to reschedule reminders:', e);
+    }
+  };
+
+  const scheduleTestNotificationIn5Seconds = async () => {
+    try {
+      const { status } = await Notifications.requestPermissionsAsync({
+        ios: {
+          allowAlert: true,
+          allowBadge: true,
+          allowSound: true,
+          allowCriticalAlerts: true,
+        },
+      });
+      if (status !== 'granted') {
+        Alert.alert(
+          language === 'vi' ? 'Quyền thông báo' : 'Permissions Required',
+          language === 'vi' 
+            ? 'Vui lòng cấp quyền thông báo trong cài đặt điện thoại.' 
+            : 'Please enable notifications permissions in your device settings.'
+        );
+        return;
+      }
+
+      if (Platform.OS === 'android') {
+        await Notifications.setNotificationChannelAsync('default', {
+          name: 'default',
+          importance: Notifications.AndroidImportance.MAX,
+          vibrationPattern: [0, 250, 250, 250],
+          lightColor: '#FF231F7C',
+        });
+      }
+
+      await Notifications.scheduleNotificationAsync({
+        content: {
+          title: language === 'vi' ? '[ HỆ THỐNG ]' : '[ SYSTEM ]',
+          body: language === 'vi' 
+            ? 'Đã hoàn thành liên kết hệ thống. Trở lại tập luyện ngay!' 
+            : 'System link established. Resume your training immediately!',
+          sound: true,
+          channelId: 'default',
+        },
+        trigger: {
+          seconds: 5,
+        } as any,
+      });
+
+      Alert.alert(
+        language === 'vi' ? 'Thành công' : 'Scheduled',
+        language === 'vi'
+          ? 'Thông báo thử nghiệm sẽ xuất hiện sau 5 giây. Vui lòng khóa màn hình hoặc ra màn hình chính để kiểm tra.'
+          : 'Test notification scheduled in 5 seconds. Lock screen or go to home to test.'
+      );
+    } catch (e: any) {
+      Alert.alert('Error', e.message);
     }
   };
 
@@ -596,6 +698,8 @@ export default function SettingsScreen() {
     } else if (sheetType === 'reminderTime') {
       const formattedTime = `${pickerHours.toString().padStart(2, '0')}:${pickerMinutes.toString().padStart(2, '0')}`;
       setReminderTime(formattedTime);
+      await AsyncStorage.setItem('reminder_time', formattedTime);
+      await rescheduleReminders(remindersEnabled, formattedTime);
     }
 
     if (hasChanged) {
@@ -870,6 +974,8 @@ export default function SettingsScreen() {
               switchValue={remindersEnabled}
               onSwitchChange={async (val) => {
                 setRemindersEnabled(val);
+                await AsyncStorage.setItem('reminders_enabled', val ? 'true' : 'false');
+                await rescheduleReminders(val, reminderTime);
                 if (val) {
                   await triggerTestNotification('reminders');
                 }
@@ -890,6 +996,7 @@ export default function SettingsScreen() {
               switchValue={timerAlertsEnabled}
               onSwitchChange={async (val) => {
                 setTimerAlertsEnabled(val);
+                await AsyncStorage.setItem('timer_alerts_enabled', val ? 'true' : 'false');
                 if (val) {
                   await triggerTestNotification('timer');
                 }
@@ -902,9 +1009,17 @@ export default function SettingsScreen() {
               switchValue={weeklyReviewEnabled}
               onSwitchChange={async (val) => {
                 setWeeklyReviewEnabled(val);
+                await AsyncStorage.setItem('weekly_review_enabled', val ? 'true' : 'false');
                 if (val) {
                   await triggerTestNotification('weekly');
                 }
+              }}
+            />
+            <SettingsRow
+              icon={Sparkles}
+              title={language === 'vi' ? 'Thử nghiệm thông báo (5 giây)' : 'Test Notification (5s)'}
+              onPress={async () => {
+                await scheduleTestNotificationIn5Seconds();
               }}
             />
           </View>
@@ -1248,8 +1363,12 @@ export default function SettingsScreen() {
                           snapToInterval={44}
                           decelerationRate="fast"
                           contentContainerStyle={styles.wheelScrollContent}
+                          onScrollEndDrag={(e) => {
+                            const idx = Math.max(0, Math.min(23, Math.round(e.nativeEvent.contentOffset.y / 44)));
+                            setPickerHours(idx);
+                          }}
                           onMomentumScrollEnd={(e) => {
-                            const idx = Math.round(e.nativeEvent.contentOffset.y / 44);
+                            const idx = Math.max(0, Math.min(23, Math.round(e.nativeEvent.contentOffset.y / 44)));
                             setPickerHours(idx);
                           }}
                         >
@@ -1275,8 +1394,12 @@ export default function SettingsScreen() {
                           snapToInterval={44}
                           decelerationRate="fast"
                           contentContainerStyle={styles.wheelScrollContent}
+                          onScrollEndDrag={(e) => {
+                            const idx = Math.max(0, Math.min(59, Math.round(e.nativeEvent.contentOffset.y / 44)));
+                            setPickerMinutes(idx);
+                          }}
                           onMomentumScrollEnd={(e) => {
-                            const idx = Math.round(e.nativeEvent.contentOffset.y / 44);
+                            const idx = Math.max(0, Math.min(59, Math.round(e.nativeEvent.contentOffset.y / 44)));
                             setPickerMinutes(idx);
                           }}
                         >
