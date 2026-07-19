@@ -6,7 +6,7 @@ interface RestTimerContextType {
   isActive: boolean;
   timeLeft: number;
   duration: number;
-  startTimer: (seconds: number) => void;
+  startTimer: (seconds: number, exerciseName?: string, setInfo?: string) => void;
   pauseTimer: () => void;
   resumeTimer: () => void;
   stopTimer: () => void;
@@ -20,6 +20,9 @@ export function RestTimerProvider({ children }: { children: React.ReactNode }) {
   const [timeLeft, setTimeLeft] = useState(0);
   const [duration, setDuration] = useState(0);
   const [resetTrigger, setResetTrigger] = useState(0);
+  
+  const [currentExName, setCurrentExName] = useState('');
+  const [currentSetLabel, setCurrentSetLabel] = useState('');
   
   const intervalRef = useRef<any>(null);
   const endTimeRef = useRef<number | null>(null);
@@ -36,6 +39,12 @@ export function RestTimerProvider({ children }: { children: React.ReactNode }) {
             if (intervalRef.current) clearInterval(intervalRef.current);
             intervalRef.current = null;
             playSFX('dingdong_timer_end').catch(() => {});
+            if (Platform.OS === 'ios') {
+              try {
+                const { endActivity } = require('../../modules/expo-live-activity');
+                endActivity();
+              } catch (err) {}
+            }
             return 0;
           }
           const nextVal = prev - 1;
@@ -81,7 +90,7 @@ export function RestTimerProvider({ children }: { children: React.ReactNode }) {
     };
   }, [isActive]);
 
-  const startTimer = (seconds: number) => {
+  const startTimer = (seconds: number, exerciseName?: string, setInfo?: string) => {
     const secs = Number(seconds) || 90;
     const endAt = Date.now() + secs * 1000;
     endTimeRef.current = endAt;
@@ -89,11 +98,30 @@ export function RestTimerProvider({ children }: { children: React.ReactNode }) {
     setTimeLeft(secs);
     setIsActive(true);
     setResetTrigger((prev) => prev + 1);
+
+    const name = exerciseName || 'Rest';
+    const setLabel = setInfo || '';
+    setCurrentExName(name);
+    setCurrentSetLabel(setLabel);
+
+    if (Platform.OS === 'ios') {
+      try {
+        const { startActivity } = require('../../modules/expo-live-activity');
+        startActivity(name, setLabel, secs);
+      } catch (err) {}
+    }
   };
 
   const pauseTimer = () => {
     setIsActive(false);
     endTimeRef.current = null;
+
+    if (Platform.OS === 'ios') {
+      try {
+        const { endActivity } = require('../../modules/expo-live-activity');
+        endActivity();
+      } catch (err) {}
+    }
   };
 
   const resumeTimer = () => {
@@ -102,6 +130,13 @@ export function RestTimerProvider({ children }: { children: React.ReactNode }) {
       endTimeRef.current = endAt;
       setIsActive(true);
       setResetTrigger((prev) => prev + 1);
+
+      if (Platform.OS === 'ios') {
+        try {
+          const { startActivity } = require('../../modules/expo-live-activity');
+          startActivity(currentExName || 'Rest', currentSetLabel, timeLeft);
+        } catch (err) {}
+      }
     }
   };
 
@@ -110,6 +145,13 @@ export function RestTimerProvider({ children }: { children: React.ReactNode }) {
     setTimeLeft(0);
     setDuration(0);
     endTimeRef.current = null;
+
+    if (Platform.OS === 'ios') {
+      try {
+        const { endActivity } = require('../../modules/expo-live-activity');
+        endActivity();
+      } catch (err) {}
+    }
   };
 
   const addTime = (seconds: number) => {
@@ -120,16 +162,40 @@ export function RestTimerProvider({ children }: { children: React.ReactNode }) {
       setDuration((prev) => Math.max(0, prev + seconds));
       if (remaining <= 0) {
         setIsActive(false);
+        if (Platform.OS === 'ios') {
+          try {
+            const { endActivity } = require('../../modules/expo-live-activity');
+            endActivity();
+          } catch (err) {}
+        }
       } else {
         setIsActive(true);
         setResetTrigger((prev) => prev + 1);
+        if (Platform.OS === 'ios') {
+          try {
+            const { startActivity } = require('../../modules/expo-live-activity');
+            startActivity(currentExName || 'Rest', currentSetLabel, remaining);
+          } catch (err) {}
+        }
       }
     } else {
       setTimeLeft((prev) => {
         const newVal = prev + seconds;
         if (newVal <= 0) {
           setIsActive(false);
+          if (Platform.OS === 'ios') {
+            try {
+              const { endActivity } = require('../../modules/expo-live-activity');
+              endActivity();
+            } catch (err) {}
+          }
           return 0;
+        }
+        if (Platform.OS === 'ios') {
+          try {
+            const { startActivity } = require('../../modules/expo-live-activity');
+            startActivity(currentExName || 'Rest', currentSetLabel, newVal);
+          } catch (err) {}
         }
         return newVal;
       });

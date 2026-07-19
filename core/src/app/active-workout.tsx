@@ -1424,7 +1424,8 @@ export default function ActiveWorkout() {
 
     // 3. Instant Timer start/stop (Sync)
     if (newCompletedState) {
-      startTimer(currentEx.rest_seconds);
+      const setLabel = language === 'vi' ? `Hiệp ${setIndex + 1}` : `Set ${setIndex + 1}`;
+      startTimer(currentEx.rest_seconds, currentEx.name, setLabel);
     } else {
       stopTimer();
     }

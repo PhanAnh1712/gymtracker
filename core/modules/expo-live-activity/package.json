@@ -1,0 +1,9 @@
+{
+  "name": "expo-live-activity",
+  "version": "1.0.0",
+  "description": "Local Expo module for controlling iOS Live Activities",
+  "main": "index.ts",
+  "peerDependencies": {
+    "expo": "*"
+  }
+}

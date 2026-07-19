@@ -83,6 +83,7 @@ export async function scheduleWorkoutReminder(
           channelId: 'default',
         },
         trigger: {
+          type: 'calendar',
           weekday: expoDay,
           hour: hour,
           minute: minute,

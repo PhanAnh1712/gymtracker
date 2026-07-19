@@ -1,0 +1,381 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <title>Quy Trình Chuẩn (SOP) Cho AI: Khởi Tạo & Đóng Gói App iOS Không Ký Danh Qua GitHub Actions</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            color: #0F172A;
+            line-height: 1.6;
+            margin: 40px;
+            font-size: 14.5px;
+        }
+        h1 {
+            color: #1E293B;
+            font-size: 24px;
+            border-bottom: 2px solid #E2E8F0;
+            padding-bottom: 12px;
+            margin-top: 0;
+            text-align: center;
+            text-transform: uppercase;
+        }
+        h2 {
+            color: #0F172A;
+            font-size: 17px;
+            margin-top: 26px;
+            border-bottom: 1px solid #CBD5E1;
+            padding-bottom: 6px;
+            page-break-after: avoid;
+        }
+        h3 {
+            color: #334155;
+            font-size: 14px;
+            margin-top: 18px;
+            page-break-after: avoid;
+            border-left: 3px solid #64748B;
+            padding-left: 8px;
+        }
+        p {
+            margin-bottom: 0.8em;
+            text-align: justify;
+        }
+        ul, ol {
+            margin-bottom: 0.8em;
+            padding-left: 20px;
+        }
+        li {
+            margin-bottom: 0.4em;
+        }
+        code {
+            font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, Courier, monospace;
+            background-color: #F1F5F9;
+            padding: 2px 5px;
+            border-radius: 4px;
+            font-size: 12px;
+            color: #0F172A;
+        }
+        pre {
+            background-color: #0F172A;
+            color: #F8FAFC;
+            padding: 14px;
+            border-radius: 6px;
+            overflow-x: auto;
+            font-size: 12px;
+            margin: 12px 0;
+            line-height: 1.4;
+            page-break-inside: avoid;
+        }
+        pre code {
+            background-color: transparent;
+            color: inherit;
+            padding: 0;
+            border-radius: 0;
+            font-size: inherit;
+        }
+        .note {
+            background-color: #EFF6FF;
+            border-left: 4px solid #3B82F6;
+            padding: 10px 14px;
+            margin: 15px 0;
+            border-radius: 0 6px 6px 0;
+            page-break-inside: avoid;
+        }
+        .note-title {
+            font-weight: bold;
+            color: #1E40AF;
+            margin-bottom: 3px;
+        }
+        .tip {
+            background-color: #ECFDF5;
+            border-left: 4px solid #10B981;
+            padding: 10px 14px;
+            margin: 15px 0;
+            border-radius: 0 6px 6px 0;
+            page-break-inside: avoid;
+        }
+        .tip-title {
+            font-weight: bold;
+            color: #065F46;
+            margin-bottom: 3px;
+        }
+        .warning {
+            background-color: #FFFBEB;
+            border-left: 4px solid #F59E0B;
+            padding: 10px 14px;
+            margin: 15px 0;
+            border-radius: 0 6px 6px 0;
+            page-break-inside: avoid;
+        }
+        .warning-title {
+            font-weight: bold;
+            color: #92400E;
+            margin-bottom: 3px;
+        }
+        .ai-instruction {
+            background-color: #FAF5FF;
+            border-left: 4px solid #A855F7;
+            padding: 12px 16px;
+            margin: 15px 0;
+            border-radius: 0 6px 6px 0;
+            page-break-inside: avoid;
+        }
+        .ai-title {
+            font-weight: bold;
+            color: #6B21A8;
+            margin-bottom: 4px;
+            font-size: 14px;
+            text-transform: uppercase;
+        }
+        .metadata-box {
+            background-color: #F8FAFC;
+            border: 1px solid #E2E8F0;
+            border-radius: 6px;
+            padding: 12px;
+            margin-bottom: 20px;
+        }
+        .metadata-row {
+            display: flex;
+            margin-bottom: 6px;
+        }
+        .metadata-row:last-child {
+            margin-bottom: 0;
+        }
+        .metadata-label {
+            font-weight: bold;
+            width: 140px;
+            color: #475569;
+        }
+        .metadata-value {
+            flex: 1;
+            color: #0F172A;
+        }
+        @media print {
+            body {
+                margin: 0;
+                font-size: 13.5px;
+            }
+            .page-break {
+                page-break-before: always;
+            }
+        }
+    </style>
+</head>
+<body>
+
+    <h1>QUY TRÌNH CHUẨN (SOP): KHỞI TẠO & ĐÓNG GÓI APP IOS KHÔNG KÝ DANH (UNSIGNED) QUA GITHUB ACTIONS</h1>
+
+    <div class="metadata-box">
+        <div class="metadata-row">
+            <div class="metadata-label">Mục đích:</div>
+            <div class="metadata-value">Hướng dẫn chi tiết từng bước (Step-by-step) để bất kỳ AI Agent nào khi tiếp quản yêu cầu "Tạo App iOS" đều có thể tự động thiết lập dự án, sinh file cấu hình CI/CD và bàn giao file .ipa hoàn thiện cho người dùng sideload.</div>
+        </div>
+        <div class="metadata-row">
+            <div class="metadata-label">Phạm vi áp dụng:</div>
+            <div class="metadata-value">React Native / Expo Projects (SDK 50 trở lên), AltStore / Sideloadly cài đặt Client.</div>
+        </div>
+    </div>
+
+    <h2>1. Nguyên Lý Đóng Gói Unsigned iOS IPA</h2>
+    <p>
+        Hệ điều hành iOS yêu cầu mọi ứng dụng chạy trên thiết bị vật lý phải được ký mã nguồn (Code Signed) bởi chứng chỉ phát triển từ Apple. Máy ảo macOS của <strong>GitHub Actions</strong> cho phép chúng ta biên dịch mã nguồn thành file <code>.app</code> thô bằng cách cấu hình Xcode tắt kiểm tra chữ ký (<code>CODE_SIGNING_ALLOWED=NO</code>). File <code>.app</code> thô này sau đó được nén zip theo đúng định dạng cấu trúc thư mục của iOS thành file <code>.ipa</code>. Cuối cùng, công cụ sideload ở phía người dùng (AltStore/Sideloadly) sẽ tự động ký danh file này bằng Apple ID cá nhân miễn phí của họ ngay khi nạp vào máy.
+    </p>
+
+    <div class="ai-instruction">
+        <div class="ai-title">🤖 CHỈ THỊ DÀNH CHO AI AGENT:</div>
+        <p>
+            Khi người dùng nói: <em>"Tôi muốn tạo một ứng dụng..."</em> hoặc gửi ý tưởng ứng dụng mới cho bạn, bạn phải tự động kích hoạt quy trình 6 giai đoạn dưới đây. Không cần người dùng phải nhắc nhở hay hướng dẫn lại cách build iOS. Hãy tự động tích hợp CI/CD đóng gói IPA ngay từ các bước đầu tiên.
+        </p>
+    </div>
+
+    <h2>2. Quy Trình Hành Động Chi Tiết Cho AI (6 Giai Đoạn)</h2>
+
+    <h3>GIAI ĐOẠN 1: KHỞI TẠO VÀ THIẾT KẾ CẤU TRÚC DỰ ÁN (PROJECT INITIALIZATION)</h3>
+    <p>
+        AI cần khởi tạo dự án Expo một cách chuẩn chỉnh. Tùy thuộc vào yêu cầu của người dùng (muốn đặt code ở thư mục gốc hay thư mục con như <code>core/</code> để làm monorepo):
+    </p>
+    <ol>
+        <li>
+            <strong>Khởi tạo Expo:</strong> Sử dụng lệnh sau để khởi tạo dự án Expo với cấu trúc mặc định:
+            <pre><code># Khởi tạo dự án trực tiếp tại thư mục hiện tại (.) hoặc thư mục con
+npx create-expo-app@latest ./ --template blank-typescript --yes</code></pre>
+        </li>
+        <li>
+            <strong>Cài đặt các thư viện bổ trợ:</strong> Cài đặt các thư viện thiết yếu cho giao diện, định vị, âm thanh hoặc quản lý trạng thái tùy theo ý tưởng app:
+            <pre><code>npx expo install expo-router react-native-safe-area-context react-native-screens expo-linear-gradient lucide-react-native react-native-reanimated</code></pre>
+        </li>
+    </ol>
+
+    <h3>GIAI ĐOẠN 2: CẤU HÌNH IOS NATIVE TRONG `APP.JSON`</h3>
+    <p>
+        Để tiến hành sinh Xcode project tự động một cách hợp lệ, file <code>app.json</code> tại thư mục dự án phải chứa cấu hình native dành cho iOS. AI phải tự động sửa hoặc thêm các trường sau:
+    </p>
+    <pre><code>{
+  "expo": {
+    "name": "Ten Ứng Dụng",
+    "slug": "ten-ung-dung-viet-lien",
+    "version": "1.0.0",
+    "ios": {
+      "bundleIdentifier": "com.tenusername.tenungdung",
+      "buildNumber": "1",
+      "supportsTablet": false,
+      "infoPlist": {
+        "CFBundleDisplayName": "Tên Hiển Thị Trên App"
+      }
+    }
+  }
+}</code></pre>
+    <div class="warning">
+        <div class="warning-title">Ràng buộc của Bundle Identifier:</div>
+        <p>
+            Trường <code>ios.bundleIdentifier</code> phải là duy nhất, viết thường, phân tách bằng dấu chấm (ví dụ: <code>com.phananh.gymtracker</code>). Nếu trùng lặp với App ID có sẵn của người khác trên Apple, bản build có thể bị lỗi. AI phải tự động lấy tên username GitHub hoặc tên viết tắt của người dùng để sinh Bundle ID duy nhất.
+        </p>
+    </div>
+
+    <div class="page-break"></div>
+
+    <h3>GIAI ĐOẠN 3: THIẾT LẬP WORKFLOW GITHUB ACTIONS (CI/CD PIPELINE SETUP)</h3>
+    <p>
+        AI phải tạo thư mục <code>.github/workflows</code> ở thư mục gốc của repository GitHub và ghi file cấu hình <code>build-ios.yml</code>.
+    </p>
+    <div class="note">
+        <div class="note-title">Nguyên tắc xác định thư mục chạy (Working Directory):</div>
+        <p>
+            AI phải kiểm tra xem file <code>package.json</code> của dự án nằm ở đâu. Nếu nằm ở thư mục gốc, hãy xóa các câu lệnh <code>cd "core"</code> hoặc <code>cd "core/ios"</code> trong file cấu hình YAML bên dưới. Nếu nằm ở thư mục con như <code>core/</code>, giữ nguyên lệnh <code>cd "core"</code> để Xcode có thể tìm thấy tệp tin.
+        </p>
+    </div>
+    <p>
+        Nội dung tệp cấu hình <code>.github/workflows/build-ios.yml</code> tiêu chuẩn:
+    </p>
+    <pre><code>name: Build Unsigned iOS IPA
+on:
+  push:
+    branches:
+      - main
+jobs:
+  build:
+    name: Build iOS App
+    runs-on: macos-15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: core/package-lock.json # Sửa đường dẫn nếu dự án ở gốc
+
+      - name: Install dependencies
+        run: |
+          cd "core" # Xóa dòng này nếu dự án ở gốc
+          npm install
+
+      - name: Clean existing iOS folder
+        run: |
+          cd "core" # Xóa dòng này nếu dự án ở gốc
+          rm -rf ios
+
+      - name: Expo Prebuild (No install)
+        run: |
+          cd "core" # Xóa dòng này nếu dự án ở gốc
+          npx expo prebuild --platform ios --no-install
+
+      - name: Install CocoaPods
+        run: |
+          cd "core/ios" # Sửa thành cd "ios" nếu dự án ở gốc
+          pod install
+
+      - name: Build with Xcode (Unsigned)
+        run: |
+          cd "core" # Xóa dòng này nếu dự án ở gốc
+          xcodebuild -workspace ios/Core.xcworkspace -scheme Core -configuration Release -sdk iphoneos -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" PROVISIONING_PROFILE_SPECIFIER="" clean build > xcodebuild.log 2>&1
+
+      - name: Upload Xcode Log on Failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xcodebuild-error-log
+          path: core/xcodebuild.log # Sửa thành xcodebuild.log nếu dự án ở gốc
+
+      - name: Package into IPA
+        run: |
+          cd "core/ios" # Sửa thành cd "ios" nếu dự án ở gốc
+          mkdir Payload
+          cp -r ../build/Build/Products/Release-iphoneos/Core.app Payload/
+          zip -r ../Core.ipa Payload
+
+      - name: Upload IPA Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Core-Unsigned-IPA
+          path: core/Core.ipa # Sửa thành Core.ipa nếu dự án ở gốc</code></pre>
+
+    <div class="page-break"></div>
+
+    <h3>GIAI ĐOẠN 4: HƯỚNG DẪN NGƯỜI DÙNG ĐẨY CODE VÀ TẢI THÀNH PHẨM IPA</h3>
+    <p>
+        Sau khi hoàn thành viết code tính năng cho ứng dụng và tệp workflow YAML, AI cần đưa ra chỉ dẫn rõ ràng để người dùng kích hoạt tiến trình build tự động:
+    </p>
+    <ol>
+        <li>
+            <strong>Đẩy mã nguồn lên GitHub:</strong> Hướng dẫn người dùng mở ứng dụng <strong>GitHub Desktop</strong> (hoặc chạy Git trong terminal) để thực hiện commit và push toàn bộ các file mới lên nhánh <code>main</code> của kho chứa.
+        </li>
+        <li>
+            <strong>Theo dõi tiến trình:</strong> 
+            <ul>
+                <li>Truy cập vào trang GitHub của dự án.</li>
+                <li>Nhấp vào tab **Actions** ở menu phía trên.</li>
+                <li>Chọn workflow đang chạy tên là **Build Unsigned iOS IPA** để xem chi tiết tiến trình biên dịch.</li>
+            </ul>
+        </li>
+        <li>
+            <strong>Tải file IPA:</strong> Sau khi workflow báo thành công (tick xanh lá), kéo xuống cuối trang để tìm phần **Artifacts** và tải file nén chứa <code>Core-Unsigned-IPA</code> về máy tính Windows/Mac. Giải nén ra bạn sẽ nhận được tệp <code>Core.ipa</code>.
+        </li>
+    </ol>
+
+    <h3>GIAI ĐOẠN 5: HỖ TRỢ NGƯỜI DÙNG CÀI ĐẶT (SIDELOAD) LÊN IPHONE</h3>
+    <p>
+        AI có nhiệm vụ cung cấp tài liệu hướng dẫn người dùng nạp file IPA này lên iPhone của họ. Hãy copy đoạn nội dung sau để gửi cho người dùng:
+    </p>
+    
+    <div class="tip">
+        <div class="tip-title">📲 HƯỚNG DẪN CÀI ĐẶT APP LÊN IPHONE QUA ALTSTORE (MIỄN PHÍ)</div>
+        <ol>
+            <li><strong>Tải AltServer trên Máy tính:</strong> Truy cập <a href="https://altstore.io" target="_blank">altstore.io</a> tải phiên bản dành cho Windows hoặc macOS về máy tính cá nhân và tiến hành cài đặt.</li>
+            <li><strong>Cài AltStore lên iPhone:</strong> Kết nối iPhone với máy tính bằng cáp USB. Mở AltServer dưới thanh Taskbar -> Chọn <strong>Install AltStore</strong> -> Chọn thiết bị iPhone của bạn -> Đăng nhập tài khoản Apple ID để AltServer cài app AltStore lên điện thoại.</li>
+            <li><strong>Tin cậy chứng chỉ:</strong> Trên iPhone, truy cập <em>Cài đặt -> Cài đặt chung -> Quản lý VPN & Thiết bị</em> -> Chọn Apple ID của bạn và chọn **Tin cậy** (Trust).</li>
+            <li><strong>Nạp ứng dụng:</strong> Tải file <code>Core.ipa</code> về iPhone của bạn (lưu vào ứng dụng Tệp/Files). Mở ứng dụng <strong>AltStore</strong> trên điện thoại -> Vào tab <strong>My Apps</strong> -> Bấm dấu <strong>[+]</strong> ở góc trên bên trái -> Chọn file <code>Core.ipa</code> để cài đặt app.</li>
+        </ol>
+    </div>
+
+    <h3>GIAI ĐOẠN 6: XỬ LÝ SỰ CỐ BIÊN DỊCH (TROUBLESHOOTING CHEAT SHEET)</h3>
+    <p>
+        Khi tiến trình build trên GitHub Actions gặp lỗi (báo đỏ), AI cần đọc file log <code>xcodebuild.log</code> (đã được cấu hình tự động upload lên phần artifacts khi gặp lỗi) để tìm nguyên nhân và sửa chữa:
+    </p>
+    <ul>
+        <li>
+            <strong>Lỗi 1: `No schemes found...` hoặc `Core.xcworkspace does not exist`</strong>
+            <br><em>Nguyên nhân:</em> Tên scheme hoặc đường dẫn workspace truyền vào lệnh <code>xcodebuild</code> không trùng khớp với tên cấu hình trong file <code>app.json</code>.
+            <br><em>Cách sửa:</em> Mở thư mục <code>ios</code> (hoặc chạy prebuild cục bộ để kiểm tra) xem tên chính xác của tệp workspace là gì và sửa lại tham số <code>-workspace</code> và <code>-scheme</code> tương ứng trong file YAML.
+        </li>
+        <li>
+            <strong>Lỗi 2: `CocoaPods could not find compatible versions for pod "..."`</strong>
+            <br><em>Nguyên nhân:</em> Phiên bản thư viện react-native cài đặt không tương thích với phiên bản iOS SDK hiện tại hoặc các pod chưa khớp.
+            <br><em>Cách sửa:</em> Mở file <code>package.json</code> kiểm tra thư viện bị báo lỗi, dùng lệnh <code>npx expo install &lt;ten-thu-vien&gt;</code> để cài bản tương thích chính thức từ Expo thay vì dùng <code>npm install</code> thông thường.
+        </li>
+        <li>
+            <strong>Lỗi 3: Lỗi liên quan đến code-signing (ví dụ: `requires a provisioning profile`)</strong>
+            <br><em>Nguyên nhân:</em> Thiếu một trong các cờ vô hiệu hóa bảo mật ký danh khi thực thi lệnh xcodebuild.
+            <br><em>Cách sửa:</em> Đảm bảo lệnh xcodebuild chứa đầy đủ: <code>CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" PROVISIONING_PROFILE_SPECIFIER=""</code>.
+        </li>
+        <li>
+            <strong>Lỗi 4: Lỗi `The 'trigger' object you provided is invalid. It needs to contain a 'type' or 'channelId' entry.`</strong>
+            <br><em>Nguyên nhân:</em> Khi đặt lịch thông báo cục bộ qua <code>scheduleNotificationAsync</code>, iOS yêu cầu đối tượng <code>trigger</code> phải xác định rõ kiểu lịch biểu (như <code>type: 'timeInterval'</code> cho hẹn giờ sau vài giây hoặc <code>type: 'calendar'</code> cho lịch tập hàng ngày/hàng tuần). Nếu thiếu thuộc tính <code>type</code> này, hệ thống iOS của iPhone sẽ từ chối đăng ký và văng lỗi.
+            <br><em>Cách sửa:</em> Luôn luôn bổ sung thuộc tính <code>type: 'timeInterval'</code> hoặc <code>type: 'calendar'</code> tương ứng vào trong trường <code>trigger</code> khi viết code lập lịch thông báo.
+        </li>
+    </ul>
+
+</body>
+</html>

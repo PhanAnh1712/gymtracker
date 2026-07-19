@@ -584,6 +584,7 @@ export default function SettingsScreen() {
           channelId: 'default',
         },
         trigger: {
+          type: 'timeInterval',
           seconds: 5,
         } as any,
       });
