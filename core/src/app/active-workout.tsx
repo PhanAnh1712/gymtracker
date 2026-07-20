@@ -18,6 +18,7 @@ import {
 import { router, useLocalSearchParams } from 'expo-router';
 import { X, Plus, ChevronLeft, ChevronRight, CheckCircle, Minus, Timer, Camera, Trophy, Sparkles, Clock, Activity, Award, Zap, Dumbbell, Check, MoreHorizontal, Play, ChevronDown, ChevronUp, Square, Pause } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
+import * as Notifications from 'expo-notifications';
 import * as ImagePicker from 'expo-image-picker';
 import { playWorkoutComplete, playSFX } from '@/utils/audio';
 import Animated, {
@@ -1424,8 +1425,7 @@ export default function ActiveWorkout() {
 
     // 3. Instant Timer start/stop (Sync)
     if (newCompletedState) {
-      const setLabel = language === 'vi' ? `Hiệp ${setIndex + 1}` : `Set ${setIndex + 1}`;
-      startTimer(currentEx.rest_seconds, currentEx.name, setLabel);
+      startTimer(currentEx.rest_seconds);
     } else {
       stopTimer();
     }
@@ -1616,6 +1616,20 @@ export default function ActiveWorkout() {
       setTotalVolume(Math.round(vol));
       setTotalSets(sets);
       setTotalReps(reps);
+
+      if (Platform.OS !== 'web') {
+        Notifications.scheduleNotificationAsync({
+          content: {
+            title: language === 'vi' ? '[ HOÀN THÀNH BUỔI TẬP ]' : '[ WORKOUT COMPLETED ]',
+            body: language === 'vi' 
+              ? `Xuất sắc! Bạn đã hoàn thành buổi tập với tổng khối lượng ${Math.round(vol)}kg.` 
+              : `Awesome! You completed your workout with a total volume of ${Math.round(vol)}kg.`,
+            sound: true,
+            channelId: 'default',
+          },
+          trigger: null,
+        }).catch(() => {});
+      }
 
       // Get previous session volume dynamically from SQLite for comparison
       try {

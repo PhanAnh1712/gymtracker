@@ -11,8 +11,7 @@
       "icon": "./assets/images/icon.png",
       "bundleIdentifier": "com.core.gymtracker",
       "infoPlist": {
-        "ITSAppUsesNonExemptEncryption": false,
-        "NSSupportsLiveActivities": true
+        "ITSAppUsesNonExemptEncryption": false
       }
     },
     "android": {
@@ -35,7 +34,6 @@
     },
     "plugins": [
       "expo-router",
-      "@bacons/apple-targets",
       [
         "expo-splash-screen",
         {

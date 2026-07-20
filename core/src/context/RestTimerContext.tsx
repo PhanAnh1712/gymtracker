@@ -1,12 +1,13 @@
 import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
 import { Platform, AppState, AppStateStatus } from 'react-native';
+import * as Notifications from 'expo-notifications';
 import { playSFX } from '@/utils/audio';
 
 interface RestTimerContextType {
   isActive: boolean;
   timeLeft: number;
   duration: number;
-  startTimer: (seconds: number, exerciseName?: string, setInfo?: string) => void;
+  startTimer: (seconds: number) => void;
   pauseTimer: () => void;
   resumeTimer: () => void;
   stopTimer: () => void;
@@ -21,11 +22,40 @@ export function RestTimerProvider({ children }: { children: React.ReactNode }) {
   const [duration, setDuration] = useState(0);
   const [resetTrigger, setResetTrigger] = useState(0);
   
-  const [currentExName, setCurrentExName] = useState('');
-  const [currentSetLabel, setCurrentSetLabel] = useState('');
-  
   const intervalRef = useRef<any>(null);
   const endTimeRef = useRef<number | null>(null);
+  const notificationIdRef = useRef<string | null>(null);
+
+  const cancelScheduledRestNotification = async () => {
+    if (notificationIdRef.current) {
+      try {
+        await Notifications.cancelScheduledNotificationAsync(notificationIdRef.current);
+      } catch (e) {}
+      notificationIdRef.current = null;
+    }
+  };
+
+  const scheduleRestNotification = async (secs: number) => {
+    await cancelScheduledRestNotification();
+    if (Platform.OS === 'web' || secs <= 0) return;
+    try {
+      const id = await Notifications.scheduleNotificationAsync({
+        content: {
+          title: 'HẾT GIỜ NGHỈ!',
+          body: 'Thời gian nghỉ giữa các hiệp đã hết. Trở lại tập luyện ngay!',
+          sound: true,
+          channelId: 'default',
+        },
+        trigger: {
+          type: 'timeInterval',
+          seconds: secs,
+        } as any,
+      });
+      notificationIdRef.current = id;
+    } catch (e) {
+      console.warn('Failed to schedule rest notification:', e);
+    }
+  };
 
   // Tự động quản lý interval đếm ngược qua useEffect
   useEffect(() => {
@@ -39,12 +69,7 @@ export function RestTimerProvider({ children }: { children: React.ReactNode }) {
             if (intervalRef.current) clearInterval(intervalRef.current);
             intervalRef.current = null;
             playSFX('dingdong_timer_end').catch(() => {});
-            if (Platform.OS === 'ios') {
-              try {
-                const { endActivity } = require('../../modules/expo-live-activity');
-                endActivity();
-              } catch (err) {}
-            }
+            cancelScheduledRestNotification().catch(() => {});
             return 0;
           }
           const nextVal = prev - 1;
@@ -67,7 +92,7 @@ export function RestTimerProvider({ children }: { children: React.ReactNode }) {
         intervalRef.current = null;
       }
     };
-  }, [isActive, resetTrigger]); // Chạy lại khi trạng thái hoạt động hoặc trigger thay đổi
+  }, [isActive, resetTrigger]);
 
   // Đồng bộ thời gian còn lại khi ứng dụng quay lại chế độ hoạt động (foreground)
   useEffect(() => {
@@ -80,6 +105,7 @@ export function RestTimerProvider({ children }: { children: React.ReactNode }) {
           setTimeLeft(0);
           setDuration(0);
           playSFX('dingdong_timer_end').catch(() => {});
+          cancelScheduledRestNotification().catch(() => {});
         } else {
           setResetTrigger((prev) => prev + 1);
         }
@@ -90,7 +116,7 @@ export function RestTimerProvider({ children }: { children: React.ReactNode }) {
     };
   }, [isActive]);
 
-  const startTimer = (seconds: number, exerciseName?: string, setInfo?: string) => {
+  const startTimer = (seconds: number) => {
     const secs = Number(seconds) || 90;
     const endAt = Date.now() + secs * 1000;
     endTimeRef.current = endAt;
@@ -98,30 +124,13 @@ export function RestTimerProvider({ children }: { children: React.ReactNode }) {
     setTimeLeft(secs);
     setIsActive(true);
     setResetTrigger((prev) => prev + 1);
-
-    const name = exerciseName || 'Rest';
-    const setLabel = setInfo || '';
-    setCurrentExName(name);
-    setCurrentSetLabel(setLabel);
-
-    if (Platform.OS === 'ios') {
-      try {
-        const { startActivity } = require('../../modules/expo-live-activity');
-        startActivity(name, setLabel, secs);
-      } catch (err) {}
-    }
+    scheduleRestNotification(secs).catch(() => {});
   };
 
   const pauseTimer = () => {
     setIsActive(false);
     endTimeRef.current = null;
-
-    if (Platform.OS === 'ios') {
-      try {
-        const { endActivity } = require('../../modules/expo-live-activity');
-        endActivity();
-      } catch (err) {}
-    }
+    cancelScheduledRestNotification().catch(() => {});
   };
 
   const resumeTimer = () => {
@@ -130,13 +139,7 @@ export function RestTimerProvider({ children }: { children: React.ReactNode }) {
       endTimeRef.current = endAt;
       setIsActive(true);
       setResetTrigger((prev) => prev + 1);
-
-      if (Platform.OS === 'ios') {
-        try {
-          const { startActivity } = require('../../modules/expo-live-activity');
-          startActivity(currentExName || 'Rest', currentSetLabel, timeLeft);
-        } catch (err) {}
-      }
+      scheduleRestNotification(timeLeft).catch(() => {});
     }
   };
 
@@ -145,13 +148,7 @@ export function RestTimerProvider({ children }: { children: React.ReactNode }) {
     setTimeLeft(0);
     setDuration(0);
     endTimeRef.current = null;
-
-    if (Platform.OS === 'ios') {
-      try {
-        const { endActivity } = require('../../modules/expo-live-activity');
-        endActivity();
-      } catch (err) {}
-    }
+    cancelScheduledRestNotification().catch(() => {});
   };
 
   const addTime = (seconds: number) => {
@@ -162,41 +159,21 @@ export function RestTimerProvider({ children }: { children: React.ReactNode }) {
       setDuration((prev) => Math.max(0, prev + seconds));
       if (remaining <= 0) {
         setIsActive(false);
-        if (Platform.OS === 'ios') {
-          try {
-            const { endActivity } = require('../../modules/expo-live-activity');
-            endActivity();
-          } catch (err) {}
-        }
+        cancelScheduledRestNotification().catch(() => {});
       } else {
         setIsActive(true);
         setResetTrigger((prev) => prev + 1);
-        if (Platform.OS === 'ios') {
-          try {
-            const { startActivity } = require('../../modules/expo-live-activity');
-            startActivity(currentExName || 'Rest', currentSetLabel, remaining);
-          } catch (err) {}
-        }
+        scheduleRestNotification(remaining).catch(() => {});
       }
     } else {
       setTimeLeft((prev) => {
         const newVal = prev + seconds;
         if (newVal <= 0) {
           setIsActive(false);
-          if (Platform.OS === 'ios') {
-            try {
-              const { endActivity } = require('../../modules/expo-live-activity');
-              endActivity();
-            } catch (err) {}
-          }
+          cancelScheduledRestNotification().catch(() => {});
           return 0;
         }
-        if (Platform.OS === 'ios') {
-          try {
-            const { startActivity } = require('../../modules/expo-live-activity');
-            startActivity(currentExName || 'Rest', currentSetLabel, newVal);
-          } catch (err) {}
-        }
+        scheduleRestNotification(newVal).catch(() => {});
         return newVal;
       });
       setDuration((prev) => Math.max(0, prev + seconds));

@@ -535,11 +535,8 @@ export default function SettingsScreen() {
       
       const workoutDays = routines.map(r => r.day_of_week);
       
-      if (workoutDays.length > 0) {
-        await scheduleWorkoutReminder(h, m, workoutDays);
-      } else {
-        await cancelAllReminders();
-      }
+      const daysToSchedule = workoutDays.length > 0 ? workoutDays : [0, 1, 2, 3, 4, 5, 6];
+      await scheduleWorkoutReminder(h, m, daysToSchedule);
     } catch (e) {
       console.warn('Failed to reschedule reminders:', e);
     }

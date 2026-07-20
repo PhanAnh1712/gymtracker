@@ -1,8 +1,0 @@
-{
-  "type": "widget",
-  "name": "LiveActivity",
-  "icon": "../../assets/images/icon.png",
-  "entitlements": {
-    "com.apple.security.application-groups": []
-  }
-}
