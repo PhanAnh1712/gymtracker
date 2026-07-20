@@ -542,60 +542,7 @@ export default function SettingsScreen() {
     }
   };
 
-  const scheduleTestNotificationIn5Seconds = async () => {
-    try {
-      const { status } = await Notifications.requestPermissionsAsync({
-        ios: {
-          allowAlert: true,
-          allowBadge: true,
-          allowSound: true,
-          allowCriticalAlerts: true,
-        },
-      });
-      if (status !== 'granted') {
-        Alert.alert(
-          language === 'vi' ? 'Quyền thông báo' : 'Permissions Required',
-          language === 'vi' 
-            ? 'Vui lòng cấp quyền thông báo trong cài đặt điện thoại.' 
-            : 'Please enable notifications permissions in your device settings.'
-        );
-        return;
-      }
 
-      if (Platform.OS === 'android') {
-        await Notifications.setNotificationChannelAsync('default', {
-          name: 'default',
-          importance: Notifications.AndroidImportance.MAX,
-          vibrationPattern: [0, 250, 250, 250],
-          lightColor: '#FF231F7C',
-        });
-      }
-
-      await Notifications.scheduleNotificationAsync({
-        content: {
-          title: language === 'vi' ? '[ HỆ THỐNG ]' : '[ SYSTEM ]',
-          body: language === 'vi' 
-            ? 'Đã hoàn thành liên kết hệ thống. Trở lại tập luyện ngay!' 
-            : 'System link established. Resume your training immediately!',
-          sound: true,
-          channelId: 'default',
-        },
-        trigger: {
-          type: 'timeInterval',
-          seconds: 5,
-        } as any,
-      });
-
-      Alert.alert(
-        language === 'vi' ? 'Thành công' : 'Scheduled',
-        language === 'vi'
-          ? 'Thông báo thử nghiệm sẽ xuất hiện sau 5 giây. Vui lòng khóa màn hình hoặc ra màn hình chính để kiểm tra.'
-          : 'Test notification scheduled in 5 seconds. Lock screen or go to home to test.'
-      );
-    } catch (e: any) {
-      Alert.alert('Error', e.message);
-    }
-  };
 
   const openOptionSheet = (type: typeof sheetType) => {
     setSheetType(type);
@@ -1013,13 +960,7 @@ export default function SettingsScreen() {
                 }
               }}
             />
-            <SettingsRow
-              icon={Sparkles}
-              title={language === 'vi' ? 'Thử nghiệm thông báo (5 giây)' : 'Test Notification (5s)'}
-              onPress={async () => {
-                await scheduleTestNotificationIn5Seconds();
-              }}
-            />
+
           </View>
 
           {/* 5. SECTION: DATA */}

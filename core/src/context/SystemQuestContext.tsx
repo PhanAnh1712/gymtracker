@@ -41,45 +41,27 @@ const AnimatedQuestCard: React.FC<{
   children: React.ReactNode;
   alignItems?: 'center' | 'stretch';
 }> = ({ visible, onClose, borderColor, children, alignItems = 'stretch' }) => {
-  const cardAnim = React.useRef(new Animated.Value(0)).current;
-  const contentAnim = React.useRef(new Animated.Value(0)).current;
+  const animVal = React.useRef(new Animated.Value(0)).current;
   const [shouldRender, setShouldRender] = useState(visible);
 
   useEffect(() => {
     if (visible) {
       setShouldRender(true);
-      cardAnim.setValue(0);
-      contentAnim.setValue(0);
+      animVal.setValue(0);
       
-      Animated.sequence([
-        // Stage 1: Card container opens up with smooth overshoot
-        Animated.timing(cardAnim, {
-          toValue: 1,
-          duration: 320,
-          easing: Easing.out(Easing.back(1.05)),
-          useNativeDriver: true,
-        }),
-        // Stage 2: Content fades in afterwards
-        Animated.timing(contentAnim, {
-          toValue: 1,
-          duration: 220,
-          useNativeDriver: true,
-        })
-      ]).start();
+      Animated.timing(animVal, {
+        toValue: 1,
+        duration: 250,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }).start();
     } else {
-      Animated.parallel([
-        Animated.timing(contentAnim, {
-          toValue: 0,
-          duration: 150,
-          useNativeDriver: true,
-        }),
-        Animated.timing(cardAnim, {
-          toValue: 0,
-          duration: 200,
-          easing: Easing.in(Easing.ease),
-          useNativeDriver: true,
-        })
-      ]).start(() => {
+      Animated.timing(animVal, {
+        toValue: 0,
+        duration: 180,
+        easing: Easing.in(Easing.cubic),
+        useNativeDriver: true,
+      }).start(() => {
         setShouldRender(false);
       });
     }
@@ -87,19 +69,14 @@ const AnimatedQuestCard: React.FC<{
 
   if (!shouldRender) return null;
 
-  const backdropOpacity = cardAnim.interpolate({
+  const backdropOpacity = animVal;
+  const cardScale = animVal.interpolate({
     inputRange: [0, 1],
-    outputRange: [0, 1],
+    outputRange: [0.92, 1],
   });
-
-  const cardScaleY = cardAnim.interpolate({
+  const cardTranslateY = animVal.interpolate({
     inputRange: [0, 1],
-    outputRange: [0.01, 1],
-  });
-
-  const cardScaleX = cardAnim.interpolate({
-    inputRange: [0, 1],
-    outputRange: [0.95, 1],
+    outputRange: [18, 0],
   });
 
   return (
@@ -110,14 +87,14 @@ const AnimatedQuestCard: React.FC<{
           { 
             borderColor,
             transform: [
-              { scaleY: cardScaleY },
-              { scaleX: cardScaleX }
+              { translateY: cardTranslateY },
+              { scale: cardScale }
             ]
           }
         ]}>
-          <Animated.View style={{ opacity: contentAnim, width: '100%', alignItems }}>
+          <View style={{ width: '100%', alignItems }}>
             {children}
-          </Animated.View>
+          </View>
         </Animated.View>
       </Animated.View>
     </Modal>
@@ -164,14 +141,15 @@ export const SystemQuestProvider: React.FC<{ children: React.ReactNode }> = ({ c
         
         if (isWorkout) {
           setQuestItems([
-            { id: '1', label: `Hoàn thành buổi tập: ${workoutName}`, completed: false },
-            { id: '2', label: 'Hấp thu nước: Đạt mục tiêu 2000ml', completed: false },
+            { id: '1', label: `Buổi tập hôm nay: ${workoutName || 'Tập luyện'}`, completed: false },
+            { id: '2', label: 'Cấp nước cơ thể: Ghi nhận 1 ly nước', completed: false },
+            { id: '3', label: 'Kỷ luật nghỉ ngơi: Nghỉ giữa hiệp đúng giờ', completed: false },
           ]);
         } else {
           setQuestItems([
-            { id: '1', label: 'Cho cơ bắp nghỉ ngơi (Rest Day)', completed: true },
-            { id: '2', label: 'Đo lường thể trạng: Ghi nhận Cân nặng', completed: false },
-            { id: '3', label: 'Hấp thu nước phục hồi: Đạt mục tiêu 2000ml', completed: false },
+            { id: '1', label: 'Phục hồi cơ bắp: Dành thời gian nghỉ ngơi', completed: true },
+            { id: '2', label: 'Theo dõi thể trạng: Ghi nhận cân nặng', completed: false },
+            { id: '3', label: 'Hấp thu nước: Đạt mốc 1500ml nước', completed: false },
           ]);
         }
       } catch (e) {
@@ -192,14 +170,15 @@ export const SystemQuestProvider: React.FC<{ children: React.ReactNode }> = ({ c
 
     if (isWorkout) {
       setQuestItems([
-        { id: '1', label: `Hoàn thành buổi tập: ${workoutName}`, completed: false },
-        { id: '2', label: 'Hấp thu nước: Đạt mục tiêu 2000ml', completed: false },
+        { id: '1', label: `Buổi tập hôm nay: ${workoutName || 'Tập luyện'}`, completed: false },
+        { id: '2', label: 'Cấp nước cơ thể: Ghi nhận 1 ly nước', completed: false },
+        { id: '3', label: 'Kỷ luật nghỉ ngơi: Nghỉ giữa hiệp đúng giờ', completed: false },
       ]);
     } else {
       setQuestItems([
-        { id: '1', label: 'Cho cơ bắp nghỉ ngơi (Rest Day)', completed: true },
-        { id: '2', label: 'Đo lường thể trạng: Ghi nhận Cân nặng', completed: false },
-        { id: '3', label: 'Hấp thu nước phục hồi: Đạt mục tiêu 2000ml', completed: false },
+        { id: '1', label: 'Phục hồi cơ bắp: Dành thời gian nghỉ ngơi', completed: true },
+        { id: '2', label: 'Theo dõi thể trạng: Ghi nhận cân nặng', completed: false },
+        { id: '3', label: 'Hấp thu nước: Đạt mốc 1500ml nước', completed: false },
       ]);
     }
     setDailyQuestVisible(true);

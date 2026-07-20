@@ -606,23 +606,7 @@ export default function Home() {
       const calorieList = await getCalorieLogsForDate(todayStr);
       setCalorieLogs(calorieList);
 
-      // Check if we should auto-trigger the Daily Quest today (only once per day)
-      try {
-        const lastShownDate = await AsyncStorage.getItem('last_daily_quest_shown_date');
-        if (lastShownDate !== todayStr) {
-          const today = new Date().getDay();
-          const todayIdx = today === 0 ? 6 : today - 1; // 0=Mon, 6=Sun
-          const todayRoutineObj = routinesWithStats.find(r => r.day_of_week === todayIdx);
-          
-          const isWorkout = todayRoutineObj && todayRoutineObj.is_rest !== 1 && todayRoutineObj.exercisesCount > 0;
-          const workoutName = todayRoutineObj?.name || '';
-          
-          triggerDailyQuest(isWorkout, workoutName);
-          await AsyncStorage.setItem('last_daily_quest_shown_date', todayStr);
-        }
-      } catch (err) {
-        console.error("Failed to check daily quest status:", err);
-      }
+
 
     } catch (e) {
       console.error(e);
