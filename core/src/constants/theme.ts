@@ -1,32 +1,43 @@
 /**
- * Core Design System — Premium Black & White Minimalist
- * Dark mode only. No bright colors. Grayscale accent.
+ * Core Design System — Minimalist Performance
+ * Pure matte dark surfaces: #09090B Obsidian Black, #121215 Matte Charcoal.
+ * Clean, sharp, flat, with crisp 1px borders and Platinum White / Ice Blue accents.
  */
 
 import '@/global.css';
 
 export const Colors = {
-  bg: '#050505',
-  panel: '#0B0B0B',
-  card: '#111111',
-  innerCard: '#151515',
-  surface: '#181818',
-  surfaceGlass: 'rgba(11, 11, 11, 0.72)',
+  bg: '#09090B', // Obsidian Black
+  panel: '#121215', // Matte Charcoal surface
+  card: '#121215', // Matte Charcoal
+  innerCard: '#18181B', // Slightly elevated surface
+  surface: '#121215',
+  surfaceElevated: '#1C1C21',
+  surfaceGlass: '#121215',
   elevatedControl: 'rgba(255, 255, 255, 0.04)',
   borderMuted: 'rgba(255, 255, 255, 0.06)',
-  borderLight: 'rgba(255, 255, 255, 0.10)',
+  borderLight: 'rgba(255, 255, 255, 0.08)',
+  specularRim: 'rgba(255, 255, 255, 0.06)',
   text: '#FFFFFF',
-  textSecondary: '#A3A3A3',
-  textTertiary: '#6B6B6B',
-  accent: '#FFFFFF',
-  accentMuted: '#D6D6D6',
-  warning: '#BDBDBD',
-  gold: '#D4AF37',
-  goldMuted: 'rgba(212, 175, 55, 0.2)',
-  glassBg: 'rgba(10, 10, 10, 0.88)',
+  textSecondary: '#A1A1AA',
+  textTertiary: '#71717A',
+  accent: '#FFFFFF', // Platinum White
+  accentMuted: '#E4E4E7', // Silver
+  accentIce: '#38BDF8', // Ice Blue
+  accentCyan: '#38BDF8', // Harmonized to Ice Blue
+  accentLime: '#10B981', // Clean Emerald
+  accentLimeMuted: 'rgba(16, 185, 129, 0.12)',
+  accentAmber: '#E4E4E7',
+  accentAmberMuted: 'rgba(228, 228, 231, 0.12)',
+  whiteButton: '#FFFFFF',
+  whiteButtonText: '#09090B',
+  warning: '#A1A1AA',
+  gold: '#FFFFFF',
+  goldMuted: 'rgba(255, 255, 255, 0.10)',
+  glassBg: '#121215',
   glassBorder: 'rgba(255, 255, 255, 0.06)',
-  glassHighlight: 'rgba(255, 255, 255, 0.04)',
-  shadow: 'rgba(0, 0, 0, 0.55)',
+  glassHighlight: 'transparent',
+  shadow: 'rgba(0, 0, 0, 0.50)',
   transparent: 'transparent',
 } as const;
 

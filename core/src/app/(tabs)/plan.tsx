@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
   StyleSheet,
@@ -11,25 +11,33 @@ import {
   TextInput,
   Modal,
   FlatList,
+  Platform,
+  Dimensions,
+  Pressable,
 } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import Animated, {
   useSharedValue,
   useAnimatedStyle,
   withTiming,
+  withSpring,
   Easing,
   FadeIn,
   FadeOut,
+  SlideInDown,
   LinearTransition,
 } from 'react-native-reanimated';
-import { InteractionManager } from 'react-native';
-import { Dumbbell, Calendar, Check, Plus, Clock, Award, Timer, Moon, Heart, ChevronRight, PencilLine, X, Search } from 'lucide-react-native';
+import { InteractionManager } from '@/utils/interaction';
+import { Dumbbell, Calendar, Check, Plus, Clock, Award, Timer, Moon, Heart, ChevronRight, PencilLine, X, Search, FolderOpen, BookmarkPlus, Sparkles, Play, Trash2, FolderPlus, MoreVertical, Copy, Compass, Layers } from 'lucide-react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
+import * as Haptics from 'expo-haptics';
 import { Colors } from '@/constants/theme';
 import { Spacing, Radius, FontSize, FontWeight } from '@/constants/design';
 import {
   getDatabase,
   createCustomExercise,
+  getActiveWorkoutSession,
   type Routine,
   type RoutineExercise,
   type Exercise,
@@ -101,6 +109,85 @@ const translateRoutineDesc = (desc: string, lang: string) => {
 
 const DAYS_OF_WEEK = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
 
+const { width: SCREEN_WIDTH } = Dimensions.get('window');
+const HERO_CARD_WIDTH = Math.round(SCREEN_WIDTH * 0.82);
+const HERO_CARD_HEIGHT = Math.round(HERO_CARD_WIDTH * 1.25);
+const HERO_CARD_GAP = 16;
+const HERO_CARD_SPACER = Math.round((SCREEN_WIDTH - HERO_CARD_WIDTH) / 2);
+
+const SUGGESTED_HERO_PLANS = [
+  {
+    id: 'push_hypertrophy',
+    tag: 'ĐỀ XUẤT',
+    tagEn: 'FEATURED',
+    name: 'Đẩy (Push)',
+    nameEn: 'Push (Chest & Shoulders)',
+    focus: 'Tập trung cơ ngực, vai và tay sau.',
+    focusEn: 'Focus on chest, shoulders, and triceps.',
+    duration: '45-50 phút',
+    durationEn: '45-50 min',
+    exCount: 5,
+    exercises: ['Barbell Bench Press', 'Incline Dumbbell Press', 'Dumbbell Shoulder Press', 'Lateral Raise', 'Triceps Rope Pushdown'],
+    bgImage: require('../../../assets/images/workout_day_bg_1.jpg'),
+  },
+  {
+    id: 'pull_power',
+    tag: 'SỨC MẠNH',
+    tagEn: 'STRENGTH',
+    name: 'Kéo (Pull)',
+    nameEn: 'Pull (Back & Biceps)',
+    focus: 'Tập trung cơ lưng, xô và tay trước.',
+    focusEn: 'Focus on back, lats, and biceps.',
+    duration: '45-50 phút',
+    durationEn: '45-50 min',
+    exCount: 5,
+    exercises: ['Barbell Deadlift', 'Lat Pulldown', 'Barbell Bent Over Row', 'Face Pull', 'Barbell Bicep Curl'],
+    bgImage: require('../../../assets/images/workout_day_bg_2.jpg'),
+  },
+  {
+    id: 'legs_core',
+    tag: 'THÂN DƯỚI',
+    tagEn: 'LOWER BODY',
+    name: 'Chân & Bụng (Legs)',
+    nameEn: 'Legs & Core',
+    focus: 'Tập trung đùi, mông, bắp chân và bụng.',
+    focusEn: 'Focus on quads, hamstrings, glutes, and core.',
+    duration: '50-55 phút',
+    durationEn: '50-55 min',
+    exCount: 6,
+    exercises: ['Barbell Squat', 'Romanian Deadlift', 'Leg Press', 'Lying Leg Curls', 'Standing Calf Raises', 'Hanging Leg Raise'],
+    bgImage: require('../../../assets/images/workout_day_bg_3.jpg'),
+  },
+  {
+    id: 'upper_aesthetic',
+    tag: 'THÂN TRÊN',
+    tagEn: 'UPPER BODY',
+    name: 'Thân Trên (Upper)',
+    nameEn: 'Upper Body',
+    focus: 'Cân đối cơ ngực, lưng, vai và cánh tay.',
+    focusEn: 'Balanced development of chest, back, shoulders, and arms.',
+    duration: '50 phút',
+    durationEn: '50 min',
+    exCount: 6,
+    exercises: ['Incline Barbell Bench Press', 'Pull-Up', 'Dumbbell Lateral Raise', 'Cable Fly', 'Hammer Curls', 'Overhead Triceps Extension'],
+    bgImage: require('../../../assets/images/workout_day_bg_4.jpg'),
+  },
+  {
+    id: 'full_body_armor',
+    tag: 'TOÀN THÂN',
+    tagEn: 'FULL BODY',
+    name: 'Toàn Thân (Full Body)',
+    nameEn: 'Full Body',
+    focus: 'Kích hoạt toàn diện các nhóm cơ chính.',
+    focusEn: 'Engage all major muscle groups in one session.',
+    duration: '45 phút',
+    durationEn: '45 min',
+    exCount: 5,
+    exercises: ['Barbell Squat', 'Dumbbell Bench Press', 'Seated Cable Row', 'Overhead Press', 'Plank'],
+    bgImage: require('../../../assets/images/workout_day_bg_5.jpg'),
+  },
+];
+
 let globalSelectedDay = -1;
 
 export default function Plan() {
@@ -121,6 +208,10 @@ export default function Plan() {
   
   // Track which days are completed this week
   const [completedDays, setCompletedDays] = useState<number[]>([]);
+  const [selectedSuggestedIdx, setSelectedSuggestedIdx] = useState(0);
+  const [heroToApply, setHeroToApply] = useState<typeof SUGGESTED_HERO_PLANS[0] | null>(null);
+  const [heroActionPlan, setHeroActionPlan] = useState<typeof SUGGESTED_HERO_PLANS[0] | null>(null);
+  const suggestedScrollRef = useRef<any>(null);
 
   const contentOpacity = useSharedValue(0);
   const contentTranslateY = useSharedValue(12);
@@ -130,9 +221,12 @@ export default function Plan() {
     transform: [{ translateY: contentTranslateY.value }],
   }));
 
+  // [Animation Polish] Tab crossfade: incoming opacity: 0 -> 1, translateY: 4 -> 0 (250ms, Easing.bezier(0.16, 1, 0.3, 1))
   const triggerContentAnimation = () => {
-    contentOpacity.value = withTiming(1, { duration: 450, easing: Easing.bezier(0.25, 1, 0.5, 1) });
-    contentTranslateY.value = withTiming(0, { duration: 450, easing: Easing.bezier(0.16, 1, 0.3, 1) });
+    contentOpacity.value = 0;
+    contentTranslateY.value = 4;
+    contentOpacity.value = withTiming(1, { duration: 250, easing: Easing.bezier(0.16, 1, 0.3, 1) });
+    contentTranslateY.value = withTiming(0, { duration: 250, easing: Easing.bezier(0.16, 1, 0.3, 1) });
   };
 
   // Swap modal state
@@ -168,8 +262,370 @@ export default function Plan() {
   const [renameModalVisible, setRenameModalVisible] = useState(false);
   const [renameValue, setRenameValue] = useState('');
 
-  // Segment control tab state
-  const [activeSegment, setActiveSegment] = useState<'weekly' | 'library'>('weekly');
+  // Single-Tier Navigation: 3 equal tabs (Lịch Tuần | Giáo Án Mẫu | Thư Viện Động Tác)
+  const [mainTab, setMainTab] = useState<'weekly' | 'templates' | 'exercises'>('weekly');
+  const [templatePickerVisible, setTemplatePickerVisible] = useState(false);
+  const [templateToApply, setTemplateToApply] = useState<Routine | null>(null);
+
+  // Modern Action Sheets for clean UI
+  const [dayActionsSheetVisible, setDayActionsSheetVisible] = useState(false);
+  const [templateActionsSheetVisible, setTemplateActionsSheetVisible] = useState(false);
+  const [activeTemplateForAction, setActiveTemplateForAction] = useState<Routine | null>(null);
+
+  // [Animation Polish] Exact layout tracking for segmented control pill
+  const [tabLayouts, setTabLayouts] = useState<{ x: number; width: number }[]>([
+    { x: 3, width: 0 },
+    { x: 0, width: 0 },
+    { x: 0, width: 0 },
+  ]);
+  const pillTranslateX = useSharedValue(3);
+  const pillWidthValue = useSharedValue(0);
+
+  useEffect(() => {
+    const activeIdx = mainTab === 'weekly' ? 0 : mainTab === 'templates' ? 1 : 2;
+    const target = tabLayouts[activeIdx];
+    if (target && target.width > 0) {
+      // [Animation Polish] Active tab indicator spring physics: damping: 32, stiffness: 350, mass: 0.8
+      pillTranslateX.value = withSpring(target.x, { damping: 32, stiffness: 350, mass: 0.8 });
+      pillWidthValue.value = withSpring(target.width, { damping: 32, stiffness: 350, mass: 0.8 });
+    }
+    triggerContentAnimation();
+  }, [mainTab, tabLayouts]);
+
+  const slidingPillStyle = useAnimatedStyle(() => {
+    return {
+      width: pillWidthValue.value > 0 ? pillWidthValue.value : '33.333%',
+      transform: [{ translateX: pillTranslateX.value }],
+    };
+  });
+
+  // Apply a template from the library to a specific day of the week
+  const handleApplyTemplateToDay = async (templateId: number, targetDayIndex: number) => {
+    setLoading(true);
+    setTemplatePickerVisible(false);
+    setTemplateToApply(null);
+    try {
+      const db = await getDatabase();
+      const template = customTemplates.find(t => t.id === templateId);
+      if (!template) return;
+      const templateExs = routineExercises[templateId] || [];
+
+      // Check if routine already exists for this day
+      const existing = await db.getFirstAsync<Routine>('SELECT id FROM routines WHERE day_of_week = ?', [targetDayIndex]);
+      let targetRoutineId: number;
+
+      if (existing) {
+        targetRoutineId = existing.id!;
+        await db.runAsync(
+          'UPDATE routines SET name = ?, description = ?, is_rest = 0 WHERE id = ?',
+          [template.name, template.description || '', targetRoutineId]
+        );
+        await db.runAsync('DELETE FROM routine_exercises WHERE routine_id = ?', [targetRoutineId]);
+      } else {
+        const res = await db.runAsync(
+          'INSERT INTO routines (name, description, day_of_week, is_rest) VALUES (?, ?, ?, 0)',
+          [template.name, template.description || '', targetDayIndex]
+        );
+        targetRoutineId = res.lastInsertRowId;
+      }
+
+      for (let i = 0; i < templateExs.length; i++) {
+        const ex = templateExs[i];
+        await db.runAsync(
+          'INSERT INTO routine_exercises (routine_id, exercise_id, order_index, sets_target, reps_target, rest_seconds) VALUES (?, ?, ?, ?, ?, ?)',
+          [targetRoutineId, ex.exercise_id, i, ex.sets_target || 3, ex.reps_target || 10, ex.rest_seconds || 90]
+        );
+      }
+
+      await loadPlanData();
+      setSelectedDay(targetDayIndex);
+      globalSelectedDay = targetDayIndex;
+      setSelectedTemplateId(null);
+
+      if (Platform.OS !== 'web') {
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+      }
+
+      const dayName = language === 'vi' ? DAYS_OF_WEEK[targetDayIndex] : ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][targetDayIndex];
+      setToastTitle(language === 'vi' ? 'Đã áp dụng mẫu' : 'Template Applied');
+      setToastSub(language === 'vi' ? `Đã gán mẫu "${template.name}" cho ${dayName}` : `Assigned "${template.name}" to ${dayName}`);
+      setToastVisible(true);
+    } catch (e) {
+      console.error('Failed to apply template:', e);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // Apply Curated Hero Plan to chosen day of the week
+  const handleApplyHeroToDay = async (hero: typeof SUGGESTED_HERO_PLANS[0], targetDayIndex: number) => {
+    setLoading(true);
+    setHeroToApply(null);
+    try {
+      const db = await getDatabase();
+      const existing = await db.getFirstAsync<Routine>('SELECT id FROM routines WHERE day_of_week = ?', [targetDayIndex]);
+      let targetRoutineId: number;
+
+      if (existing) {
+        targetRoutineId = existing.id!;
+        await db.runAsync(
+          'UPDATE routines SET name = ?, description = ?, is_rest = 0 WHERE id = ?',
+          [hero.name, hero.focus, targetRoutineId]
+        );
+        await db.runAsync('DELETE FROM routine_exercises WHERE routine_id = ?', [targetRoutineId]);
+      } else {
+        const res = await db.runAsync(
+          'INSERT INTO routines (name, description, day_of_week, is_rest) VALUES (?, ?, ?, 0)',
+          [hero.name, hero.focus, targetDayIndex]
+        );
+        targetRoutineId = res.lastInsertRowId;
+      }
+
+      const allExs = await db.getAllAsync<Exercise>('SELECT id, name FROM exercises');
+      const nameMap = new Map<string, number>();
+      allExs.forEach(e => nameMap.set(e.name.toLowerCase().trim(), e.id!));
+
+      for (let i = 0; i < hero.exercises.length; i++) {
+        const exName = hero.exercises[i].trim();
+        let exId = nameMap.get(exName.toLowerCase());
+        if (!exId) {
+          const match = allExs.find(e => 
+            exName.toLowerCase().includes(e.name.toLowerCase()) || 
+            e.name.toLowerCase().includes(exName.toLowerCase())
+          );
+          if (match && match.id) {
+            exId = match.id;
+          } else {
+            const insRes = await db.runAsync(
+              'INSERT INTO exercises (name, primary_muscle, equipment, image_url, measure_type, instructions) VALUES (?, ?, ?, NULL, ?, ?)',
+              [exName, 'All', 'Barbell', 'reps', '']
+            );
+            exId = insRes.lastInsertRowId;
+          }
+        }
+        await db.runAsync(
+          'INSERT INTO routine_exercises (routine_id, exercise_id, order_index, sets_target, reps_target, rest_seconds) VALUES (?, ?, ?, 4, 10, 90)',
+          [targetRoutineId, exId, i]
+        );
+      }
+
+      await loadPlanData();
+      setSelectedDay(targetDayIndex);
+      globalSelectedDay = targetDayIndex;
+      setMainTab('weekly');
+
+      if (Platform.OS !== 'web') {
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+      }
+
+      const dayName = language === 'vi' ? DAYS_OF_WEEK[targetDayIndex] : ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][targetDayIndex];
+      setToastTitle(language === 'vi' ? 'Đã áp dụng giáo án' : 'Program Applied');
+      setToastSub(language === 'vi' ? `Đã thiết lập "${hero.name}" cho ${dayName}` : `Assigned "${hero.name}" to ${dayName}`);
+      setToastVisible(true);
+    } catch (e) {
+      console.error('Failed to apply hero plan:', e);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // Start workout directly from Hero Plan
+  const handleStartHeroNow = async (hero: typeof SUGGESTED_HERO_PLANS[0]) => {
+    if (Platform.OS !== 'web') {
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+    }
+    setHeroActionPlan(null);
+    try {
+      const db = await getDatabase();
+      const active = await getActiveWorkoutSession();
+      if (active) {
+        Alert.alert(
+          language === 'vi' ? 'Đang có buổi tập diễn ra' : 'Active Workout In Progress',
+          language === 'vi' 
+            ? `Bạn đang có buổi tập "${active.name}" chưa hoàn thành. Bạn có muốn tiếp tục buổi tập đó không?`
+            : `You have an unfinished session "${active.name}". Would you like to resume it?`,
+          [
+            { text: language === 'vi' ? 'Hủy' : 'Cancel', style: 'cancel' },
+            { 
+              text: language === 'vi' ? 'Tiếp tục tập' : 'Resume', 
+              onPress: () => router.push({ pathname: '/active-workout', params: { sessionId: active.id!.toString() } })
+            }
+          ]
+        );
+        return;
+      }
+
+      // Check if temporary or existing routine exists
+      let routine = await db.getFirstAsync<Routine>(
+        'SELECT id FROM routines WHERE name = ? AND day_of_week = -1 LIMIT 1',
+        [hero.name]
+      );
+      let routineId: number;
+
+      if (routine && routine.id) {
+        routineId = routine.id;
+      } else {
+        const res = await db.runAsync(
+          'INSERT INTO routines (name, description, day_of_week, is_rest) VALUES (?, ?, -1, 0)',
+          [hero.name, hero.focus]
+        );
+        routineId = res.lastInsertRowId;
+
+        const allExs = await db.getAllAsync<Exercise>('SELECT id, name FROM exercises');
+        const nameMap = new Map<string, number>();
+        allExs.forEach(e => nameMap.set(e.name.toLowerCase().trim(), e.id!));
+
+        for (let i = 0; i < hero.exercises.length; i++) {
+          const exName = hero.exercises[i].trim();
+          let exId = nameMap.get(exName.toLowerCase());
+          if (!exId) {
+            const match = allExs.find(e => 
+              exName.toLowerCase().includes(e.name.toLowerCase()) || 
+              e.name.toLowerCase().includes(exName.toLowerCase())
+            );
+            if (match && match.id) {
+              exId = match.id;
+            } else {
+              const insRes = await db.runAsync(
+                'INSERT INTO exercises (name, primary_muscle, equipment, image_url, measure_type, instructions) VALUES (?, ?, ?, NULL, ?, ?)',
+                [exName, 'All', 'Barbell', 'reps', '']
+              );
+              exId = insRes.lastInsertRowId;
+            }
+          }
+          await db.runAsync(
+            'INSERT INTO routine_exercises (routine_id, exercise_id, order_index, sets_target, reps_target, rest_seconds) VALUES (?, ?, ?, 4, 10, 90)',
+            [routineId, exId, i]
+          );
+        }
+      }
+
+      router.push({ pathname: '/active-workout', params: { routineId: routineId.toString() } });
+    } catch (e) {
+      console.error('Failed to start hero routine:', e);
+    }
+  };
+
+  // Save Hero Plan into User's Reusable Templates Library
+  const handleSaveHeroAsTemplate = async (hero: typeof SUGGESTED_HERO_PLANS[0]) => {
+    setHeroActionPlan(null);
+    setLoading(true);
+    try {
+      const db = await getDatabase();
+      const res = await db.runAsync(
+        'INSERT INTO routines (name, description, day_of_week, is_rest) VALUES (?, ?, -1, 0)',
+        [hero.name, hero.focus]
+      );
+      const newRoutineId = res.lastInsertRowId;
+
+      const allExs = await db.getAllAsync<Exercise>('SELECT id, name FROM exercises');
+      const nameMap = new Map<string, number>();
+      allExs.forEach(e => nameMap.set(e.name.toLowerCase().trim(), e.id!));
+
+      for (let i = 0; i < hero.exercises.length; i++) {
+        const exName = hero.exercises[i].trim();
+        let exId = nameMap.get(exName.toLowerCase());
+        if (!exId) {
+          const match = allExs.find(e => 
+            exName.toLowerCase().includes(e.name.toLowerCase()) || 
+            e.name.toLowerCase().includes(exName.toLowerCase())
+          );
+          if (match && match.id) {
+            exId = match.id;
+          } else {
+            const insRes = await db.runAsync(
+              'INSERT INTO exercises (name, primary_muscle, equipment, image_url, measure_type, instructions) VALUES (?, ?, ?, NULL, ?, ?)',
+              [exName, 'All', 'Barbell', 'reps', '']
+            );
+            exId = insRes.lastInsertRowId;
+          }
+        }
+        await db.runAsync(
+          'INSERT INTO routine_exercises (routine_id, exercise_id, order_index, sets_target, reps_target, rest_seconds) VALUES (?, ?, ?, 4, 10, 90)',
+          [newRoutineId, exId, i]
+        );
+      }
+
+      await loadPlanData();
+      if (Platform.OS !== 'web') {
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+      }
+      setToastTitle(language === 'vi' ? 'Đã lưu mẫu giáo án' : 'Template Saved');
+      setToastSub(language === 'vi' ? `"${hero.name}" đã được thêm vào kho bài tập cá nhân` : `Added "${hero.name}" to your templates`);
+      setToastVisible(true);
+    } catch (e) {
+      console.error('Failed to save hero template:', e);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // Save current day's routine into Template Library
+  const handleSaveDayAsTemplate = async () => {
+    if (!selectedRoutine || selectedExs.length === 0) {
+      Alert.alert(language === 'vi' ? 'Thông báo' : 'Notice', language === 'vi' ? 'Ngày này chưa có bài tập nào để lưu thành mẫu.' : 'No exercises to save.');
+      return;
+    }
+    setLoading(true);
+    try {
+      const db = await getDatabase();
+      const tplName = `${selectedRoutine.name} (Mẫu)`;
+
+      const res = await db.runAsync(
+        'INSERT INTO routines (name, description, day_of_week, is_rest) VALUES (?, ?, -1, 0)',
+        [tplName, selectedRoutine.description || '']
+      );
+      const newTplId = res.lastInsertRowId;
+
+      for (let i = 0; i < selectedExs.length; i++) {
+        const ex = selectedExs[i];
+        await db.runAsync(
+          'INSERT INTO routine_exercises (routine_id, exercise_id, order_index, sets_target, reps_target, rest_seconds) VALUES (?, ?, ?, ?, ?, ?)',
+          [newTplId, ex.exercise_id, i, ex.sets_target || 3, ex.reps_target || 10, ex.rest_seconds || 90]
+        );
+      }
+
+      await loadPlanData();
+      if (Platform.OS !== 'web') {
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+      }
+      setToastTitle(language === 'vi' ? 'Đã lưu vào thư viện' : 'Saved to Library');
+      setToastSub(language === 'vi' ? `Mẫu "${tplName}" đã sẵn sàng trong thư viện` : `Template "${tplName}" is now in your library`);
+      setToastVisible(true);
+    } catch (e) {
+      console.error('Failed to save day as template:', e);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // Delete a template from library
+  const handleDeleteTemplate = async (templateId: number) => {
+    Alert.alert(
+      language === 'vi' ? 'Xóa mẫu giáo án' : 'Delete Template',
+      language === 'vi' ? 'Bạn có chắc chắn muốn xóa mẫu này khỏi thư viện?' : 'Are you sure you want to delete this template?',
+      [
+        { text: t('cancel'), style: 'cancel' },
+        {
+          text: t('delete'),
+          style: 'destructive',
+          onPress: async () => {
+            setLoading(true);
+            try {
+              const db = await getDatabase();
+              await db.runAsync('DELETE FROM routine_exercises WHERE routine_id = ?', [templateId]);
+              await db.runAsync('DELETE FROM routines WHERE id = ?', [templateId]);
+              await loadPlanData();
+            } catch (e) {
+              console.error(e);
+            } finally {
+              setLoading(false);
+            }
+          },
+        },
+      ]
+    );
+  };
   
   // Exercise library and filtering states
   const [allLibraryExercises, setAllLibraryExercises] = useState<Exercise[]>([]);
@@ -523,66 +979,103 @@ export default function Plan() {
           <View style={{ flex: 1 }}>
             <Text style={styles.headerTitle}>{t('plan.title')}</Text>
             <Text style={styles.headerSubtitle}>
-              {activeSegment === 'weekly' ? t('plan.weekly_plan') : t('plan.library_plan')}
+              {mainTab === 'weekly' 
+                ? (language === 'vi' ? 'Lịch tập phân bổ theo ngày trong tuần' : 'Weekly workout split & routines')
+                : mainTab === 'templates'
+                ? (language === 'vi' ? 'Bộ sưu tập giáo án chuyên sâu đề xuất' : 'Curated programs & suggested routines')
+                : (language === 'vi' ? 'Tra cứu kỹ thuật hơn 1,000+ động tác chuẩn' : 'Directory of 1,000+ gym exercises')}
             </Text>
           </View>
         </View>
 
-        {/* Segmented Control */}
-        <View style={{
-          flexDirection: 'row',
-          backgroundColor: '#111111',
-          padding: 4,
-          borderRadius: Radius.button,
-          marginHorizontal: Spacing.md,
-          marginBottom: Spacing.md,
-          borderWidth: 1,
-          borderColor: 'rgba(255, 255, 255, 0.05)',
-        }}>
+        {/* Single-Tier 3-Tab Navigation with Sliding Active Pill */}
+        <View style={styles.segmentContainer}>
+          <Animated.View style={[styles.slidingPill, slidingPillStyle]} />
+
           <TouchableOpacity
-            style={{
-              flex: 1,
-              paddingVertical: 10,
-              alignItems: 'center',
-              backgroundColor: activeSegment === 'weekly' ? 'rgba(255, 255, 255, 0.08)' : 'transparent',
-              borderRadius: Radius.button - 2,
+            style={styles.segmentBtn}
+            onLayout={(e) => {
+              const { x, width } = e.nativeEvent.layout;
+              setTabLayouts((prev) => {
+                if (prev[0]?.x === x && prev[0]?.width === width) return prev;
+                const next = [...prev];
+                next[0] = { x, width };
+                return next;
+              });
             }}
-            onPress={() => setActiveSegment('weekly')}
-            activeOpacity={0.7}
+            onPress={() => {
+              if (Platform.OS !== 'web') {
+                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+              }
+              setMainTab('weekly');
+            }}
+            activeOpacity={0.8}
           >
-            <Text style={{
-              color: activeSegment === 'weekly' ? '#FFFFFF' : '#888888',
-              fontSize: FontSize.xs + 1,
-              fontWeight: '700',
-              letterSpacing: 0.5,
-            }}>
-              {t('plan.weekly_tab')}
+            <Text 
+              style={[styles.segmentBtnText, mainTab === 'weekly' && styles.segmentBtnTextActive]}
+              numberOfLines={1}
+            >
+              {language === 'vi' ? 'Lịch Tuần' : 'Weekly'}
             </Text>
           </TouchableOpacity>
+
           <TouchableOpacity
-            style={{
-              flex: 1,
-              paddingVertical: 10,
-              alignItems: 'center',
-              backgroundColor: activeSegment === 'library' ? 'rgba(255, 255, 255, 0.08)' : 'transparent',
-              borderRadius: Radius.button - 2,
+            style={styles.segmentBtn}
+            onLayout={(e) => {
+              const { x, width } = e.nativeEvent.layout;
+              setTabLayouts((prev) => {
+                if (prev[1]?.x === x && prev[1]?.width === width) return prev;
+                const next = [...prev];
+                next[1] = { x, width };
+                return next;
+              });
             }}
-            onPress={() => setActiveSegment('library')}
-            activeOpacity={0.7}
+            onPress={() => {
+              if (Platform.OS !== 'web') {
+                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+              }
+              setMainTab('templates');
+            }}
+            activeOpacity={0.8}
           >
-            <Text style={{
-              color: activeSegment === 'library' ? '#FFFFFF' : '#888888',
-              fontSize: FontSize.xs + 1,
-              fontWeight: '700',
-              letterSpacing: 0.5,
-            }}>
-              {t('plan.library_tab')}
+            <Text 
+              style={[styles.segmentBtnText, mainTab === 'templates' && styles.segmentBtnTextActive]}
+              numberOfLines={1}
+            >
+              {language === 'vi' ? 'Đề Xuất' : 'Curated'}
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={styles.segmentBtn}
+            onLayout={(e) => {
+              const { x, width } = e.nativeEvent.layout;
+              setTabLayouts((prev) => {
+                if (prev[2]?.x === x && prev[2]?.width === width) return prev;
+                const next = [...prev];
+                next[2] = { x, width };
+                return next;
+              });
+            }}
+            onPress={() => {
+              if (Platform.OS !== 'web') {
+                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+              }
+              setMainTab('exercises');
+            }}
+            activeOpacity={0.8}
+          >
+            <Text 
+              style={[styles.segmentBtnText, mainTab === 'exercises' && styles.segmentBtnTextActive]}
+              numberOfLines={1}
+            >
+              {language === 'vi' ? 'Thư Viện' : 'Exercises'}
             </Text>
           </TouchableOpacity>
         </View>
 
-        {/* Calendar Strip */}
-        {activeSegment === 'weekly' && (
+        {/* Slim Vertical Pill Calendar Strip (T2 -> CN) */}
+        {mainTab === 'weekly' && (
           <View style={styles.calendarStrip}>
               {DAYS_OF_WEEK.map((dayName, idx) => {
                 const isSelected = selectedDay === idx;
@@ -597,14 +1090,16 @@ export default function Plan() {
                     style={[
                       styles.calendarDay,
                       isSelected && styles.calendarDaySelected,
-                      isToday && styles.calendarDayToday,
                     ]}
                     onPress={() => {
+                      if (Platform.OS !== 'web') {
+                        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+                      }
                       setSelectedDay(idx);
                       globalSelectedDay = idx;
                       setSelectedTemplateId(null);
                     }}
-                    activeOpacity={0.7}
+                    activeOpacity={0.8}
                   >
                     <Text
                       style={[
@@ -618,11 +1113,11 @@ export default function Plan() {
                     
                     <View style={styles.statusDotContainer}>
                       {isCompleted ? (
-                        <Check size={12} color={isSelected ? '#050505' : '#FFFFFF'} strokeWidth={3} />
+                        <Check size={11} color={isSelected ? '#050506' : '#FFFFFF'} strokeWidth={3} />
                       ) : isRest ? (
                         <View style={[styles.restDot, isSelected && styles.restDotSelected]} />
                       ) : (
-                        <Dumbbell size={10} color={isSelected ? '#050505' : Colors.textTertiary} />
+                        <Dumbbell size={10} color={isSelected ? '#050506' : '#71717A'} />
                       )}
                     </View>
                   </TouchableOpacity>
@@ -633,102 +1128,86 @@ export default function Plan() {
 
         {/* Animated main scroll content */}
         <Animated.View style={[{ flex: 1 }, animatedContentStyle]}>
-          {activeSegment === 'weekly' ? (
+          {mainTab === 'weekly' ? (
             <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
               {selectedRoutine && (
                 <CoreCard style={styles.detailCard}>
-                  <View style={styles.cardHeader}>
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                      <View style={styles.badge}>
-                        <Text style={styles.badgeText}>
-                          {isSelectedRest ? t('plan.recovery_badge') : t('plan.workout_badge')}
+                  {/* Single Clean Header: Routine Name & ••• Menu Button */}
+                  <View style={styles.cardHeaderCleanRow}>
+                    <View style={{ flex: 1, paddingRight: 10 }}>
+                      <Text style={styles.routineTitleClean} numberOfLines={1}>
+                        {selectedRoutine.name
+                          ? translateRoutineName(selectedRoutine.name, language)
+                          : (language === 'vi' ? `Buổi Tập ${DAYS_OF_WEEK[selectedDay]}` : `${DAYS_OF_WEEK[selectedDay]} Workout`)}
+                      </Text>
+                      {/* Single clean text summary line */}
+                      {!isSelectedRest && (
+                        <Text style={styles.routineSummaryLineClean}>
+                          {selectedExs.length} {language === 'vi' ? 'bài tập' : 'exercises'} • {selectedExs.reduce((acc, ex) => acc + (ex.sets_target || 3), 0)} {language === 'vi' ? 'hiệp' : 'sets'} • ~{Math.max(15, selectedExs.length * 10)} phút • {selectedExs.length * 55 + 120} kcal
                         </Text>
-                      </View>
-                      {isTodaySelected && (
-                        <View style={styles.todayBadge}>
-                          <Text style={styles.todayBadgeText}>{t('plan.today_badge')}</Text>
-                        </View>
                       )}
                     </View>
-                  </View>
 
-                  <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: Spacing.sm, marginBottom: selectedRoutine.description ? 0 : Spacing.md }}>
-                    <Text style={[styles.routineName, { flexShrink: 1 }]} numberOfLines={2}>
-                      {selectedRoutine.name === translateRoutineName(selectedRoutine.name, language) ? selectedRoutine.name : translateRoutineName(selectedRoutine.name, language)}
-                    </Text>
-                    <TouchableOpacity 
+                    {/* Consolidated ••• Actions Menu Button */}
+                    <TouchableOpacity
+                      style={styles.moreActionsBtn}
                       onPress={() => {
-                        setRenameValue(selectedRoutine.name);
-                        setRenameModalVisible(true);
+                        if (Platform.OS !== 'web') {
+                          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+                        }
+                        setDayActionsSheetVisible(true);
                       }}
-                      style={{ marginLeft: 12, padding: 4 }}
-                      hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                      hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+                      activeOpacity={0.7}
                     >
-                      <PencilLine size={18} color={Colors.textTertiary} />
+                      <MoreVertical size={18} color="#A1A1AA" />
                     </TouchableOpacity>
                   </View>
-                  {selectedRoutine.description ? (
-                    <Text style={styles.routineDesc}>{translateRoutineDesc(selectedRoutine.description, language)}</Text>
-                  ) : null}
 
-                  {/* Hàng hành động quản lý lịch tập */}
-                  <View style={styles.routineActionsRow}>
-                    <TouchableOpacity onPress={handleToggleRestDay} style={styles.actionBtn}>
-                      <Text style={styles.actionBtnText}>
-                        {isSelectedRest ? t('plan.set_workout_day') : t('plan.set_rest_day')}
+                  {/* Muscle Tags */}
+                  {!isSelectedRest && (() => {
+                    const uniqueMuscles = Array.from(new Set(selectedExs.map(ex => ex.primary_muscle)));
+                    if (uniqueMuscles.length === 0) return null;
+                    return (
+                      <View style={styles.muscleChipsCleanContainer}>
+                        {uniqueMuscles.map(m => (
+                          <View key={m} style={styles.muscleChipClean}>
+                            <Text style={styles.muscleChipCleanText}>{t(m) || m}</Text>
+                          </View>
+                        ))}
+                      </View>
+                    );
+                  })()}
+
+                  {/* Primary Action Button: Platinum White ▶ Bắt đầu buổi tập */}
+                  {!isSelectedRest && selectedExs.length > 0 && (
+                    <TouchableOpacity
+                      style={styles.startWorkoutPillBtn}
+                      onPress={() =>
+                        router.push({
+                          pathname: '/active-workout',
+                          params: { routineId: selectedRoutine.id },
+                        })
+                      }
+                      activeOpacity={0.85}
+                    >
+                      <Play size={14} color="#09090B" fill="#09090B" style={{ marginRight: 8 }} />
+                      <Text style={styles.startWorkoutPillBtnText}>
+                        {language === 'vi' ? 'Bắt đầu buổi tập' : 'Start Workout'}
                       </Text>
                     </TouchableOpacity>
-                    {!isSelectedRest && (
-                      <TouchableOpacity onPress={() => setCopyModalVisible(true)} style={styles.actionBtn}>
-                        <Text style={styles.actionBtnText}>{t('plan.copy_routine')}</Text>
-                      </TouchableOpacity>
-                    )}
-                  </View>
+                  )}
 
                   {isSelectedRest ? (
                     <View style={styles.restMessage}>
-                      {/* Visual Recovery Dashboard Panel */}
-                      <View style={styles.recoveryCard}>
-                        <View style={styles.recoveryCardHeader}>
-                          <MaterialCommunityIcons name="heart-pulse" size={18} color={Colors.gold} style={{ marginRight: 8 }} />
-                          <Text style={styles.recoveryCardTitle}>{t('progress.recovery_strategy_title')}</Text>
-                        </View>
-                        <Text style={styles.recoveryCardDesc}>
-                          {t('progress.recovery_strategy_desc')}
+                      <View style={{ alignItems: 'center', paddingTop: 10, paddingBottom: 14 }}>
+                        <Moon size={28} color="rgba(255, 255, 255, 0.35)" style={{ marginBottom: 10 }} />
+                        <Text style={{ color: '#FFFFFF', fontSize: 16, fontWeight: '700', marginBottom: 4 }}>
+                          {language === 'vi' ? 'Hôm nay là ngày nghỉ' : 'Today is a rest day'}
                         </Text>
-
-                        {/* Checklist Items */}
-                        <View style={styles.recoveryList}>
-                          <View style={styles.recoveryItem}>
-                            <View style={styles.recoveryIconWrapper}>
-                              <MaterialCommunityIcons name="sleep" size={14} color="#FFFFFF" />
-                            </View>
-                            <View style={styles.recoveryItemContent}>
-                              <Text style={styles.recoveryItemTitle}>{t('progress.recovery_sleep_title')}</Text>
-                              <Text style={styles.recoveryItemSub}>{t('progress.recovery_sleep_desc')}</Text>
-                            </View>
-                          </View>
-
-                          <View style={styles.recoveryItem}>
-                            <View style={styles.recoveryIconWrapper}>
-                              <MaterialCommunityIcons name="silverware-fork-knife" size={14} color="#FFFFFF" />
-                            </View>
-                            <View style={styles.recoveryItemContent}>
-                              <Text style={styles.recoveryItemTitle}>{t('progress.recovery_nutrition_title')}</Text>
-                              <Text style={styles.recoveryItemSub}>{t('progress.recovery_nutrition_desc')}</Text>
-                            </View>
-                          </View>
-
-                          <View style={styles.recoveryItem}>
-                            <View style={styles.recoveryIconWrapper}>
-                              <MaterialCommunityIcons name="yoga" size={14} color="#FFFFFF" />
-                            </View>
-                            <View style={styles.recoveryItemContent}>
-                              <Text style={styles.recoveryItemTitle}>{t('progress.recovery_stretching_title')}</Text>
-                              <Text style={styles.recoveryItemSub}>{t('progress.recovery_stretching_desc')}</Text>
-                            </View>
-                          </View>
-                        </View>
+                        <Text style={{ color: '#8E8E93', fontSize: 13, textAlign: 'center' }}>
+                          {language === 'vi' ? 'Nghỉ ngơi và hồi phục cơ bắp tối ưu' : 'Rest and recover for your next session'}
+                        </Text>
                       </View>
                       
                       <View style={styles.restActionsRow}>
@@ -737,8 +1216,15 @@ export default function Plan() {
                            onPress={() => setAddExerciseModalVisible(true)}
                            activeOpacity={0.75}
                         >
-                           <Plus size={16} color="#FFFFFF" strokeWidth={2.5} style={{ marginRight: 6 }} />
-                           <Text style={styles.addRoutineTextOutline}>{t('plan.add_exercise_direct')}</Text>
+                           <Plus size={14} color="#FFFFFF" strokeWidth={2.5} />
+                           <Text 
+                             style={styles.addRoutineTextOutline} 
+                             numberOfLines={1} 
+                             adjustsFontSizeToFit 
+                             minimumFontScale={0.75}
+                           >
+                             {t('plan.add_exercise_direct')}
+                           </Text>
                         </TouchableOpacity>
 
                         <TouchableOpacity 
@@ -746,150 +1232,460 @@ export default function Plan() {
                            onPress={() => router.push({ pathname: '/add-routine', params: { dayOfWeek: selectedDay.toString() } })}
                            activeOpacity={0.75}
                         >
-                           <Plus size={16} color="#050505" strokeWidth={3} style={{ marginRight: 6 }} />
-                           <Text style={styles.addRoutineText}>{t('plan.design_routine')}</Text>
+                           <Plus size={14} color="#050505" strokeWidth={2.5} />
+                           <Text 
+                             style={styles.addRoutineText} 
+                             numberOfLines={1} 
+                             adjustsFontSizeToFit 
+                             minimumFontScale={0.75}
+                           >
+                             {t('plan.design_routine')}
+                           </Text>
                         </TouchableOpacity>
                       </View>
                     </View>
-                  ) : (() => {
-                    const uniqueMuscles = Array.from(new Set(selectedExs.map(ex => ex.primary_muscle)));
-                    const totalSetsCount = selectedExs.reduce((acc, ex) => acc + (ex.sets_target || 3), 0);
-                    const estDuration = selectedExs.length * 12;
-                    const uniqueEquip = Array.from(new Set(selectedExs.map(ex => ex.equipment || 'Full Gym')));
-                    
-                    return (
-                      <View style={styles.exercisesList}>
-                        {/* Target Muscles Chips */}
-                        {uniqueMuscles.length > 0 && (
-                          <View style={styles.muscleChipsContainer}>
-                            {uniqueMuscles.map(m => (
-                              <View key={m} style={styles.muscleChip}>
-                                <Text style={styles.muscleChipText}>{t(m)}</Text>
-                              </View>
-                            ))}
-                          </View>
-                        )}
-
-                        {/* Routine Summary Strip */}
-                        <View style={styles.routineSummaryStrip}>
-                          <View style={styles.summaryItem}>
-                            <Clock size={12} color={Colors.textSecondary} style={{ marginRight: 6 }} />
-                            <Text style={styles.summaryItemText}>{estDuration} {t('workout.mins_short')}</Text>
-                          </View>
-                          <View style={styles.summaryDivider} />
-                          <View style={styles.summaryItem}>
-                            <Award size={12} color={Colors.textSecondary} style={{ marginRight: 6 }} />
-                            <Text style={styles.summaryItemText}>{totalSetsCount} {t('workout.sets_short')}</Text>
-                          </View>
-                          <View style={styles.summaryDivider} />
-                          <View style={styles.summaryItem}>
-                            <Dumbbell size={12} color={Colors.textSecondary} style={{ marginRight: 6 }} />
-                            <Text style={styles.summaryItemText} numberOfLines={1}>
-                              {uniqueEquip.map(eq => t(eq)).slice(0, 1).join(', ')}
-                            </Text>
-                          </View>
-                        </View>
-
-                        <View style={styles.listHeaderRow}>
-                           <Text style={styles.listHeader}>{t('exercises').toUpperCase()} ({selectedExs.length})</Text>
-                           <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                             <TouchableOpacity 
-                                style={[styles.editRoutineBtn, { marginRight: Spacing.md }]}
-                                onPress={() => router.push({ pathname: '/add-routine', params: { dayOfWeek: selectedDay.toString(), routineId: selectedRoutine.id } })}
-                             >
-                                <Text style={styles.editRoutineText}>{t('edit')}</Text>
-                             </TouchableOpacity>
-                             <TouchableOpacity 
-                                style={styles.editRoutineBtn}
-                                onPress={handleDeleteRoutine}
-                             >
-                                <Text style={[styles.editRoutineText, { color: '#FF6B6B' }]}>{t('delete')}</Text>
-                             </TouchableOpacity>
-                           </View>
-                        </View>
-
-                        {selectedExs.map((ex, idx) => (
-                          <Animated.View
-                            key={ex.id || idx}
-                            entering={FadeIn.duration(250)}
-                            exiting={FadeOut.duration(250)}
-                            layout={LinearTransition.duration(280)}
-                          >
-                            <SwipeableRow
-                              onSwap={() => handleOpenSwapModal(ex)}
-                              onRemove={() => handleRemoveExercise(ex)}
-                              onEdit={() => {
-                                setEditExercise(ex);
-                                setEditSets((ex.sets_target || 3).toString());
-                                setEditReps((ex.reps_target || 10).toString());
-                                setEditRest((ex.rest_seconds || 90).toString());
-                                setEditModalVisible(true);
-                              }}
-                              swapLabel={t('common.swap')}
-                              removeLabel={t('delete')}
-                              editLabel={t('edit')}
-                            >
-                              <TouchableOpacity
-                                 style={styles.exCard}
-                                 onPress={() => setExerciseDetailId(ex.exercise_id)}
-                                 activeOpacity={0.8}
-                               >
-                                <Animated.View key={ex.exercise_id} entering={FadeIn.duration(300)} style={{ width: '100%' }}>
-                                  <View style={styles.exCardHeader}>
-                                    <View style={styles.exCardIndexCircle}>
-                                      <Text style={styles.exCardIndexText}>{idx + 1}</Text>
-                                    </View>
-                                    <View style={styles.exCardTitleBlock}>
-                                      <Text style={styles.exCardName}>{translateExerciseName(ex.exercise_name, language) || t('workout.unnamed_exercise')}</Text>
-                                      <Text style={styles.exCardMuscle}>{t(ex.primary_muscle) || t('workout.general_muscle')}</Text>
-                                    </View>
-                                    <ChevronRight size={16} color={Colors.textTertiary} />
-                                  </View>
-                                  
-                                  <View style={styles.exCardFooter}>
-                                    <View style={styles.exCardStat}>
-                                      <Award size={12} color={Colors.textSecondary} style={{ marginRight: 4 }} />
-                                      <Text style={styles.exCardStatText}>
-                                        {t('workout.sets_reps_pattern', { sets: ex.sets_target || 3, reps: ex.reps_target || 10 })}
-                                      </Text>
-                                    </View>
-                                    <View style={styles.exCardStat}>
-                                      <Timer size={12} color={Colors.textSecondary} style={{ marginRight: 4 }} />
-                                      <Text style={styles.exCardStatText}>
-                                        {t('workout.rest_seconds_pattern', { seconds: ex.rest_seconds || 90 })}
-                                      </Text>
-                                    </View>
-                                  </View>
-                                </Animated.View>
-                              </TouchableOpacity>
-                            </SwipeableRow>
-                          </Animated.View>
-                        ))}
-
-                        <TouchableOpacity 
-                          style={styles.addExerciseBtnInline}
-                          onPress={() => setAddExerciseModalVisible(true)}
+                  ) : (
+                    <View style={{ marginTop: selectedExs.length > 0 ? Spacing.sm : 0 }}>
+                      {/* Clean flat exercise rows separated by subtle line */}
+                      {selectedExs.map((ex, idx) => (
+                        <TouchableOpacity
+                          key={ex.id || idx}
+                          style={styles.cleanExRow}
+                          onPress={() => setExerciseDetailId(ex.exercise_id)}
                           activeOpacity={0.7}
                         >
-                          <Plus size={16} color={Colors.textSecondary} strokeWidth={2.5} />
-                          <Text style={styles.addExerciseBtnInlineText}>{t('plan.add_exercise_direct')}</Text>
+                          <View style={styles.cleanExIndexBox}>
+                            <Text style={styles.cleanExIndexText}>{idx + 1}</Text>
+                          </View>
+                          <View style={{ flex: 1, paddingRight: 8 }}>
+                            <Text style={styles.cleanExName} numberOfLines={1}>
+                              {translateExerciseName(ex.exercise_name, language) || t('workout.unnamed_exercise')}
+                            </Text>
+                            <Text style={styles.cleanExMeta}>
+                              {t(ex.primary_muscle) || 'Muscle'} • {ex.sets_target || 3} hiệp × {ex.reps_target || 10} lần • Nghỉ {ex.rest_seconds || 90}s
+                            </Text>
+                          </View>
+                          <ChevronRight size={16} color="#71717A" />
                         </TouchableOpacity>
+                      ))}
 
-                        <PrimaryButton
-                          title={t('start_workout')}
-                          onPress={() =>
-                            router.push({
-                              pathname: '/active-workout',
-                              params: { routineId: selectedRoutine.id },
-                            })
-                          }
-                          style={styles.startBtn}
-                        />
-                      </View>
-                    );
-                  })()}
+                      {/* Add exercise inline button */}
+                      <TouchableOpacity 
+                        style={styles.addExerciseBtnClean}
+                        onPress={() => setAddExerciseModalVisible(true)}
+                        activeOpacity={0.7}
+                      >
+                        <Plus size={15} color="#A1A1AA" strokeWidth={2.5} style={{ marginRight: 6 }} />
+                        <Text style={styles.addExerciseBtnCleanText}>{t('plan.add_exercise_direct')}</Text>
+                      </TouchableOpacity>
+                    </View>
+                  )}
                 </CoreCard>
               )}
+            </ScrollView>
+          ) : mainTab === 'templates' ? (
+            <ScrollView 
+              contentContainerStyle={{ paddingBottom: 130 }} 
+              showsVerticalScrollIndicator={false}
+            >
+              {/* Header Action Bar */}
+              <View style={{ marginTop: 12, marginBottom: 12, paddingHorizontal: Spacing.md, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                <Text style={{ color: '#71717A', fontSize: 12, fontWeight: '800', letterSpacing: 0.8, textTransform: 'uppercase' }}>
+                  {language === 'vi' ? 'GỢI Ý TẬP LUYỆN' : 'CURATED PROGRAMS'}
+                </Text>
+
+                <TouchableOpacity
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 6,
+                    paddingHorizontal: 14,
+                    height: 34,
+                    borderRadius: 17,
+                    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+                    borderWidth: 1,
+                    borderColor: 'rgba(255, 255, 255, 0.12)',
+                  }}
+                  onPress={() => router.push('/new-plan')}
+                  activeOpacity={0.75}
+                >
+                  <PencilLine size={13} color="#FFFFFF" />
+                  <Text style={{ color: '#FFFFFF', fontSize: 12, fontWeight: '700' }}>
+                    {language === 'vi' ? 'Thiết Kế Mới' : 'Custom Builder'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+
+              {/* Horizontal Hero Card Carousel (Identical to Homepage Dimensions) */}
+              {(() => {
+                const snapToOffsets = SUGGESTED_HERO_PLANS.map((_, i) => i * (HERO_CARD_WIDTH + HERO_CARD_GAP));
+
+                const handleCarouselScroll = (e: any) => {
+                  const offsetX = e.nativeEvent.contentOffset.x;
+                  const index = Math.round(offsetX / (HERO_CARD_WIDTH + HERO_CARD_GAP));
+                  const clamped = Math.max(0, Math.min(index, SUGGESTED_HERO_PLANS.length - 1));
+                  if (clamped !== selectedSuggestedIdx) {
+                    setSelectedSuggestedIdx(clamped);
+                    if (Platform.OS !== 'web') {
+                      Haptics.selectionAsync().catch(() => {});
+                    }
+                  }
+                };
+
+                return (
+                  <View>
+                    <ScrollView
+                      ref={suggestedScrollRef}
+                      horizontal
+                      showsHorizontalScrollIndicator={false}
+                      snapToOffsets={snapToOffsets}
+                      decelerationRate="fast"
+                      scrollEventThrottle={16}
+                      onScroll={handleCarouselScroll}
+                      onMomentumScrollEnd={handleCarouselScroll}
+                      contentContainerStyle={{
+                        paddingHorizontal: HERO_CARD_SPACER,
+                        paddingVertical: 10,
+                        gap: HERO_CARD_GAP,
+                      }}
+                    >
+                      {SUGGESTED_HERO_PLANS.map((hero, idx) => {
+                        const isSelected = idx === selectedSuggestedIdx;
+
+                        return (
+                          <TouchableOpacity
+                            key={hero.id}
+                            activeOpacity={0.9}
+                            onPress={() => {
+                              setSelectedSuggestedIdx(idx);
+                              suggestedScrollRef.current?.scrollTo({
+                                x: idx * (HERO_CARD_WIDTH + HERO_CARD_GAP),
+                                animated: true,
+                              });
+                              setHeroActionPlan(hero);
+                            }}
+                            style={{
+                              width: HERO_CARD_WIDTH,
+                              height: HERO_CARD_HEIGHT,
+                              borderRadius: 28,
+                              backgroundColor: '#0F1014',
+                              borderWidth: 1,
+                              borderColor: isSelected ? 'rgba(255, 255, 255, 0.22)' : 'rgba(255, 255, 255, 0.08)',
+                              padding: 24,
+                              justifyContent: 'space-between',
+                              overflow: 'hidden',
+                              shadowColor: '#000',
+                              shadowOffset: { width: 0, height: 6 },
+                              shadowOpacity: 0.35,
+                              shadowRadius: 10,
+                              elevation: 8,
+                            }}
+                          >
+                            {/* Background Image matching homepage */}
+                            <ExpoImage
+                              source={hero.bgImage}
+                              style={[StyleSheet.absoluteFill, { opacity: 0.9 }]}
+                              contentFit="cover"
+                            />
+
+                            {/* Dark Overlay matching homepage - Fades up from solid black at bottom */}
+                            <LinearGradient
+                              colors={['rgba(0, 0, 0, 0.05)', 'rgba(0, 0, 0, 0.4)', 'rgba(0, 0, 0, 0.88)', '#0B0B0C']}
+                              locations={[0, 0.35, 0.7, 1.0]}
+                              style={StyleSheet.absoluteFill}
+                            />
+
+                            {/* Top Row: Tag badge on left & Duration on right matching Homepage */}
+                            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                              <View style={{
+                                backgroundColor: isSelected ? '#FFFFFF' : 'rgba(0, 0, 0, 0.55)',
+                                borderRadius: 6,
+                                paddingHorizontal: 8,
+                                paddingVertical: 3,
+                                borderWidth: isSelected ? 0 : 0.5,
+                                borderColor: 'rgba(255, 255, 255, 0.2)',
+                              }}>
+                                <Text style={{
+                                  color: isSelected ? '#000000' : 'rgba(255, 255, 255, 0.85)',
+                                  fontSize: 9,
+                                  fontWeight: '900',
+                                  letterSpacing: 0.8,
+                                }}>
+                                  {(language === 'vi' ? hero.tag : hero.tagEn).toUpperCase()}
+                                </Text>
+                              </View>
+
+                              <View style={{
+                                backgroundColor: '#000000',
+                                borderRadius: 6,
+                                paddingHorizontal: 8,
+                                paddingVertical: 3,
+                                borderWidth: 0.5,
+                                borderColor: 'rgba(255, 255, 255, 0.4)',
+                              }}>
+                                <Text style={{
+                                  color: '#FFFFFF',
+                                  fontSize: 9,
+                                  fontWeight: '900',
+                                  letterSpacing: 0.8,
+                                }}>
+                                  {(language === 'vi' ? hero.duration : hero.durationEn).toUpperCase()}
+                                </Text>
+                              </View>
+                            </View>
+
+                            {/* Bottom Info Stack: Title, Specs, Subtitle & Interactive Pill matching Homepage */}
+                            <View>
+                              <Text
+                                style={{
+                                  color: '#FFFFFF',
+                                  fontSize: 22,
+                                  fontWeight: '900',
+                                  textTransform: 'uppercase',
+                                  letterSpacing: -0.4,
+                                }}
+                                numberOfLines={1}
+                              >
+                                {language === 'vi' ? hero.name : hero.nameEn}
+                              </Text>
+
+                              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 8 }}>
+                                <Text style={{ color: '#A3A3A3', fontSize: 13, fontWeight: '700' }}>
+                                  {hero.exCount} {language === 'vi' ? 'bài tập' : 'exercises'}
+                                </Text>
+                                <View style={{ width: 4, height: 4, borderRadius: 2, backgroundColor: 'rgba(255,255,255,0.25)' }} />
+                                <Text style={{ color: '#38BDF8', fontSize: 13, fontWeight: '700' }}>
+                                  {language === 'vi' ? 'Tiêu chuẩn' : 'Standard'}
+                                </Text>
+                              </View>
+
+                              <Text
+                                style={{
+                                  color: '#8E8E93',
+                                  fontSize: 11.5,
+                                  fontWeight: '600',
+                                  marginTop: 6,
+                                  lineHeight: 16,
+                                }}
+                                numberOfLines={2}
+                              >
+                                {language === 'vi' ? hero.focus : hero.focusEn}
+                              </Text>
+
+                              {/* Interactive Action Pill on Card */}
+                              <View style={{
+                                flexDirection: 'row',
+                                alignItems: 'center',
+                                gap: 6,
+                                backgroundColor: isSelected ? '#FFFFFF' : 'rgba(255, 255, 255, 0.14)',
+                                paddingHorizontal: 12,
+                                paddingVertical: 6,
+                                borderRadius: 20,
+                                marginTop: 10,
+                                alignSelf: 'flex-start',
+                              }}>
+                                <Play size={10} color={isSelected ? '#050506' : '#FFFFFF'} fill={isSelected ? '#050506' : '#FFFFFF'} />
+                                <Text style={{
+                                  color: isSelected ? '#050506' : '#FFFFFF',
+                                  fontSize: 11,
+                                  fontWeight: '800',
+                                  letterSpacing: 0.3,
+                                }}>
+                                  {language === 'vi' ? 'Tập Ngay hoặc Lưu' : 'Train or Save'}
+                                </Text>
+                              </View>
+                            </View>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </ScrollView>
+
+                    {/* Pagination Indicators */}
+                    <View style={{ flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 6, marginTop: 12, marginBottom: 18 }}>
+                      {SUGGESTED_HERO_PLANS.map((_, i) => (
+                        <TouchableOpacity
+                          key={i}
+                          onPress={() => {
+                            setSelectedSuggestedIdx(i);
+                            suggestedScrollRef.current?.scrollTo({
+                              x: i * (HERO_CARD_WIDTH + HERO_CARD_GAP),
+                              animated: true,
+                            });
+                          }}
+                          style={{
+                            width: i === selectedSuggestedIdx ? 22 : 6,
+                            height: 6,
+                            borderRadius: 3,
+                            backgroundColor: i === selectedSuggestedIdx ? '#FFFFFF' : 'rgba(255, 255, 255, 0.2)',
+                          }}
+                        />
+                      ))}
+                    </View>
+                  </View>
+                );
+              })()}
+
+              {/* Detailed Exercises & Action Container - Synchronized in real time with swiping */}
+              {(() => {
+                const activeHero = SUGGESTED_HERO_PLANS[selectedSuggestedIdx] || SUGGESTED_HERO_PLANS[0];
+
+                return (
+                  <View style={{ paddingHorizontal: Spacing.md }}>
+                    <Animated.View 
+                      key={activeHero.id}
+                      entering={FadeIn.duration(200)}
+                      style={{
+                        backgroundColor: '#111216',
+                        borderRadius: 24,
+                        borderWidth: 1,
+                        borderColor: 'rgba(255, 255, 255, 0.08)',
+                        padding: 18,
+                      }}
+                    >
+                      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+                        <Text style={{ color: '#8E8E93', fontSize: 11, fontWeight: '800', letterSpacing: 0.8, textTransform: 'uppercase', flexShrink: 1 }}>
+                          {language === 'vi' ? 'DANH SÁCH BÀI TẬP' : 'EXERCISE LIST'}
+                        </Text>
+                        <Text style={{ color: '#38BDF8', fontSize: 12, fontWeight: '700', marginLeft: 12 }}>
+                          {activeHero.exCount} {language === 'vi' ? 'bài' : 'exercises'}
+                        </Text>
+                      </View>
+
+                      {/* Exercise Rows */}
+                      <View style={{ gap: 8 }}>
+                        {activeHero.exercises.map((exName, exIdx) => (
+                          <View
+                            key={exIdx}
+                            style={{
+                              flexDirection: 'row',
+                              alignItems: 'center',
+                              backgroundColor: 'rgba(255, 255, 255, 0.04)',
+                              borderRadius: 14,
+                              paddingVertical: 11,
+                              paddingHorizontal: 12,
+                              borderWidth: 1,
+                              borderColor: 'rgba(255, 255, 255, 0.05)',
+                            }}
+                          >
+                            <View style={{
+                              width: 22,
+                              height: 22,
+                              borderRadius: 11,
+                              backgroundColor: 'rgba(255, 255, 255, 0.08)',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              marginRight: 10,
+                            }}>
+                              <Text style={{ color: '#A1A1AA', fontSize: 11, fontWeight: '700' }}>
+                                {exIdx + 1}
+                              </Text>
+                            </View>
+                            <Text style={{ color: '#FFFFFF', fontSize: 13, fontWeight: '600', flex: 1 }} numberOfLines={1}>
+                              {exName}
+                            </Text>
+                            <ChevronRight size={14} color="#71717A" />
+                          </View>
+                        ))}
+                      </View>
+
+                      {/* Action CTA Buttons */}
+                      <View style={{ marginTop: 18, gap: 10 }}>
+                        {/* Primary CTA: Bắt Đầu Tập Ngay */}
+                        <TouchableOpacity
+                          style={{
+                            backgroundColor: '#FFFFFF',
+                            borderRadius: 14,
+                            height: 50,
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            gap: 8,
+                            shadowColor: '#000',
+                            shadowOffset: { width: 0, height: 4 },
+                            shadowOpacity: 0.28,
+                            shadowRadius: 8,
+                            elevation: 5,
+                          }}
+                          onPress={() => handleStartHeroNow(activeHero)}
+                          activeOpacity={0.85}
+                        >
+                          <Play size={17} color="#050506" fill="#050506" style={{ marginLeft: 2 }} />
+                          <Text style={{ color: '#050506', fontSize: 14.5, fontWeight: '900', letterSpacing: -0.2 }}>
+                            {language === 'vi' ? 'Bắt Đầu Tập Ngay' : 'Start Workout Now'}
+                          </Text>
+                        </TouchableOpacity>
+
+                        {/* Secondary Actions Row: Lưu vào lịch tuần + Lưu mẫu riêng */}
+                        <View style={{ flexDirection: 'row', gap: 10 }}>
+                          <TouchableOpacity
+                            style={{
+                              flex: 1,
+                              backgroundColor: 'rgba(255, 255, 255, 0.08)',
+                              borderRadius: 14,
+                              height: 44,
+                              flexDirection: 'row',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              gap: 6,
+                              borderWidth: 1,
+                              borderColor: 'rgba(255, 255, 255, 0.12)',
+                            }}
+                            onPress={() => setHeroToApply(activeHero)}
+                            activeOpacity={0.8}
+                          >
+                            <Calendar size={14} color="#38BDF8" />
+                            <Text style={{ color: '#FFFFFF', fontSize: 13, fontWeight: '700' }}>
+                              {language === 'vi' ? 'Lưu Vào Lịch' : 'Assign to Split'}
+                            </Text>
+                          </TouchableOpacity>
+
+                          <TouchableOpacity
+                            style={{
+                              flex: 1,
+                              backgroundColor: 'rgba(255, 255, 255, 0.05)',
+                              borderRadius: 14,
+                              height: 44,
+                              flexDirection: 'row',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              gap: 6,
+                              borderWidth: 1,
+                              borderColor: 'rgba(255, 255, 255, 0.08)',
+                            }}
+                            onPress={() => handleSaveHeroAsTemplate(activeHero)}
+                            activeOpacity={0.8}
+                          >
+                            <FolderPlus size={14} color="#A1A1AA" />
+                            <Text style={{ color: '#A1A1AA', fontSize: 13, fontWeight: '700' }}>
+                              {language === 'vi' ? 'Lưu Mẫu Riêng' : 'Save Template'}
+                            </Text>
+                          </TouchableOpacity>
+                        </View>
+
+                        <TouchableOpacity
+                          style={{
+                            backgroundColor: 'transparent',
+                            borderRadius: 12,
+                            height: 36,
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            gap: 6,
+                            marginTop: 2,
+                          }}
+                          onPress={() => router.push('/new-plan')}
+                          activeOpacity={0.7}
+                        >
+                          <PencilLine size={13} color="#71717A" />
+                          <Text style={{ color: '#71717A', fontSize: 12, fontWeight: '600' }}>
+                            {language === 'vi' ? 'Tùy biến giáo án này trong trình thiết kế' : 'Customize in Athletic Split Builder'}
+                          </Text>
+                        </TouchableOpacity>
+                      </View>
+                    </Animated.View>
+                  </View>
+                );
+              })()}
             </ScrollView>
           ) : (
             <FlatList
@@ -921,12 +1717,12 @@ export default function Plan() {
                     <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: Spacing.sm }} contentContainerStyle={{ gap: 8 }}>
                       <TouchableOpacity
                         style={[
-                          { paddingHorizontal: 16, paddingVertical: 11, borderRadius: 20, backgroundColor: 'rgba(255,255,255,0.04)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.06)' },
-                          selectedMuscle === null && { backgroundColor: '#FFFFFF', borderColor: '#FFFFFF' }
+                          { paddingHorizontal: 16, paddingVertical: 10, borderRadius: 20, backgroundColor: 'rgba(255,255,255,0.04)' },
+                          selectedMuscle === null && { backgroundColor: '#FFFFFF', shadowColor: '#FFFFFF', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.15, shadowRadius: 6, elevation: 3 }
                         ]}
                         onPress={() => setSelectedMuscle(null)}
                       >
-                        <Text style={[{ color: '#888888', fontSize: 13, fontWeight: '600' }, selectedMuscle === null && { color: '#050505', fontWeight: '700' }]}>
+                        <Text style={[{ color: '#8E8E93', fontSize: 13, fontWeight: '600' }, selectedMuscle === null && { color: '#050506', fontWeight: '800' }]}>
                           {language === 'vi' ? 'Tất cả cơ' : 'All Muscles'}
                         </Text>
                       </TouchableOpacity>
@@ -934,12 +1730,12 @@ export default function Plan() {
                         <TouchableOpacity
                           key={muscle}
                           style={[
-                            { paddingHorizontal: 16, paddingVertical: 11, borderRadius: 20, backgroundColor: 'rgba(255,255,255,0.04)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.06)' },
-                            selectedMuscle === muscle && { backgroundColor: '#FFFFFF', borderColor: '#FFFFFF' }
+                            { paddingHorizontal: 16, paddingVertical: 10, borderRadius: 20, backgroundColor: 'rgba(255,255,255,0.04)' },
+                            selectedMuscle === muscle && { backgroundColor: '#FFFFFF', shadowColor: '#FFFFFF', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.15, shadowRadius: 6, elevation: 3 }
                           ]}
                           onPress={() => setSelectedMuscle(muscle)}
                         >
-                          <Text style={[{ color: '#888888', fontSize: 13, fontWeight: '600' }, selectedMuscle === muscle && { color: '#050505', fontWeight: '700' }]}>
+                          <Text style={[{ color: '#8E8E93', fontSize: 13, fontWeight: '600' }, selectedMuscle === muscle && { color: '#050506', fontWeight: '800' }]}>
                             {t(muscle)}
                           </Text>
                         </TouchableOpacity>
@@ -950,12 +1746,12 @@ export default function Plan() {
                     <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: Spacing.md }} contentContainerStyle={{ gap: 8 }}>
                       <TouchableOpacity
                         style={[
-                          { paddingHorizontal: 16, paddingVertical: 11, borderRadius: 20, backgroundColor: 'rgba(255,255,255,0.04)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.06)' },
-                          selectedEquipment === null && { backgroundColor: Colors.gold, borderColor: Colors.gold }
+                          { paddingHorizontal: 16, paddingVertical: 10, borderRadius: 20, backgroundColor: 'rgba(255,255,255,0.04)' },
+                          selectedEquipment === null && { backgroundColor: '#FFFFFF', shadowColor: '#FFFFFF', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.15, shadowRadius: 6, elevation: 3 }
                         ]}
                         onPress={() => setSelectedEquipment(null)}
                       >
-                        <Text style={[{ color: '#888888', fontSize: 13, fontWeight: '600' }, selectedEquipment === null && { color: '#050505', fontWeight: '700' }]}>
+                        <Text style={[{ color: '#8E8E93', fontSize: 13, fontWeight: '600' }, selectedEquipment === null && { color: '#050506', fontWeight: '800' }]}>
                           {language === 'vi' ? 'Tất cả thiết bị' : 'All Equipment'}
                         </Text>
                       </TouchableOpacity>
@@ -963,12 +1759,12 @@ export default function Plan() {
                         <TouchableOpacity
                           key={equip}
                           style={[
-                            { paddingHorizontal: 16, paddingVertical: 11, borderRadius: 20, backgroundColor: 'rgba(255,255,255,0.04)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.06)' },
-                            selectedEquipment === equip && { backgroundColor: Colors.gold, borderColor: Colors.gold }
+                            { paddingHorizontal: 16, paddingVertical: 10, borderRadius: 20, backgroundColor: 'rgba(255,255,255,0.04)' },
+                            selectedEquipment === equip && { backgroundColor: '#FFFFFF', shadowColor: '#FFFFFF', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.15, shadowRadius: 6, elevation: 3 }
                           ]}
                           onPress={() => setSelectedEquipment(equip)}
                         >
-                          <Text style={[{ color: '#888888', fontSize: 13, fontWeight: '600' }, selectedEquipment === equip && { color: '#050505', fontWeight: '700' }]}>
+                          <Text style={[{ color: '#8E8E93', fontSize: 13, fontWeight: '600' }, selectedEquipment === equip && { color: '#050506', fontWeight: '800' }]}>
                             {t(equip) || equip}
                           </Text>
                         </TouchableOpacity>
@@ -1373,6 +2169,678 @@ export default function Plan() {
           </View>
         </View>
       </Modal>
+
+      {/* 1. Template Picker Sheet (Choose a saved template to apply to selectedDay) */}
+      <Modal
+        visible={templatePickerVisible}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setTemplatePickerVisible(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.templatePickerSheet}>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+              <Text style={{ color: '#FFFFFF', fontSize: 18, fontWeight: '800' }}>
+                {language === 'vi' ? `Chọn Mẫu Cho ${DAYS_OF_WEEK[selectedDay]}` : `Select Template for ${DAYS_OF_WEEK[selectedDay]}`}
+              </Text>
+              <TouchableOpacity onPress={() => setTemplatePickerVisible(false)} style={{ padding: 4 }}>
+                <X size={20} color="#8E8E93" />
+              </TouchableOpacity>
+            </View>
+            <Text style={{ color: '#8E8E93', fontSize: 13, marginBottom: 16 }}>
+              {language === 'vi'
+                ? 'Các bài tập của ngày này sẽ được cập nhật theo mẫu bạn chọn.'
+                : 'This day’s routine will be replaced by the chosen template.'}
+            </Text>
+
+            <ScrollView style={{ maxHeight: 320 }} showsVerticalScrollIndicator={false}>
+              {customTemplates.length === 0 ? (
+                <View style={{ paddingVertical: 24, alignItems: 'center' }}>
+                  <FolderOpen size={32} color="rgba(255,255,255,0.2)" style={{ marginBottom: 10 }} />
+                  <Text style={{ color: '#8E8E93', fontSize: 13, textAlign: 'center', marginBottom: 14 }}>
+                    {language === 'vi' ? 'Bạn chưa có mẫu nào trong thư viện.' : 'No templates found in library.'}
+                  </Text>
+                  <TouchableOpacity
+                    style={{
+                      paddingHorizontal: 16,
+                      paddingVertical: 10,
+                      borderRadius: 12,
+                      backgroundColor: '#FFFFFF',
+                    }}
+                    onPress={() => {
+                      setTemplatePickerVisible(false);
+                      router.push({ pathname: '/add-routine', params: { dayOfWeek: '-1' } });
+                    }}
+                  >
+                    <Text style={{ color: '#050506', fontSize: 13, fontWeight: '800' }}>
+                      {language === 'vi' ? '+ Tạo Mẫu Mới Ngay' : '+ Create New Template'}
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              ) : (
+                customTemplates.map(tpl => {
+                  const exs = routineExercises[tpl.id!] || [];
+                  return (
+                    <TouchableOpacity
+                      key={tpl.id}
+                      style={styles.templatePickRow}
+                      onPress={() => handleApplyTemplateToDay(tpl.id!, selectedDay)}
+                      activeOpacity={0.7}
+                    >
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.templatePickTitle}>{tpl.name}</Text>
+                        <Text style={styles.templatePickSub} numberOfLines={1}>
+                          {exs.length} {language === 'vi' ? 'bài tập' : 'exercises'} • {tpl.description || (language === 'vi' ? 'Tùy chỉnh' : 'Custom')}
+                        </Text>
+                      </View>
+                      <ChevronRight size={18} color="#8E8E93" />
+                    </TouchableOpacity>
+                  );
+                })
+              )}
+            </ScrollView>
+
+            {customTemplates.length > 0 && (
+              <View style={{ flexDirection: 'row', gap: 10, marginTop: 14 }}>
+                <TouchableOpacity
+                  style={{
+                    flex: 1,
+                    height: 44,
+                    borderRadius: 12,
+                    backgroundColor: 'rgba(255,255,255,0.06)',
+                    borderWidth: 1,
+                    borderColor: 'rgba(255,255,255,0.1)',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                  onPress={() => {
+                    setTemplatePickerVisible(false);
+                    router.push({ pathname: '/add-routine', params: { dayOfWeek: '-1' } });
+                  }}
+                >
+                  <Text style={{ color: '#FFFFFF', fontSize: 13, fontWeight: '700' }}>
+                    {language === 'vi' ? '+ Tạo Mẫu Mới' : '+ New Template'}
+                  </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={{
+                    flex: 1,
+                    height: 44,
+                    borderRadius: 12,
+                    backgroundColor: '#FFFFFF',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    flexDirection: 'row',
+                    gap: 6,
+                  }}
+                  onPress={() => {
+                    setTemplatePickerVisible(false);
+                    router.push('/new-plan');
+                  }}
+                >
+                  <PencilLine size={15} color="#050506" />
+                  <Text style={{ color: '#050506', fontSize: 13, fontWeight: '800' }}>
+                    {language === 'vi' ? 'Thiết Kế Mới' : 'Custom Builder'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            )}
+          </View>
+        </View>
+      </Modal>
+
+      {/* Day Actions Menu Sheet (••• menu on Schedule Card) */}
+      <Modal
+        visible={dayActionsSheetVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setDayActionsSheetVisible(false)}
+      >
+        <TouchableOpacity
+          style={styles.modalOverlay}
+          activeOpacity={1}
+          onPress={() => setDayActionsSheetVisible(false)}
+        >
+          <View style={[styles.modalContent, { backgroundColor: '#0D0E12', borderColor: 'rgba(255,255,255,0.08)' }]}>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+              <Text style={{ color: '#FFFFFF', fontSize: 16, fontWeight: '800' }}>
+                {language === 'vi' ? `Tùy Chọn Lịch Tập (${DAYS_OF_WEEK[selectedDay]})` : `Schedule Options (${DAYS_OF_WEEK[selectedDay]})`}
+              </Text>
+              <TouchableOpacity onPress={() => setDayActionsSheetVisible(false)} style={{ padding: 4 }}>
+                <X size={18} color="#8E8E93" />
+              </TouchableOpacity>
+            </View>
+
+            <View style={{ gap: 8 }}>
+              {/* Toggle rest day */}
+              <TouchableOpacity
+                style={styles.actionSheetOption}
+                onPress={() => {
+                  setDayActionsSheetVisible(false);
+                  handleToggleRestDay();
+                }}
+              >
+                {isSelectedRest ? <Dumbbell size={18} color="#FFFFFF" /> : <Moon size={18} color="#FFFFFF" />}
+                <Text style={styles.actionSheetOptionText}>
+                  {isSelectedRest ? (language === 'vi' ? 'Thiết lập thành ngày tập' : 'Set as workout day') : (language === 'vi' ? 'Đặt làm ngày nghỉ ngơi' : 'Set as rest day')}
+                </Text>
+              </TouchableOpacity>
+
+              {/* Apply template from library */}
+              <TouchableOpacity
+                style={styles.actionSheetOption}
+                onPress={() => {
+                  setDayActionsSheetVisible(false);
+                  setTemplatePickerVisible(true);
+                }}
+              >
+                <FolderOpen size={18} color="#38BDF8" />
+                <Text style={styles.actionSheetOptionText}>
+                  {language === 'vi' ? 'Chọn giáo án từ thư viện' : 'Choose from template library'}
+                </Text>
+              </TouchableOpacity>
+
+              {/* Save as template */}
+              {!isSelectedRest && selectedExs.length > 0 && (
+                <TouchableOpacity
+                  style={styles.actionSheetOption}
+                  onPress={() => {
+                    setDayActionsSheetVisible(false);
+                    handleSaveDayAsTemplate();
+                  }}
+                >
+                  <BookmarkPlus size={18} color="#FFFFFF" />
+                  <Text style={styles.actionSheetOptionText}>
+                    {language === 'vi' ? 'Lưu ngày này thành mẫu giáo án' : 'Save day as routine template'}
+                  </Text>
+                </TouchableOpacity>
+              )}
+
+              {/* Rename routine */}
+              <TouchableOpacity
+                style={styles.actionSheetOption}
+                onPress={() => {
+                  setDayActionsSheetVisible(false);
+                  setRenameValue(selectedRoutine?.name || '');
+                  setRenameModalVisible(true);
+                }}
+              >
+                <PencilLine size={18} color="#A1A1AA" />
+                <Text style={styles.actionSheetOptionText}>
+                  {language === 'vi' ? 'Đổi tên buổi tập' : 'Rename routine'}
+                </Text>
+              </TouchableOpacity>
+
+              {/* Copy routine */}
+              {!isSelectedRest && (
+                <TouchableOpacity
+                  style={styles.actionSheetOption}
+                  onPress={() => {
+                    setDayActionsSheetVisible(false);
+                    setCopyModalVisible(true);
+                  }}
+                >
+                  <Copy size={18} color="#A1A1AA" />
+                  <Text style={styles.actionSheetOptionText}>
+                    {language === 'vi' ? 'Sao chép sang thứ khác' : 'Copy routine to another day'}
+                  </Text>
+                </TouchableOpacity>
+              )}
+            </View>
+          </View>
+        </TouchableOpacity>
+      </Modal>
+
+      {/* Template Actions Menu Sheet (••• menu on Saved Routine Template card) */}
+      <Modal
+        visible={templateActionsSheetVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setTemplateActionsSheetVisible(false)}
+      >
+        <TouchableOpacity
+          style={styles.modalOverlay}
+          activeOpacity={1}
+          onPress={() => setTemplateActionsSheetVisible(false)}
+        >
+          <View style={[styles.modalContent, { backgroundColor: '#0D0E12', borderColor: 'rgba(255,255,255,0.08)' }]}>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+              <Text style={{ color: '#FFFFFF', fontSize: 16, fontWeight: '800' }}>
+                {activeTemplateForAction?.name || (language === 'vi' ? 'Mẫu giáo án' : 'Routine Template')}
+              </Text>
+              <TouchableOpacity onPress={() => setTemplateActionsSheetVisible(false)} style={{ padding: 4 }}>
+                <X size={18} color="#8E8E93" />
+              </TouchableOpacity>
+            </View>
+
+            <View style={{ gap: 8 }}>
+              {/* Apply to weekly schedule */}
+              <TouchableOpacity
+                style={styles.actionSheetOption}
+                onPress={() => {
+                  setTemplateActionsSheetVisible(false);
+                  if (activeTemplateForAction) {
+                    setTemplateToApply(activeTemplateForAction);
+                  }
+                }}
+              >
+                <Calendar size={18} color="#38BDF8" />
+                <Text style={styles.actionSheetOptionText}>
+                  {language === 'vi' ? 'Áp dụng vào lịch tuần...' : 'Apply to weekly schedule...'}
+                </Text>
+              </TouchableOpacity>
+
+              {/* Edit routine */}
+              <TouchableOpacity
+                style={styles.actionSheetOption}
+                onPress={() => {
+                  setTemplateActionsSheetVisible(false);
+                  if (activeTemplateForAction) {
+                    router.push({ pathname: '/add-routine', params: { routineId: activeTemplateForAction.id!.toString() } });
+                  }
+                }}
+              >
+                <PencilLine size={18} color="#FFFFFF" />
+                <Text style={styles.actionSheetOptionText}>
+                  {language === 'vi' ? 'Chỉnh sửa danh sách bài tập' : 'Edit exercises'}
+                </Text>
+              </TouchableOpacity>
+
+              {/* Delete routine */}
+              <TouchableOpacity
+                style={[styles.actionSheetOption, { borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.06)', marginTop: 4, paddingTop: 12 }]}
+                onPress={() => {
+                  setTemplateActionsSheetVisible(false);
+                  if (activeTemplateForAction) {
+                    handleDeleteTemplate(activeTemplateForAction.id!);
+                  }
+                }}
+              >
+                <Trash2 size={18} color="#FF453A" />
+                <Text style={[styles.actionSheetOptionText, { color: '#FF453A' }]}>
+                  {language === 'vi' ? 'Xóa mẫu giáo án này' : 'Delete template'}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </TouchableOpacity>
+      </Modal>
+
+      {/* 2. Day Picker Modal (Assign templateToApply or heroToApply to chosen day) */}
+      <Modal
+        visible={templateToApply !== null || heroToApply !== null}
+        transparent
+        animationType="slide"
+        onRequestClose={() => {
+          setTemplateToApply(null);
+          setHeroToApply(null);
+        }}
+      >
+        <TouchableOpacity
+          style={{ flex: 1, backgroundColor: 'rgba(0, 0, 0, 0.75)', justifyContent: 'flex-end' }}
+          activeOpacity={1}
+          onPress={() => {
+            setTemplateToApply(null);
+            setHeroToApply(null);
+          }}
+        >
+          <TouchableOpacity
+            activeOpacity={1}
+            style={{
+              backgroundColor: '#0E1015',
+              borderTopLeftRadius: 28,
+              borderTopRightRadius: 28,
+              borderTopWidth: 1,
+              borderColor: 'rgba(255, 255, 255, 0.1)',
+              paddingTop: 12,
+              paddingHorizontal: 20,
+              paddingBottom: Platform.OS === 'ios' ? 38 : 24,
+              width: '100%',
+              maxHeight: '85%',
+            }}
+          >
+            {/* Grabber indicator */}
+            <View
+              style={{
+                width: 38,
+                height: 4,
+                borderRadius: 2,
+                backgroundColor: 'rgba(255, 255, 255, 0.25)',
+                alignSelf: 'center',
+                marginBottom: 16,
+              }}
+            />
+
+            {/* Header with Title & Close Button */}
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+              <View style={{ flex: 1, paddingRight: 12 }}>
+                <Text style={{ color: '#FFFFFF', fontSize: 18, fontWeight: '800', letterSpacing: -0.3 }}>
+                  {language === 'vi' ? 'Chọn Ngày Áp Dụng' : 'Assign to Day'}
+                </Text>
+                <Text style={{ color: '#8E8E93', fontSize: 12.5, marginTop: 2 }}>
+                  {language === 'vi' ? 'Giáo án sẽ được gán vào lịch tuần của bạn' : 'The workout split will be applied to this day'}
+                </Text>
+              </View>
+
+              <TouchableOpacity
+                onPress={() => {
+                  setTemplateToApply(null);
+                  setHeroToApply(null);
+                }}
+                style={{
+                  width: 32,
+                  height: 32,
+                  borderRadius: 16,
+                  backgroundColor: 'rgba(255, 255, 255, 0.08)',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                <X size={16} color="#A1A1AA" />
+              </TouchableOpacity>
+            </View>
+
+            {/* Routine Name Tag */}
+            {(templateToApply || heroToApply) && (
+              <View style={{
+                alignSelf: 'flex-start',
+                backgroundColor: 'rgba(56, 189, 248, 0.1)',
+                borderWidth: 1,
+                borderColor: 'rgba(56, 189, 248, 0.25)',
+                borderRadius: 8,
+                paddingHorizontal: 10,
+                paddingVertical: 5,
+                marginTop: 12,
+                marginBottom: 14,
+              }}>
+                <Text style={{ color: '#38BDF8', fontSize: 12, fontWeight: '700' }}>
+                  {templateToApply?.name || heroToApply?.name}
+                </Text>
+              </View>
+            )}
+
+            {/* Weekday List */}
+            <ScrollView showsVerticalScrollIndicator={false} style={{ maxHeight: 360 }}>
+              {[
+                { name: language === 'vi' ? 'Thứ Hai' : 'Monday', short: 'T2', enShort: 'Mon', idx: 0 },
+                { name: language === 'vi' ? 'Thứ Ba' : 'Tuesday', short: 'T3', enShort: 'Tue', idx: 1 },
+                { name: language === 'vi' ? 'Thứ Tư' : 'Wednesday', short: 'T4', enShort: 'Wed', idx: 2 },
+                { name: language === 'vi' ? 'Thứ Năm' : 'Thursday', short: 'T5', enShort: 'Thu', idx: 3 },
+                { name: language === 'vi' ? 'Thứ Sáu' : 'Friday', short: 'T6', enShort: 'Fri', idx: 4 },
+                { name: language === 'vi' ? 'Thứ Bảy' : 'Saturday', short: 'T7', enShort: 'Sat', idx: 5 },
+                { name: language === 'vi' ? 'Chủ Nhật' : 'Sunday', short: 'CN', enShort: 'Sun', idx: 6 },
+              ].map(d => {
+                const currentRoutine = routines.find(r => r.day_of_week === d.idx);
+                const isRest = !currentRoutine || currentRoutine.is_rest === 1;
+
+                return (
+                  <TouchableOpacity
+                    key={d.idx}
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      paddingVertical: 12,
+                      paddingHorizontal: 14,
+                      borderRadius: 14,
+                      backgroundColor: 'rgba(255, 255, 255, 0.04)',
+                      marginBottom: 8,
+                      borderWidth: 1,
+                      borderColor: 'rgba(255, 255, 255, 0.06)',
+                    }}
+                    onPress={() => {
+                      if (heroToApply) {
+                        handleApplyHeroToDay(heroToApply, d.idx);
+                      } else if (templateToApply) {
+                        handleApplyTemplateToDay(templateToApply.id!, d.idx);
+                      }
+                    }}
+                    activeOpacity={0.7}
+                  >
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+                      <View style={{
+                        width: 36,
+                        height: 36,
+                        borderRadius: 10,
+                        backgroundColor: 'rgba(255, 255, 255, 0.08)',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                      }}>
+                        <Text style={{ color: '#FFFFFF', fontSize: 13, fontWeight: '800' }}>
+                          {language === 'vi' ? d.short : d.enShort}
+                        </Text>
+                      </View>
+                      <View>
+                        <Text style={{ color: '#FFFFFF', fontSize: 14, fontWeight: '700' }}>
+                          {d.name}
+                        </Text>
+                        <Text style={{ color: '#71717A', fontSize: 11.5, marginTop: 2 }}>
+                          {isRest
+                            ? (language === 'vi' ? 'Ngày nghỉ' : 'Rest day')
+                            : (language === 'vi' ? `Hiện tại: ${currentRoutine.name}` : `Current: ${currentRoutine.name}`)}
+                        </Text>
+                      </View>
+                    </View>
+
+                    <View style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      gap: 4,
+                      backgroundColor: 'rgba(255, 255, 255, 0.08)',
+                      paddingHorizontal: 10,
+                      paddingVertical: 6,
+                      borderRadius: 8,
+                    }}>
+                      <Text style={{ color: '#FFFFFF', fontSize: 12, fontWeight: '700' }}>
+                        {language === 'vi' ? 'Chọn' : 'Select'}
+                      </Text>
+                      <ChevronRight size={13} color="#FFFFFF" />
+                    </View>
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+          </TouchableOpacity>
+        </TouchableOpacity>
+      </Modal>
+
+      {/* 3. Hero Plan Action Sheet Modal (Bấm vào ảnh lịch tập để chọn Tập hoặc Lưu) */}
+      <Modal
+        visible={heroActionPlan !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setHeroActionPlan(null)}
+      >
+        <View style={{ flex: 1, backgroundColor: 'rgba(0, 0, 0, 0.75)', justifyContent: 'flex-end' }}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setHeroActionPlan(null)} />
+          
+          <Animated.View
+            entering={SlideInDown.springify().damping(28).stiffness(320).mass(0.6)}
+            style={{
+              backgroundColor: '#111216',
+              borderTopLeftRadius: 28,
+              borderTopRightRadius: 28,
+              borderWidth: 1,
+              borderColor: 'rgba(255, 255, 255, 0.1)',
+              paddingHorizontal: 20,
+              paddingTop: 12,
+              paddingBottom: Platform.OS === 'ios' ? 38 : 24,
+            }}
+          >
+            {/* Grabber */}
+            <View
+              style={{
+                width: 38,
+                height: 4,
+                borderRadius: 2,
+                backgroundColor: 'rgba(255, 255, 255, 0.25)',
+                alignSelf: 'center',
+                marginBottom: 16,
+              }}
+            />
+
+            {heroActionPlan && (
+              <>
+                {/* Header Info */}
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 18 }}>
+                  <View style={{ flex: 1, marginRight: 12 }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 4 }}>
+                      <Text style={{ color: '#38BDF8', fontSize: 11, fontWeight: '800', letterSpacing: 0.8, textTransform: 'uppercase' }}>
+                        {(language === 'vi' ? heroActionPlan.tag : heroActionPlan.tagEn)}
+                      </Text>
+                      <View style={{ width: 3, height: 3, borderRadius: 1.5, backgroundColor: 'rgba(255,255,255,0.3)' }} />
+                      <Text style={{ color: '#A1A1AA', fontSize: 11, fontWeight: '600' }}>
+                        {heroActionPlan.duration}
+                      </Text>
+                    </View>
+                    <Text style={{ color: '#FFFFFF', fontSize: 20, fontWeight: '900', textTransform: 'uppercase' }} numberOfLines={1}>
+                      {language === 'vi' ? heroActionPlan.name : heroActionPlan.nameEn}
+                    </Text>
+                    <Text style={{ color: '#8E8E93', fontSize: 12, fontWeight: '500', marginTop: 2 }}>
+                      {heroActionPlan.exCount} {language === 'vi' ? 'bài tập khoa học' : 'curated exercises'} • {language === 'vi' ? heroActionPlan.focus : heroActionPlan.focusEn}
+                    </Text>
+                  </View>
+                  <TouchableOpacity
+                    onPress={() => setHeroActionPlan(null)}
+                    style={{
+                      width: 32,
+                      height: 32,
+                      borderRadius: 16,
+                      backgroundColor: 'rgba(255, 255, 255, 0.08)',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    <X size={16} color="#A1A1AA" />
+                  </TouchableOpacity>
+                </View>
+
+                {/* Actions Stack */}
+                <View style={{ gap: 10 }}>
+                  {/* Option 1: Bắt đầu tập ngay */}
+                  <TouchableOpacity
+                    style={{
+                      backgroundColor: '#FFFFFF',
+                      borderRadius: 16,
+                      paddingVertical: 14,
+                      paddingHorizontal: 16,
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      gap: 14,
+                      shadowColor: '#000',
+                      shadowOffset: { width: 0, height: 4 },
+                      shadowOpacity: 0.28,
+                      shadowRadius: 8,
+                      elevation: 5,
+                    }}
+                    onPress={() => handleStartHeroNow(heroActionPlan)}
+                    activeOpacity={0.85}
+                  >
+                    <View style={{
+                      width: 44,
+                      height: 44,
+                      borderRadius: 12,
+                      backgroundColor: '#050506',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}>
+                      <Play size={20} color="#FFFFFF" fill="#FFFFFF" style={{ marginLeft: 2 }} />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={{ color: '#050506', fontSize: 15.5, fontWeight: '900' }}>
+                        {language === 'vi' ? 'Bắt Đầu Tập Ngay' : 'Start Workout Now'}
+                      </Text>
+                      <Text style={{ color: '#52525B', fontSize: 12, fontWeight: '600', marginTop: 1 }}>
+                        {language === 'vi' ? 'Khởi tạo buổi tập và theo dõi từng hiệp ngay' : 'Launch session with progressive logging'}
+                      </Text>
+                    </View>
+                    <ChevronRight size={18} color="#050506" />
+                  </TouchableOpacity>
+
+                  {/* Option 2: Lưu vào lịch tuần */}
+                  <TouchableOpacity
+                    style={{
+                      backgroundColor: 'rgba(255, 255, 255, 0.06)',
+                      borderRadius: 16,
+                      paddingVertical: 14,
+                      paddingHorizontal: 16,
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      gap: 14,
+                      borderWidth: 1,
+                      borderColor: 'rgba(255, 255, 255, 0.1)',
+                    }}
+                    onPress={() => {
+                      const hero = heroActionPlan;
+                      setHeroActionPlan(null);
+                      setTimeout(() => setHeroToApply(hero), 200);
+                    }}
+                    activeOpacity={0.8}
+                  >
+                    <View style={{
+                      width: 44,
+                      height: 44,
+                      borderRadius: 12,
+                      backgroundColor: 'rgba(56, 189, 248, 0.15)',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}>
+                      <Calendar size={20} color="#38BDF8" />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={{ color: '#FFFFFF', fontSize: 15, fontWeight: '800' }}>
+                        {language === 'vi' ? 'Lưu Vào Lịch Tuần' : 'Assign to Weekly Split'}
+                      </Text>
+                      <Text style={{ color: '#8E8E93', fontSize: 12, fontWeight: '500', marginTop: 1 }}>
+                        {language === 'vi' ? 'Gán cho thứ Hai, thứ Ba... trong tuần' : 'Set as routine for specific weekday'}
+                      </Text>
+                    </View>
+                    <ChevronRight size={18} color="#71717A" />
+                  </TouchableOpacity>
+
+                  {/* Option 3: Lưu thành giáo án mẫu riêng */}
+                  <TouchableOpacity
+                    style={{
+                      backgroundColor: 'rgba(255, 255, 255, 0.04)',
+                      borderRadius: 16,
+                      paddingVertical: 14,
+                      paddingHorizontal: 16,
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      gap: 14,
+                      borderWidth: 1,
+                      borderColor: 'rgba(255, 255, 255, 0.06)',
+                    }}
+                    onPress={() => handleSaveHeroAsTemplate(heroActionPlan)}
+                    activeOpacity={0.8}
+                  >
+                    <View style={{
+                      width: 44,
+                      height: 44,
+                      borderRadius: 12,
+                      backgroundColor: 'rgba(255, 255, 255, 0.08)',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}>
+                      <FolderPlus size={20} color="#A1A1AA" />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={{ color: '#FFFFFF', fontSize: 15, fontWeight: '800' }}>
+                        {language === 'vi' ? 'Lưu Vào Kho Mẫu Riêng' : 'Save as Custom Template'}
+                      </Text>
+                      <Text style={{ color: '#8E8E93', fontSize: 12, fontWeight: '500', marginTop: 1 }}>
+                        {language === 'vi' ? 'Lưu lại để sử dụng bất cứ lúc nào' : 'Store in your reusable workout templates'}
+                      </Text>
+                    </View>
+                    <ChevronRight size={18} color="#71717A" />
+                  </TouchableOpacity>
+                </View>
+              </>
+            )}
+          </Animated.View>
+        </View>
+      </Modal>
     </ScreenTransition>
   );
 }
@@ -1414,30 +2882,38 @@ const styles = StyleSheet.create({
   },
   calendarDay: {
     flex: 1,
-    aspectRatio: 0.65,
+    height: 58,
     marginHorizontal: 3,
-    backgroundColor: Colors.card,
-    borderRadius: 14,
+    backgroundColor: 'rgba(255, 255, 255, 0.04)',
+    borderRadius: 20,
     borderWidth: 1,
-    borderColor: Colors.borderMuted,
+    borderColor: 'rgba(255, 255, 255, 0.06)',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: Spacing.xs,
+    paddingVertical: 6,
   },
   calendarDaySelected: {
     backgroundColor: '#FFFFFF',
     borderColor: '#FFFFFF',
+    transform: [{ scale: 1.03 }],
+    shadowColor: '#FFFFFF',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.22,
+    shadowRadius: 12,
+    elevation: 8,
   },
   calendarDayToday: {
-    borderColor: '#FFFFFF',
+    borderColor: 'rgba(255, 255, 255, 0.3)',
   },
   dayNameText: {
-    color: Colors.textSecondary,
-    fontSize: FontSize.sm,
-    fontWeight: FontWeight.bold,
+    color: '#8E8E93',
+    fontSize: 12,
+    fontWeight: '700',
+    letterSpacing: 0.3,
   },
   dayTextSelected: {
-    color: '#050505',
+    color: '#050506',
+    fontWeight: '800',
   },
   dayTextToday: {
     color: '#FFFFFF',
@@ -1462,7 +2938,76 @@ const styles = StyleSheet.create({
     paddingBottom: 130, // nav height
   },
   detailCard: {
-    padding: Spacing.lg,
+    padding: 22,
+    backgroundColor: '#141416',
+    borderRadius: 24,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+  },
+  igniteHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 16,
+    paddingBottom: 14,
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(255, 255, 255, 0.06)',
+  },
+  igniteDayBadgeBlock: {
+    flexDirection: 'column',
+    alignItems: 'flex-start',
+  },
+  igniteDayLabel: {
+    color: '#8E8E93',
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 1.5,
+    textTransform: 'uppercase',
+  },
+  igniteDayNumber: {
+    color: '#FFFFFF',
+    fontSize: 32,
+    fontWeight: '800',
+    letterSpacing: -1,
+    lineHeight: 36,
+  },
+  igniteMetricsGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  igniteMetricPill: {
+    backgroundColor: '#1C1C20',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.06)',
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 9999,
+  },
+  igniteMetricValue: {
+    color: '#A1A1AA',
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  igniteStatusBadge: {
+    backgroundColor: 'rgba(255, 255, 255, 0.06)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.1)',
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 9999,
+  },
+  igniteStatusText: {
+    color: '#FFFFFF',
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  igniteTodayStatusBadge: {
+    backgroundColor: '#FFFFFF',
+    borderColor: '#FFFFFF',
+  },
+  igniteTodayStatusText: {
+    color: '#000000',
   },
   cardHeader: {
     flexDirection: 'row',
@@ -1512,8 +3057,8 @@ const styles = StyleSheet.create({
   },
   restMessage: {
     alignItems: 'center',
-    paddingVertical: 10,
-    marginTop: Spacing.md,
+    paddingVertical: 2,
+    marginTop: 4,
     width: '100%',
   },
   recoveryCard: {
@@ -1574,24 +3119,27 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   addRoutineBtn: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
     backgroundColor: '#FFFFFF',
-    paddingHorizontal: 20,
-    paddingVertical: 12,
-    borderRadius: Radius.button,
-    marginTop: Spacing.md,
+    height: 44,
+    borderRadius: 14,
+    paddingHorizontal: 10,
+    marginTop: 0,
     shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 6,
-    elevation: 4,
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.15,
+    shadowRadius: 4,
+    elevation: 3,
   },
   addRoutineText: {
     color: '#050505',
-    fontSize: FontSize.md,
-    fontWeight: FontWeight.bold,
-    marginLeft: 6,
+    fontSize: 12.5,
+    fontWeight: '700',
+    textAlign: 'center',
   },
   exercisesList: {
     marginTop: Spacing.md,
@@ -1686,11 +3234,11 @@ const styles = StyleSheet.create({
     fontWeight: FontWeight.bold,
   },
   exCard: {
-    backgroundColor: '#181818',
+    backgroundColor: '#0F1014',
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.06)',
-    borderRadius: Radius.card - 4,
-    padding: Spacing.md,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+    borderRadius: 18,
+    padding: 16,
   },
   exCardHeader: {
     flexDirection: 'row',
@@ -1956,28 +3504,30 @@ const styles = StyleSheet.create({
     fontSize: FontSize.sm,
   },
   restActionsRow: {
-    flexDirection: 'column',
+    flexDirection: 'row',
     alignItems: 'center',
     width: '100%',
     gap: 10,
-    marginTop: Spacing.sm,
+    marginTop: 14,
   },
   addRoutineBtnOutline: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(255, 255, 255, 0.08)',
-    borderWidth: 1.5,
-    borderColor: 'rgba(255, 255, 255, 0.16)',
-    paddingHorizontal: 20,
-    paddingVertical: 12,
-    borderRadius: Radius.button,
-    width: '100%',
+    gap: 6,
+    backgroundColor: '#181A20',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.12)',
+    height: 44,
+    borderRadius: 14,
+    paddingHorizontal: 10,
   },
   addRoutineTextOutline: {
     color: '#FFFFFF',
-    fontSize: FontSize.md,
-    fontWeight: FontWeight.bold,
+    fontSize: 12.5,
+    fontWeight: '600',
+    textAlign: 'center',
   },
   dismissArea: {
     flex: 1,
@@ -2059,5 +3609,357 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: FontSize.sm,
     height: '100%',
+  },
+  templatePickerSheet: {
+    backgroundColor: '#0F1014',
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.08)',
+    padding: 24,
+    width: '100%',
+  },
+  templatePickRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    padding: 14,
+    borderRadius: 14,
+    backgroundColor: 'rgba(255,255,255,0.03)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.06)',
+    marginBottom: 8,
+  },
+  templatePickTitle: {
+    color: '#FFFFFF',
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  templatePickSub: {
+    color: '#8E8E93',
+    fontSize: 12,
+    marginTop: 2,
+  },
+  segmentContainer: {
+    flexDirection: 'row',
+    marginHorizontal: Spacing.md,
+    marginTop: Spacing.xs,
+    marginBottom: Spacing.md,
+    backgroundColor: '#121215',
+    borderRadius: 14,
+    padding: 3,
+    position: 'relative',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.06)',
+  },
+  slidingPill: {
+    position: 'absolute',
+    top: 3,
+    bottom: 3,
+    left: 0,
+    borderRadius: 11,
+    backgroundColor: '#202229',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.12)',
+    overflow: 'hidden',
+  },
+  cardHeaderCleanRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 6,
+  },
+  routineTitleClean: {
+    color: '#FFFFFF',
+    fontSize: 22,
+    fontWeight: '800',
+    letterSpacing: -0.3,
+  },
+  routineSummaryLineClean: {
+    color: '#A1A1AA',
+    fontSize: 13,
+    fontWeight: '500',
+    marginBottom: 12,
+  },
+  muscleChipsCleanContainer: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginBottom: 16,
+  },
+  muscleChipClean: {
+    backgroundColor: '#1C1C21',
+    borderRadius: 8,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.05)',
+  },
+  muscleChipCleanText: {
+    color: '#E4E4E7',
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  startWorkoutPillBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#FFFFFF',
+    height: 44,
+    borderRadius: 22,
+    marginBottom: 16,
+    shadowColor: '#FFFFFF',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.16,
+    shadowRadius: 10,
+    elevation: 4,
+  },
+  startWorkoutPillBtnText: {
+    color: '#09090B',
+    fontSize: 14,
+    fontWeight: '800',
+    letterSpacing: 0.2,
+  },
+  cleanExRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(255, 255, 255, 0.05)',
+  },
+  cleanExIndexBox: {
+    width: 26,
+    height: 26,
+    borderRadius: 7,
+    backgroundColor: 'rgba(255, 255, 255, 0.05)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 12,
+  },
+  cleanExIndexText: {
+    color: '#71717A',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  cleanExName: {
+    color: '#FFFFFF',
+    fontSize: 15,
+    fontWeight: '600',
+    marginBottom: 3,
+  },
+  cleanExMeta: {
+    color: '#A1A1AA',
+    fontSize: 12,
+    fontWeight: '500',
+  },
+  addExerciseBtnClean: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 14,
+    marginTop: 8,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+    backgroundColor: 'rgba(255, 255, 255, 0.02)',
+  },
+  addExerciseBtnCleanText: {
+    color: '#A1A1AA',
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  pillSpecularLine: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: 1,
+    backgroundColor: 'rgba(255, 255, 255, 0.15)',
+  },
+  segmentBtn: {
+    flex: 1,
+    paddingVertical: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 1,
+  },
+  segmentBtnText: {
+    color: '#8E8E93',
+    fontSize: 13,
+    fontWeight: '700',
+    letterSpacing: 0.3,
+  },
+  segmentBtnTextActive: {
+    color: '#FFFFFF',
+    fontWeight: '800',
+  },
+  frostedGlassTag: {
+    backgroundColor: 'rgba(255, 255, 255, 0.05)',
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    borderRadius: 10,
+  },
+  frostedGlassTagText: {
+    color: '#E2E8F0',
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  moreActionsBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: 'rgba(255, 255, 255, 0.06)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginLeft: 4,
+  },
+  actionSheetOption: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingVertical: 12,
+    paddingHorizontal: 8,
+    borderRadius: 10,
+  },
+  actionSheetOptionText: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  heroPlanWrapper: {
+    marginBottom: 16,
+  },
+  heroPlanCard: {
+    height: 226,
+    borderRadius: 24,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.10)',
+    backgroundColor: '#050506',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.35,
+    shadowRadius: 10,
+    elevation: 8,
+  },
+  heroPlanContent: {
+    flex: 1,
+    padding: 18,
+    justifyContent: 'space-between',
+  },
+  heroPlanTopRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  heroPlanTag: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: 'rgba(0, 0, 0, 0.65)',
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 8,
+    borderWidth: 0.5,
+    borderColor: 'rgba(255, 255, 255, 0.2)',
+  },
+  heroPlanDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: '#38BDF8',
+  },
+  heroPlanTagText: {
+    color: '#FFFFFF',
+    fontSize: 9.5,
+    fontWeight: '800',
+    letterSpacing: 0.6,
+  },
+  heroPlanDurationBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 8,
+  },
+  heroPlanDurationText: {
+    color: 'rgba(255, 255, 255, 0.8)',
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  heroPlanTitle: {
+    color: '#FFFFFF',
+    fontSize: 17,
+    fontWeight: '900',
+    letterSpacing: -0.3,
+  },
+  heroPlanFocus: {
+    color: '#A1A1AA',
+    fontSize: 12,
+    lineHeight: 17,
+    marginTop: 3,
+  },
+  heroPlanExChipsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 6,
+  },
+  heroPlanExChip: {
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+    borderWidth: 0.5,
+    borderColor: 'rgba(255, 255, 255, 0.12)',
+    maxWidth: 130,
+  },
+  heroPlanExChipText: {
+    color: '#E4E4E7',
+    fontSize: 10.5,
+    fontWeight: '600',
+  },
+  heroPlanExChipMore: {
+    backgroundColor: 'rgba(255, 255, 255, 0.14)',
+    paddingHorizontal: 6,
+    paddingVertical: 3,
+    borderRadius: 6,
+  },
+  heroPlanExChipMoreText: {
+    color: '#FFFFFF',
+    fontSize: 10.5,
+    fontWeight: '700',
+  },
+  heroPlanBottomRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginTop: 8,
+  },
+  heroPlanMeta: {
+    color: '#71717A',
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  heroPlanStartBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#FFFFFF',
+    paddingHorizontal: 14,
+    height: 34,
+    borderRadius: 17,
+    shadowColor: '#FFFFFF',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.15,
+    shadowRadius: 6,
+    elevation: 3,
+  },
+  heroPlanStartBtnText: {
+    color: '#050506',
+    fontSize: 12,
+    fontWeight: '800',
   },
 });

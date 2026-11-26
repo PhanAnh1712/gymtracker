@@ -1,12 +1,15 @@
 import React from 'react';
-import { StyleSheet, Text, ActivityIndicator, Pressable } from 'react-native';
+import { StyleSheet, Text, ActivityIndicator, Pressable, Platform } from 'react-native';
 import Animated, {
   useSharedValue,
   useAnimatedStyle,
+  withTiming,
   withSpring,
+  Easing,
 } from 'react-native-reanimated';
+import * as Haptics from 'expo-haptics';
 import { Colors } from '@/constants/theme';
-import { ButtonHeight, Radius, FontSize, FontWeight } from '@/constants/design';
+import { ButtonHeight, Radius, FontSize, FontWeight, MotionTokens } from '@/constants/design';
 import { playPrimaryTap } from '@/utils/audio';
 
 interface SecondaryButtonProps {
@@ -38,12 +41,23 @@ export default function SecondaryButton({
 
   const handlePressIn = () => {
     if (!disabled && !loading) {
-      scale.value = withSpring(0.98, { damping: 20, stiffness: 400 });
+      if (Platform.OS !== 'web') {
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+      }
+      // [Animation Polish] scale: 1 -> 0.97 in 100ms
+      scale.value = withTiming(0.97, {
+        duration: 100,
+        easing: Easing.out(Easing.quad),
+      });
     }
   };
 
   const handlePressOut = () => {
-    scale.value = withSpring(1, { damping: 20, stiffness: 400 });
+    // [Animation Polish] Spring back to 1 (damping: 25, stiffness: 400)
+    scale.value = withSpring(1, {
+      damping: 25,
+      stiffness: 400,
+    });
   };
 
   const handlePress = () => {

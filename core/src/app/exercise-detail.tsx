@@ -8,8 +8,8 @@ import {
   TouchableOpacity,
   ActivityIndicator,
   Image,
-  InteractionManager,
 } from 'react-native';
+import { InteractionManager } from '@/utils/interaction';
 import { router, useLocalSearchParams } from 'expo-router';
 import { ArrowLeft, ChevronDown, ChevronUp, AlertTriangle, Dumbbell, Award, Clock } from 'lucide-react-native';
 import { Colors } from '@/constants/theme';

@@ -13,13 +13,13 @@ export const getXPRequiredForLevel = (level: number): number => {
   return 100 * level * (level - 1);
 };
 
-export const getRankTitle = (level: number): string => {
-  if (level < 5) return 'Starter';
-  if (level < 15) return 'Consistent';
-  if (level < 30) return 'Builder';
-  if (level < 50) return 'Strength Builder';
-  if (level < 80) return 'Performer';
-  return 'Elite';
+export const getRankTitle = (level: number, language: string = 'vi'): string => {
+  if (level < 5) return language === 'vi' ? 'Hạng Sơ Cấp' : 'Novice Athlete';
+  if (level < 15) return language === 'vi' ? 'Hạng Tiêu Chuẩn' : 'Pro Athlete';
+  if (level < 30) return language === 'vi' ? 'Hạng Nâng Cao' : 'Advanced Athlete';
+  if (level < 50) return language === 'vi' ? 'Hạng Tinh Hoa' : 'Elite Athlete';
+  if (level < 80) return language === 'vi' ? 'Hạng Kiện Tướng' : 'Master Athlete';
+  return language === 'vi' ? 'Hạng Huyền Thoại' : 'Legendary Athlete';
 };
 
 export const getLevelProgress = (xp: number): { currentLevel: number; currentXPInLevel: number; xpNeededForNext: number; progress: number } => {

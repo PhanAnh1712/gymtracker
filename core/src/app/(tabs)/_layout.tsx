@@ -9,6 +9,7 @@ export default function TabsLayout() {
       tabBar={(props) => <FloatingBottomNav {...props} />}
       screenOptions={{
         headerShown: false,
+        sceneStyle: { backgroundColor: '#050506' },
       }}
     >
       <Tabs.Screen name="index" />

@@ -8,20 +8,21 @@ import {
   ScrollView,
   TextInput,
   ActivityIndicator,
-  Dimensions,
-  FlatList
+  FlatList,
+  Platform,
+  Pressable,
 } from 'react-native';
 import { Image as ExpoImage } from 'expo-image';
 import { getExerciseMedia } from '@/constants/exerciseMedia';
-import { X, Search, Check } from 'lucide-react-native';
+import { X, Search, Check, Plus, Dumbbell, Sparkles } from 'lucide-react-native';
 import { Colors } from '@/constants/theme';
 import { Spacing, Radius, FontSize, FontWeight } from '@/constants/design';
 import { getDatabase, type Exercise } from '@/database/db';
-import { PrimaryButton } from '@/components/core';
-import { playSFX } from '@/utils/audio';
-import Animated, { SlideInDown } from 'react-native-reanimated';
+import PrimaryButton from './PrimaryButton';
+import * as Haptics from 'expo-haptics';
+import Animated, { SlideInDown, FadeIn, FadeInDown, Easing } from 'react-native-reanimated';
 
-const { height: SCREEN_HEIGHT } = Dimensions.get('window');
+let globalExerciseCache: Exercise[] | null = null;
 
 interface AddExerciseSheetProps {
   visible: boolean;
@@ -32,51 +33,158 @@ interface AddExerciseSheetProps {
   initialSelectedExercises?: Exercise[];
 }
 
+interface MuscleFilter {
+  id: string;
+  labelVi: string;
+  labelEn: string;
+}
+
+const MUSCLE_FILTERS: MuscleFilter[] = [
+  { id: 'All', labelVi: 'Tất cả', labelEn: 'All' },
+  { id: 'Chest', labelVi: 'Ngực', labelEn: 'Chest' },
+  { id: 'Back', labelVi: 'Lưng / Xô', labelEn: 'Back' },
+  { id: 'Shoulders', labelVi: 'Vai', labelEn: 'Shoulders' },
+  { id: 'Biceps', labelVi: 'Tay trước', labelEn: 'Biceps' },
+  { id: 'Triceps', labelVi: 'Tay sau', labelEn: 'Triceps' },
+  { id: 'Quads', labelVi: 'Đùi trước', labelEn: 'Quads' },
+  { id: 'Hamstrings', labelVi: 'Đùi sau', labelEn: 'Hamstrings' },
+  { id: 'Glutes', labelVi: 'Mông', labelEn: 'Glutes' },
+  { id: 'Calves', labelVi: 'Bắp chân', labelEn: 'Calves' },
+  { id: 'Core', labelVi: 'Bụng / Lõi', labelEn: 'Core' },
+];
+
+interface ExerciseRowProps {
+  item: Exercise;
+  isSelected: boolean;
+  isMultiSelect: boolean;
+  onToggle: (item: Exercise) => void;
+}
+
+const ExerciseItemRow = React.memo(
+  function ExerciseItemRow({ item, isSelected, isMultiSelect, onToggle }: ExerciseRowProps) {
+    const media = getExerciseMedia(item.image_url);
+    return (
+      <Pressable
+        style={({ pressed }) => [
+          styles.exerciseRow,
+          isSelected && styles.exerciseRowSelected,
+          pressed && { opacity: 0.85, transform: [{ scale: 0.985 }] },
+        ]}
+        onPress={() => onToggle(item)}
+      >
+        <View style={styles.exLeft}>
+          {media ? (
+            <ExpoImage
+              source={media.image}
+              style={styles.thumbnail}
+              contentFit="cover"
+              cachePolicy="memory-disk"
+              recyclingKey={item.id?.toString()}
+            />
+          ) : (
+            <View style={[styles.thumbnail, styles.thumbnailPlaceholder]}>
+              <Text style={styles.thumbnailPlaceholderText}>
+                {item.name.charAt(0).toUpperCase()}
+              </Text>
+            </View>
+          )}
+
+          <View style={styles.exInfo}>
+            <Text style={styles.exName} numberOfLines={1} ellipsizeMode="tail">
+              {item.name}
+            </Text>
+            <View style={styles.metaRow}>
+              <View style={styles.metaBadge}>
+                <Text style={styles.metaBadgeText}>{item.primary_muscle}</Text>
+              </View>
+              {item.equipment ? (
+                <Text style={styles.exMeta} numberOfLines={1}>
+                  • {item.equipment}
+                </Text>
+              ) : null}
+            </View>
+          </View>
+        </View>
+
+        {isMultiSelect && (
+          <View style={[styles.checkCircle, isSelected && styles.checkCircleSelected]}>
+            {isSelected && <Check size={13} color="#050505" strokeWidth={3.5} />}
+          </View>
+        )}
+      </Pressable>
+    );
+  },
+  (prev, next) => {
+    return prev.isSelected === next.isSelected && prev.item.id === next.item.id;
+  }
+);
+
 export default function AddExerciseSheet({
   visible,
   onClose,
   onSelectExercise,
   onSelectExercises,
   language,
-  initialSelectedExercises
+  initialSelectedExercises,
 }: AddExerciseSheetProps) {
-  const [loading, setLoading] = useState(false);
-  const [allExercises, setAllExercises] = useState<Exercise[]>([]);
+  const [loading, setLoading] = useState(globalExerciseCache === null);
+  const [creating, setCreating] = useState(false);
+  const [allExercises, setAllExercises] = useState<Exercise[]>(globalExerciseCache || []);
   const [search, setSearch] = useState('');
   const [selectedMuscle, setSelectedMuscle] = useState<string>('All');
   const [selectedExs, setSelectedExs] = useState<Exercise[]>([]);
 
   useEffect(() => {
     if (visible) {
-      loadExercises();
-      setSelectedExs(initialSelectedExercises || []); // Pre-populate selection when sheet opens
+      if (!globalExerciseCache) {
+        loadExercises();
+      } else {
+        setAllExercises(globalExerciseCache);
+        setLoading(false);
+      }
+      setSelectedExs(initialSelectedExercises || []);
     }
   }, [visible]);
 
-  const loadExercises = async () => {
-    setLoading(true);
+  const loadExercises = async (silent = false) => {
+    if (!silent && !globalExerciseCache) {
+      setLoading(true);
+    }
     try {
       const db = await getDatabase();
       const list = await db.getAllAsync<Exercise>('SELECT * FROM exercises ORDER BY name ASC');
+      globalExerciseCache = list;
       setAllExercises(list);
     } catch (e) {
       console.error('Failed to load exercises:', e);
     } finally {
-      setLoading(false);
+      if (!silent) {
+        setLoading(false);
+      }
     }
   };
 
-  const muscleGroups = ['All', 'Chest', 'Back', 'Shoulders', 'Biceps', 'Triceps', 'Quads', 'Hamstrings', 'Glutes', 'Calves', 'Core'];
+  const filteredExercises = React.useMemo(() => {
+    const query = search.toLowerCase().trim();
+    return allExercises.filter((ex) => {
+      const matchesSearch =
+        query === '' ||
+        ex.name.toLowerCase().includes(query) ||
+        (ex.primary_muscle || '').toLowerCase().includes(query) ||
+        (ex.equipment || '').toLowerCase().includes(query);
+      const matchesMuscle = selectedMuscle === 'All' || ex.primary_muscle === selectedMuscle;
+      return matchesSearch && matchesMuscle;
+    });
+  }, [allExercises, search, selectedMuscle]);
 
-  const filteredExercises = allExercises.filter((ex) => {
-    const matchesSearch = ex.name.toLowerCase().includes(search.toLowerCase()) || 
-      (ex.primary_muscle || '').toLowerCase().includes(search.toLowerCase());
-    const matchesMuscle = selectedMuscle === 'All' || ex.primary_muscle === selectedMuscle;
-    return matchesSearch && matchesMuscle;
-  });
+  const selectedIdSet = React.useMemo(() => {
+    return new Set(selectedExs.map((e) => e.id));
+  }, [selectedExs]);
 
-  const handleToggleExercise = (exercise: Exercise) => {
-    playSFX('bop_high').catch(() => {});
+  const handleToggleExercise = React.useCallback((exercise: Exercise) => {
+    if (Platform.OS !== 'web') {
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    }
     if (onSelectExercises) {
       setSelectedExs((prev) => {
         const exists = prev.some((e) => e.id === exercise.id);
@@ -87,66 +195,182 @@ export default function AddExerciseSheet({
         }
       });
     } else if (onSelectExercise) {
-      playSFX('beew_expand').catch(() => {});
       onSelectExercise(exercise);
       onClose();
     }
-  };
+  }, [onSelectExercises, onSelectExercise, onClose]);
+
+  const renderExerciseItem = React.useCallback(
+    ({ item }: { item: Exercise }) => {
+      const isSelected = selectedIdSet.has(item.id);
+      return (
+        <ExerciseItemRow
+          item={item}
+          isSelected={isSelected}
+          isMultiSelect={!!onSelectExercises}
+          onToggle={handleToggleExercise}
+        />
+      );
+    },
+    [selectedIdSet, onSelectExercises, handleToggleExercise]
+  );
 
   const handleConfirmSelection = () => {
     if (onSelectExercises && selectedExs.length > 0) {
-      playSFX('beew_expand').catch(() => {});
+      if (Platform.OS !== 'web') {
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+      }
       onSelectExercises(selectedExs);
       onClose();
     }
   };
 
+  // Instant Custom Exercise Creation (Skulpt / Modern UX)
+  const handleCreateCustomExercise = async () => {
+    const trimmedName = search.trim();
+    if (!trimmedName || creating) return;
+
+    setCreating(true);
+    try {
+      const db = await getDatabase();
+      const primaryMuscle = selectedMuscle !== 'All' ? selectedMuscle : 'Chest';
+      const result = await db.runAsync(
+        `INSERT INTO exercises (name, primary_muscle, secondary_muscles, equipment, difficulty, instructions, common_mistakes, easier_variation, harder_variation, alternatives, image_url, measure_type)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          trimmedName,
+          primaryMuscle,
+          '',
+          'Machine / Free Weight',
+          'Intermediate',
+          'Bài tập tùy chỉnh do người dùng tạo.',
+          '',
+          '',
+          '',
+          '',
+          '',
+          'reps',
+        ]
+      );
+
+      const newId = result.lastInsertRowId;
+      const newEx: Exercise = {
+        id: newId,
+        name: trimmedName,
+        primary_muscle: primaryMuscle,
+        secondary_muscles: '',
+        equipment: 'Custom',
+        difficulty: 'Intermediate',
+        instructions: 'Bài tập tùy chỉnh.',
+        common_mistakes: '',
+        easier_variation: '',
+        harder_variation: '',
+        alternatives: '',
+        image_url: '',
+        measure_type: 'reps',
+      };
+
+      if (Platform.OS !== 'web') {
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      }
+
+      setAllExercises((prev) => [newEx, ...prev]);
+      globalExerciseCache = [newEx, ...(globalExerciseCache || [])];
+      setSearch('');
+
+      if (onSelectExercises) {
+        setSelectedExs((prev) => [...prev, newEx]);
+      } else if (onSelectExercise) {
+        onSelectExercise(newEx);
+        onClose();
+      }
+    } catch (err) {
+      console.error('Error creating custom exercise:', err);
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const isExactMatchFound = allExercises.some(
+    (e) => e.name.toLowerCase() === search.trim().toLowerCase()
+  );
+
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+    <Modal visible={visible} transparent animationType="none" onRequestClose={onClose}>
       <View style={styles.overlay}>
-        <TouchableOpacity style={styles.dismissArea} activeOpacity={1} onPress={onClose} />
-        
+        {/* [Animation Polish] Backdrop dimming overlay */}
         <Animated.View 
-          entering={SlideInDown.springify().damping(28).stiffness(300).mass(0.4)} 
+          entering={FadeIn.duration(180)}
+          style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0, 0, 0, 0.6)' }]} 
+        />
+        <TouchableOpacity style={styles.dismissArea} activeOpacity={1} onPress={onClose} />
+
+        {/* [Animation Polish] Bottom sheet spring: snappy iOS standard */}
+        <Animated.View
+          entering={SlideInDown.springify().damping(28).stiffness(320).mass(0.6)}
           style={[styles.sheetContainer, onSelectExercises && selectedExs.length > 0 && { paddingBottom: 0 }]}
         >
+          {/* Sheet Handle */}
+          <View style={styles.sheetHandle} />
+
           {/* Header */}
           <View style={styles.header}>
-            <Text style={styles.title}>
-              {language === 'vi' 
-                ? (onSelectExercises ? 'Chọn Nhiều Bài Tập' : 'Thêm Bài Tập') 
-                : (onSelectExercises ? 'Select Exercises' : 'Add Exercise')}
-            </Text>
-            <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
-              <X size={20} color={Colors.textSecondary} />
+            <View>
+              <Text style={styles.title}>
+                {language === 'vi'
+                  ? onSelectExercises
+                    ? 'Chọn Danh Sách Bài Tập'
+                    : 'Thêm Bài Tập Mới'
+                  : onSelectExercises
+                  ? 'Select Exercises'
+                  : 'Add Exercise'}
+              </Text>
+              <Text style={styles.subtitle}>
+                {allExercises.length} {language === 'vi' ? 'bài tập trong thư viện' : 'exercises available'}
+              </Text>
+            </View>
+            <TouchableOpacity onPress={onClose} style={styles.closeBtn} activeOpacity={0.7}>
+              <X size={18} color="rgba(255, 255, 255, 0.7)" />
             </TouchableOpacity>
           </View>
 
-          {/* Search bar */}
+          {/* Search bar with tactile style */}
           <View style={styles.searchContainer}>
-            <Search size={16} color={Colors.textTertiary} style={styles.searchIcon} />
+            <Search size={17} color="rgba(255, 255, 255, 0.4)" style={styles.searchIcon} />
             <TextInput
               style={styles.searchInput}
               value={search}
               onChangeText={setSearch}
-              placeholder={language === 'vi' ? 'Tìm kiếm bài tập...' : 'Search exercises...'}
-              placeholderTextColor={Colors.textTertiary}
+              placeholder={language === 'vi' ? 'Tìm bài tập, nhóm cơ, thiết bị...' : 'Search exercise, muscle, gear...'}
+              placeholderTextColor="rgba(255, 255, 255, 0.3)"
+              autoCorrect={false}
+              clearButtonMode="while-editing"
             />
+            {search.length > 0 && (
+              <TouchableOpacity onPress={() => setSearch('')} hitSlop={10} style={{ paddingRight: 4 }}>
+                <X size={16} color="rgba(255, 255, 255, 0.4)" />
+              </TouchableOpacity>
+            )}
           </View>
 
-          {/* Muscle tabs */}
+          {/* Visual Muscle Filter Chips */}
           <View style={styles.tabContainer}>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tabContent}>
-              {muscleGroups.map((muscle) => {
-                const isSelected = selectedMuscle === muscle;
+              {MUSCLE_FILTERS.map((item) => {
+                const isSelected = selectedMuscle === item.id;
+                const label = language === 'vi' ? item.labelVi : item.labelEn;
                 return (
                   <TouchableOpacity
-                    key={muscle}
+                    key={item.id}
                     style={[styles.tabBtn, isSelected && styles.tabBtnActive]}
-                    onPress={() => setSelectedMuscle(muscle)}
+                    onPress={() => {
+                      if (Platform.OS !== 'web') Haptics.selectionAsync();
+                      setSelectedMuscle(item.id);
+                    }}
+                    activeOpacity={0.75}
                   >
                     <Text style={[styles.tabText, isSelected && styles.tabTextActive]}>
-                      {muscle}
+                      {label}
                     </Text>
                   </TouchableOpacity>
                 );
@@ -154,13 +378,47 @@ export default function AddExerciseSheet({
             </ScrollView>
           </View>
 
+          {/* Quick Custom Exercise Creation Prompt */}
+          {search.trim().length > 1 && !isExactMatchFound && (
+            <Animated.View entering={FadeInDown.duration(200)}>
+              <TouchableOpacity
+                style={styles.customCreateCard}
+                onPress={handleCreateCustomExercise}
+                activeOpacity={0.8}
+                disabled={creating}
+              >
+                <View style={styles.customCreateIconCircle}>
+                  <Plus size={16} color="#00F5D4" strokeWidth={3} />
+                </View>
+                <View style={{ flex: 1, marginLeft: 10 }}>
+                  <Text style={styles.customCreateLabel}>
+                    {language === 'vi' ? 'Không tìm thấy? Bấm để tạo ngay:' : 'Not found? Tap to create:'}
+                  </Text>
+                  <Text style={styles.customCreateName} numberOfLines={1}>
+                    "{search.trim()}"
+                  </Text>
+                </View>
+                {creating ? (
+                  <ActivityIndicator size="small" color="#00F5D4" />
+                ) : (
+                  <View style={styles.customCreateActionBadge}>
+                    <Text style={styles.customCreateActionText}>
+                      {language === 'vi' ? '+ Thêm' : '+ Create'}
+                    </Text>
+                  </View>
+                )}
+              </TouchableOpacity>
+            </Animated.View>
+          )}
+
           {/* Exercises List */}
           {loading ? (
             <View style={styles.loadingWrapper}>
               <ActivityIndicator size="large" color="#FFFFFF" />
             </View>
-          ) : filteredExercises.length === 0 ? (
+          ) : filteredExercises.length === 0 && search.trim().length <= 1 ? (
             <View style={styles.emptyWrapper}>
+              <Dumbbell size={32} color="rgba(255, 255, 255, 0.2)" style={{ marginBottom: 10 }} />
               <Text style={styles.emptyText}>
                 {language === 'vi' ? 'Không tìm thấy bài tập nào' : 'No exercises found'}
               </Text>
@@ -169,72 +427,26 @@ export default function AddExerciseSheet({
             <FlatList
               data={filteredExercises}
               keyExtractor={(item) => item.id!.toString()}
-              renderItem={({ item }) => {
-                const isSelected = selectedExs.some((e) => e.id === item.id);
-                return (
-                  <TouchableOpacity
-                    style={[styles.exerciseRow, isSelected && styles.exerciseRowSelected]}
-                    onPress={() => handleToggleExercise(item)}
-                    activeOpacity={0.8}
-                  >
-                    <View style={styles.exLeft}>
-                      {(() => {
-                        const media = getExerciseMedia(item.image_url);
-                        if (media) {
-                          return (
-                            <ExpoImage
-                              source={media.image}
-                              style={styles.thumbnail}
-                              contentFit="cover"
-                              transition={100}
-                            />
-                          );
-                        }
-                        return (
-                          <View style={[styles.thumbnail, styles.thumbnailPlaceholder]}>
-                            <Text style={styles.thumbnailPlaceholderText}>
-                              {item.name.charAt(0).toUpperCase()}
-                            </Text>
-                          </View>
-                        );
-                      })()}
-                      
-                      <View style={styles.exInfo}>
-                        <Text style={styles.exName} numberOfLines={1} ellipsizeMode="tail">
-                          {item.name}
-                        </Text>
-                        <Text style={styles.exMeta}>
-                          {item.primary_muscle} • {item.equipment}
-                        </Text>
-                      </View>
-                    </View>
-                    
-                    {onSelectExercises && (
-                      <View style={[
-                        styles.checkCircle,
-                        isSelected && styles.checkCircleSelected
-                      ]}>
-                        {isSelected && <Check size={12} color="#050505" strokeWidth={3} />}
-                      </View>
-                    )}
-                  </TouchableOpacity>
-                );
-              }}
+              initialNumToRender={12}
+              maxToRenderPerBatch={10}
+              windowSize={5}
+              removeClippedSubviews={Platform.OS !== 'web'}
+              renderItem={renderExerciseItem}
               style={styles.scrollList}
               contentContainerStyle={styles.scrollContent}
               showsVerticalScrollIndicator={false}
-              initialNumToRender={15}
-              maxToRenderPerBatch={15}
-              windowSize={5}
-              removeClippedSubviews={true}
             />
           )}
 
-          {/* Bottom sticky action button for multi-select */}
+          {/* Bottom Sticky Action Button for Multi-Select */}
           {onSelectExercises && selectedExs.length > 0 && (
             <View style={styles.footerSticky}>
               <PrimaryButton
-                title={language === 'vi' ? `Thêm ${selectedExs.length} bài tập` : `Add ${selectedExs.length} exercises`}
+                title={
+                  language === 'vi'
+                    ? `Thêm ${selectedExs.length} Bài Tập Đã Chọn`
+                    : `Add ${selectedExs.length} Selected Exercises`
+                }
                 onPress={handleConfirmSelection}
               />
             </View>
@@ -248,50 +460,69 @@ export default function AddExerciseSheet({
 const styles = StyleSheet.create({
   overlay: {
     flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.65)',
+    backgroundColor: 'rgba(0, 0, 0, 0.75)',
     justifyContent: 'flex-end',
   },
   dismissArea: {
     flex: 1,
   },
   sheetContainer: {
-    height: SCREEN_HEIGHT * 0.78,
-    backgroundColor: Colors.panel,
-    borderTopLeftRadius: Radius.largeContainer,
-    borderTopRightRadius: Radius.largeContainer,
-    paddingTop: Spacing.md,
+    backgroundColor: '#0F1115',
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
     borderWidth: 1,
-    borderColor: Colors.borderMuted,
+    borderColor: 'rgba(255, 255, 255, 0.12)',
+    maxHeight: '90%',
+    paddingBottom: 24,
+  },
+  sheetHandle: {
+    width: 36,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: 'rgba(255, 255, 255, 0.25)',
+    alignSelf: 'center',
+    marginTop: 10,
+    marginBottom: 8,
   },
   header: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingHorizontal: Spacing.lg,
-    paddingBottom: Spacing.md,
-    borderBottomWidth: 1,
-    borderBottomColor: Colors.borderMuted,
+    paddingHorizontal: 20,
+    paddingVertical: 12,
   },
   title: {
     color: '#FFFFFF',
-    fontSize: FontSize.lg,
-    fontWeight: FontWeight.bold,
+    fontSize: 18,
+    fontWeight: '800',
+    letterSpacing: -0.3,
+  },
+  subtitle: {
+    color: 'rgba(255, 255, 255, 0.4)',
+    fontSize: 12,
+    fontWeight: '500',
+    marginTop: 2,
   },
   closeBtn: {
-    padding: 6,
-    backgroundColor: Colors.elevatedControl,
-    borderRadius: 99,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: 'rgba(255, 255, 255, 0.06)',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   searchContainer: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: Colors.innerCard,
-    marginHorizontal: Spacing.lg,
-    marginTop: Spacing.md,
-    borderRadius: Radius.button,
+    backgroundColor: 'rgba(255, 255, 255, 0.05)',
+    marginHorizontal: 20,
+    marginTop: 6,
+    marginBottom: 12,
+    borderRadius: 14,
     paddingHorizontal: 12,
+    height: 44,
     borderWidth: 1,
-    borderColor: Colors.borderMuted,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
   },
   searchIcon: {
     marginRight: 8,
@@ -299,75 +530,117 @@ const styles = StyleSheet.create({
   searchInput: {
     flex: 1,
     color: '#FFFFFF',
-    fontSize: FontSize.sm,
-    paddingVertical: 10,
+    fontSize: 14,
+    fontWeight: '600',
   },
   tabContainer: {
-    marginTop: Spacing.md,
-    marginBottom: Spacing.sm,
+    marginBottom: 12,
   },
   tabContent: {
-    paddingHorizontal: Spacing.lg,
+    paddingHorizontal: 20,
     gap: 8,
   },
   tabBtn: {
-    paddingHorizontal: 16,
-    paddingVertical: 11,
-    backgroundColor: Colors.innerCard,
-    borderRadius: 20,
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: 12,
+    backgroundColor: 'rgba(255, 255, 255, 0.04)',
     borderWidth: 1,
-    borderColor: Colors.borderMuted,
+    borderColor: 'rgba(255, 255, 255, 0.07)',
   },
   tabBtnActive: {
-    backgroundColor: '#FFFFFF',
-    borderColor: '#FFFFFF',
+    backgroundColor: 'rgba(255, 255, 255, 0.16)',
+    borderColor: 'rgba(255, 255, 255, 0.3)',
   },
   tabText: {
-    color: Colors.textSecondary,
-    fontSize: FontSize.sm,
-    fontWeight: FontWeight.semibold,
+    color: 'rgba(255, 255, 255, 0.5)',
+    fontSize: 12,
+    fontWeight: '700',
   },
   tabTextActive: {
+    color: '#FFFFFF',
+    fontWeight: '800',
+  },
+  customCreateCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginHorizontal: 20,
+    marginBottom: 12,
+    backgroundColor: 'rgba(0, 245, 212, 0.08)',
+    borderRadius: 16,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: 'rgba(0, 245, 212, 0.25)',
+  },
+  customCreateIconCircle: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: 'rgba(0, 245, 212, 0.15)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  customCreateLabel: {
+    color: '#00F5D4',
+    fontSize: 10,
+    fontWeight: '700',
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+  },
+  customCreateName: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '800',
+  },
+  customCreateActionBadge: {
+    backgroundColor: '#00F5D4',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 10,
+  },
+  customCreateActionText: {
     color: '#050505',
-    fontWeight: FontWeight.bold,
-  },
-  scrollList: {
-    flex: 1,
-    paddingHorizontal: Spacing.lg,
-    marginTop: Spacing.sm,
-  },
-  scrollContent: {
-    paddingBottom: Spacing.xxl + 40,
+    fontSize: 12,
+    fontWeight: '800',
   },
   loadingWrapper: {
-    flex: 1,
-    justifyContent: 'center',
+    paddingVertical: 40,
     alignItems: 'center',
+    justifyContent: 'center',
   },
   emptyWrapper: {
-    flex: 1,
-    justifyContent: 'center',
+    paddingVertical: 40,
     alignItems: 'center',
-    padding: Spacing.xl,
+    justifyContent: 'center',
   },
   emptyText: {
-    color: Colors.textTertiary,
-    fontSize: FontSize.md,
+    color: 'rgba(255, 255, 255, 0.4)',
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  scrollList: {
+    flexGrow: 0,
+    maxHeight: 380,
+  },
+  scrollContent: {
+    paddingHorizontal: 20,
+    paddingBottom: 20,
+    gap: 8,
   },
   exerciseRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: Colors.innerCard,
-    padding: Spacing.md,
-    borderRadius: Radius.card,
-    marginBottom: Spacing.sm,
+    backgroundColor: 'rgba(255, 255, 255, 0.035)',
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    borderRadius: 16,
     borderWidth: 1,
-    borderColor: Colors.borderMuted,
+    borderColor: 'rgba(255, 255, 255, 0.06)',
   },
   exerciseRowSelected: {
-    borderColor: Colors.borderLight,
-    backgroundColor: Colors.surface,
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    borderColor: 'rgba(255, 255, 255, 0.22)',
   },
   exLeft: {
     flexDirection: 'row',
@@ -375,60 +648,74 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   thumbnail: {
-    width: 46,
-    height: 46,
-    borderRadius: Radius.card - 2,
-    marginRight: Spacing.md,
-    backgroundColor: '#000000',
+    width: 44,
+    height: 44,
+    borderRadius: 12,
+    backgroundColor: '#1E2024',
+    marginRight: 12,
   },
   thumbnailPlaceholder: {
-    justifyContent: 'center',
     alignItems: 'center',
+    justifyContent: 'center',
     borderWidth: 1,
-    borderColor: Colors.borderMuted,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
   },
   thumbnailPlaceholderText: {
-    color: Colors.textSecondary,
-    fontSize: FontSize.md,
-    fontWeight: FontWeight.bold,
+    color: 'rgba(255, 255, 255, 0.5)',
+    fontSize: 16,
+    fontWeight: '800',
   },
   exInfo: {
     flex: 1,
+    justifyContent: 'center',
   },
   exName: {
     color: '#FFFFFF',
-    fontSize: FontSize.md,
-    fontWeight: FontWeight.bold,
+    fontSize: 14,
+    fontWeight: '700',
+    marginBottom: 4,
+  },
+  metaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  metaBadge: {
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  metaBadgeText: {
+    color: '#00F5D4',
+    fontSize: 10,
+    fontWeight: '700',
   },
   exMeta: {
-    color: Colors.textSecondary,
-    fontSize: FontSize.xs,
-    marginTop: 2,
+    color: 'rgba(255, 255, 255, 0.4)',
+    fontSize: 11,
+    fontWeight: '500',
+    flex: 1,
   },
   checkCircle: {
-    width: 22,
-    height: 22,
-    borderRadius: 11,
+    width: 24,
+    height: 24,
+    borderRadius: 12,
     borderWidth: 1.5,
-    borderColor: 'rgba(255, 255, 255, 0.3)',
-    justifyContent: 'center',
+    borderColor: 'rgba(255, 255, 255, 0.2)',
     alignItems: 'center',
-    marginLeft: Spacing.md,
+    justifyContent: 'center',
+    marginLeft: 8,
   },
   checkCircleSelected: {
     backgroundColor: '#FFFFFF',
     borderColor: '#FFFFFF',
   },
   footerSticky: {
-    position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
-    backgroundColor: Colors.panel,
+    paddingHorizontal: 20,
+    paddingVertical: 14,
+    backgroundColor: '#0F1115',
     borderTopWidth: 1,
-    borderTopColor: Colors.borderMuted,
-    paddingHorizontal: Spacing.lg,
-    paddingTop: Spacing.md,
-    paddingBottom: Spacing.xl + 8,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
   },
 });

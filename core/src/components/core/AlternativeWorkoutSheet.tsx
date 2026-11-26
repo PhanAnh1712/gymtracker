@@ -19,7 +19,7 @@ import { getDatabase, awardXP, updateStreak, getUserProfile } from '@/database/d
 import { useLanguage } from '@/context/LanguageContext';
 import * as Haptics from 'expo-haptics';
 import { LinearGradient } from 'expo-linear-gradient';
-import Animated, { SlideInDown } from 'react-native-reanimated';
+import Animated, { SlideInDown, FadeIn, Easing } from 'react-native-reanimated';
 
 const { height: SCREEN_HEIGHT } = Dimensions.get('window');
 
@@ -52,9 +52,9 @@ const ACTIVITIES = [
   {
     id: 'badminton',
     iconName: 'badminton' as const,
-    color: '#D4AF37',
-    bgGradient: ['#282214', '#14110A'],
-    glowColor: 'rgba(212, 175, 55, 0.15)',
+    color: '#38BDF8',
+    bgGradient: ['#142533', '#0B131C'],
+    glowColor: 'rgba(56, 189, 248, 0.15)',
     met: 5.5,
     kcalPerMin: 7,
   },
@@ -204,11 +204,20 @@ export default function AlternativeWorkoutSheet({
   };
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+    <Modal visible={visible} transparent animationType="none" onRequestClose={onClose}>
       <View style={styles.overlay}>
+        {/* [Animation Polish] Backdrop dimming overlay 0 -> 0.6 */}
+        <Animated.View 
+          entering={FadeIn.duration(280).easing(Easing.out(Easing.quad))}
+          style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0, 0, 0, 0.6)' }]} 
+        />
         <TouchableOpacity style={styles.dismissArea} activeOpacity={1} onPress={onClose} />
         
-        <Animated.View entering={SlideInDown.springify().damping(28).stiffness(300).mass(0.4)} style={styles.sheetContainer}>
+        {/* [Animation Polish] Critically damped spring */}
+        <Animated.View 
+          entering={SlideInDown.springify().damping(32).stiffness(350).mass(0.8)} 
+          style={styles.sheetContainer}
+        >
           {/* Header */}
           <View style={styles.header}>
             <View>
@@ -241,14 +250,14 @@ export default function AlternativeWorkoutSheet({
                 >
                   <LinearGradient
                     colors={sport.bgGradient as any}
-                    style={StyleSheet.absoluteFillObject}
+                    style={StyleSheet.absoluteFill}
                     start={{ x: 0, y: 0 }}
                     end={{ x: 1, y: 1 }}
                   />
                   {isSelected && (
                     <LinearGradient
                       colors={[sport.glowColor, 'rgba(0,0,0,0)']}
-                      style={StyleSheet.absoluteFillObject}
+                      style={StyleSheet.absoluteFill}
                       start={{ x: 1, y: 0 }}
                       end={{ x: 0, y: 1 }}
                     />
@@ -365,7 +374,7 @@ export default function AlternativeWorkoutSheet({
             >
               <LinearGradient
                 colors={['#FFFFFF', '#E6E6E6']}
-                style={StyleSheet.absoluteFillObject}
+                style={StyleSheet.absoluteFill}
                 start={{ x: 0, y: 0 }}
                 end={{ x: 0, y: 1 }}
               />
@@ -394,10 +403,10 @@ const styles = StyleSheet.create({
   sheetContainer: {
     height: SCREEN_HEIGHT * 0.82,
     backgroundColor: Colors.panel,
-    borderTopLeftRadius: 32,
-    borderTopRightRadius: 32,
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
     borderWidth: 1,
-    borderColor: Colors.borderMuted,
+    borderColor: 'rgba(255, 255, 255, 0.12)',
   },
   header: {
     flexDirection: 'row',

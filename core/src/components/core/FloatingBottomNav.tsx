@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { View, StyleSheet, TouchableOpacity, Dimensions, Text, Pressable } from 'react-native';
-import { Home, Dumbbell, BarChart3, User, Plus, Calendar, X, Folder } from 'lucide-react-native';
+import { Home, Dumbbell, BarChart3, User, Plus, Calendar, X, Folder, Sparkles } from 'lucide-react-native';
 import Animated, {
   useSharedValue,
   useAnimatedStyle,
@@ -12,10 +12,10 @@ import Animated, {
   interpolate,
   SharedValue,
 } from 'react-native-reanimated';
-import { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import { router } from 'expo-router';
+import { BlurView } from 'expo-blur';
 import { Colors } from '@/constants/theme';
-import { BottomNav, Radius, Spacing, FontSize, FontWeight } from '@/constants/design';
+import { BottomNav, Radius, Spacing, FontSize, FontWeight, MotionTokens } from '@/constants/design';
 import { useLanguage } from '@/context/LanguageContext';
 import { playPrimaryTap } from '@/utils/audio';
 
@@ -43,7 +43,7 @@ const TabIcon = ({ Icon, isFocused, isAdd }: { Icon: any; isFocused: boolean; is
 
   useEffect(() => {
     opacity.value = withTiming(isFocused ? 1.0 : 0.5, {
-      duration: 200,
+      duration: 120,
     });
   }, [isFocused]);
 
@@ -104,7 +104,7 @@ const QuickActionOption = ({
   );
 };
 
-export default function FloatingBottomNav({ state, descriptors, navigation }: BottomTabBarProps) {
+export default function FloatingBottomNav({ state, descriptors, navigation, navigateToTab }: any) {
   const { language } = useLanguage ? (useLanguage() || { language: 'vi' }) : { language: 'vi' };
   const translateX = useSharedValue(0);
   const [isQuickActionVisible, setIsQuickActionVisible] = useState(false);
@@ -113,8 +113,8 @@ export default function FloatingBottomNav({ state, descriptors, navigation }: Bo
   const sheetProgress = useSharedValue(0);
   const overlayOpacity = useSharedValue(0);
 
-  const visibleRoutes = state.routes.filter(route => (descriptors[route.key].options as any).href !== null);
-  const activeVisibleIndex = Math.max(0, visibleRoutes.findIndex(route => route.key === state.routes[state.index]?.key));
+  const visibleRoutes = state.routes.filter((route: any) => (descriptors[route.key].options as any).href !== null);
+  const activeVisibleIndex = Math.max(0, visibleRoutes.findIndex((route: any) => route.key === state.routes[state.index]?.key));
 
   const INNER_NAV_WIDTH = NAV_WIDTH - 2;
   const TAB_WIDTH = INNER_NAV_WIDTH / visibleRoutes.length;
@@ -126,9 +126,11 @@ export default function FloatingBottomNav({ state, descriptors, navigation }: Bo
     
     const targetX = activeVisibleIndex * TAB_WIDTH + INDICATOR_OFFSET;
     
-    translateX.value = withTiming(targetX, {
-      duration: 220,
-      easing: Easing.bezier(0.16, 1, 0.3, 1),
+    // Snappy iOS-grade spring: immediate fluid response under 150ms
+    translateX.value = withSpring(targetX, {
+      damping: 24,
+      stiffness: 400,
+      mass: 0.4,
     });
   }, [activeVisibleIndex]);
 
@@ -141,13 +143,16 @@ export default function FloatingBottomNav({ state, descriptors, navigation }: Bo
 
   const openSheet = () => {
     setIsQuickActionVisible(true);
-    overlayOpacity.value = withTiming(1, { duration: 250, easing: Easing.out(Easing.cubic) });
-    sheetProgress.value = withSpring(1, { damping: 20, stiffness: 160, mass: 0.8 });
+    // [Animation Polish] Synchronize dimming background overlay opacity: 0 -> 0.6
+    overlayOpacity.value = withTiming(0.6, { duration: 280, easing: Easing.out(Easing.quad) });
+    // [Animation Polish] Bottom sheet spring: damping: 32, stiffness: 350, mass: 0.8
+    sheetProgress.value = withSpring(1, { damping: 32, stiffness: 350, mass: 0.8 });
   };
 
   const closeSheet = () => {
-    overlayOpacity.value = withTiming(0, { duration: 200, easing: Easing.in(Easing.cubic) });
-    sheetProgress.value = withTiming(0, { duration: 200, easing: Easing.in(Easing.cubic) }, () => {
+    // [Animation Polish] Exit curve bounded at 250ms
+    overlayOpacity.value = withTiming(0, { duration: 250, easing: Easing.bezier(0.16, 1, 0.3, 1) });
+    sheetProgress.value = withTiming(0, { duration: 250, easing: Easing.bezier(0.16, 1, 0.3, 1) }, () => {
       runOnJS(setIsQuickActionVisible)(false);
     });
   };
@@ -177,7 +182,7 @@ export default function FloatingBottomNav({ state, descriptors, navigation }: Bo
       <Animated.View style={[styles.indicator, indicatorStyle]} />
 
       {/* Tab Buttons */}
-      {visibleRoutes.map((route, index) => {
+      {visibleRoutes.map((route: any, index: number) => {
         const options = descriptors[route.key].options as any;
         const isFocused = activeVisibleIndex === index;
         const isAdd = route.name === 'add';
@@ -190,19 +195,33 @@ export default function FloatingBottomNav({ state, descriptors, navigation }: Bo
             openSheet();
             return;
           }
-          const event = navigation.emit({
-            type: 'tabPress',
-            target: route.key,
-            canPreventDefault: true,
-          });
+          if (navigation?.emit) {
+            const event = navigation.emit({
+              type: 'tabPress',
+              target: route.key,
+              canPreventDefault: true,
+            });
 
-          if (!isFocused && !event.defaultPrevented) {
-            navigation.navigate(route.name, route.params);
+            if (!isFocused && !event?.defaultPrevented) {
+              navigation.navigate(route.name, route.params);
+            }
+          } else if (navigateToTab) {
+            if (!isFocused) {
+              navigateToTab(route.key);
+            }
+          } else {
+            if (!isFocused) {
+              if (route.name === 'index') {
+                router.navigate('/(tabs)');
+              } else {
+                router.navigate(`/(tabs)/${route.name}` as any);
+              }
+            }
           }
         };
 
         const onLongPress = () => {
-          navigation.emit({
+          navigation?.emit?.({
             type: 'tabLongPress',
             target: route.key,
           });
@@ -266,8 +285,8 @@ export default function FloatingBottomNav({ state, descriptors, navigation }: Bo
 
                 <QuickActionOption
                   icon={Folder}
-                  title={language === 'vi' ? 'Tạo mẫu buổi tập mới' : 'Create Template'}
-                  subtitle={language === 'vi' ? 'Tạo một giáo án riêng để lưu vào thư viện' : 'Design a custom routine to save to templates'}
+                  title={language === 'vi' ? 'Tạo mẫu buổi tập mới' : 'Create Routine Template'}
+                  subtitle={language === 'vi' ? 'Thiết kế giáo án riêng để lưu vào thư viện mẫu' : 'Design custom workout to save to template library'}
                   delay={40}
                   sheetProgress={sheetProgress}
                   onPress={() => handleAction(() => {
@@ -279,9 +298,9 @@ export default function FloatingBottomNav({ state, descriptors, navigation }: Bo
                 />
 
                 <QuickActionOption
-                  icon={Calendar}
-                  title={language === 'vi' ? 'Tạo lịch tập tuần mới' : 'Create Weekly Plan'}
-                  subtitle={language === 'vi' ? 'Sắp xếp phân bổ các mẫu tập cho 7 ngày' : 'Assign routines to the 7-day schedule'}
+                  icon={Sparkles}
+                  title={language === 'vi' ? 'Tạo bài tập thông minh' : 'Smart Workout Generator'}
+                  subtitle={language === 'vi' ? 'Sinh bài tập tối ưu theo thể trạng, nhóm cơ & thiết bị' : 'Intelligently tailor a workout to your body & equipment'}
                   delay={80}
                   sheetProgress={sheetProgress}
                   onPress={() => handleAction(() => {
@@ -296,9 +315,7 @@ export default function FloatingBottomNav({ state, descriptors, navigation }: Bo
 
       {/* Bottom Navigation Bar */}
       <View style={styles.outerContainer}>
-        <View style={styles.blurContainer}>
-          {renderInnerContent()}
-        </View>
+        {renderInnerContent()}
       </View>
     </>
   );
@@ -314,19 +331,14 @@ const styles = StyleSheet.create({
     borderRadius: Radius.nav,
     overflow: 'hidden',
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.06)',
-    elevation: 8,
-    shadowColor: Colors.shadow,
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.3,
-    shadowRadius: 20,
-    backgroundColor: 'transparent',
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+    elevation: 16,
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: 12 },
+    shadowOpacity: 0.6,
+    shadowRadius: 28,
+    backgroundColor: '#121215',
     zIndex: 100,
-  },
-  blurContainer: {
-    flex: 1,
-    height: '100%',
-    backgroundColor: Colors.glassBg,
   },
   innerContainer: {
     flex: 1,
@@ -334,17 +346,20 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     position: 'relative',
     height: '100%',
-    borderTopWidth: 1,
-    borderTopColor: 'rgba(255, 255, 255, 0.04)',
   },
   indicator: {
     position: 'absolute',
-    height: 40,
+    height: 38,
     backgroundColor: '#FFFFFF',
-    borderRadius: 20,
+    borderRadius: 19,
     left: 0,
-    top: 16,
+    top: 17,
     zIndex: 0,
+    shadowColor: '#FFFFFF',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.25,
+    shadowRadius: 10,
+    elevation: 4,
   },
   premiumAddButton: {
     width: 40,
@@ -378,8 +393,8 @@ const styles = StyleSheet.create({
     zIndex: 999,
   },
   sheetOverlayBg: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(0, 0, 0, 0.65)',
+    ...StyleSheet.absoluteFill,
+    backgroundColor: '#000000',
   },
   sheetContentWrapper: {
     position: 'absolute',
@@ -389,10 +404,10 @@ const styles = StyleSheet.create({
   },
   sheetContent: {
     backgroundColor: Colors.panel,
-    borderTopLeftRadius: Radius.largeContainer,
-    borderTopRightRadius: Radius.largeContainer,
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.06)',
+    borderColor: 'rgba(255, 255, 255, 0.12)',
     borderBottomWidth: 0,
     padding: Spacing.xl,
     paddingBottom: Spacing.xxl + 20,

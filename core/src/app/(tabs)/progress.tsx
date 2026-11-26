@@ -5,7 +5,6 @@ import {
   Text,
   SafeAreaView,
   ScrollView,
-  InteractionManager,
   TouchableOpacity,
   Pressable,
   Dimensions,
@@ -16,6 +15,7 @@ import {
   KeyboardAvoidingView,
 } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
+import { InteractionManager } from '@/utils/interaction';
 import { Award, Calendar, Clock, Weight, Flame, TrendingUp, Plus, Trash2, X, Scale } from 'lucide-react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { Colors } from '@/constants/theme';
@@ -24,7 +24,7 @@ import { getDatabase, type PersonalRecord, getWeightLogs, logWeight, deleteWeigh
 import { PRCard, CoreCard, ScreenTransition, PopUpItem, Skeleton } from '@/components/core';
 import { useLanguage } from '@/context/LanguageContext';
 import * as Haptics from 'expo-haptics';
-import { MuscleMap, type MuscleSetCount, type MuscleExerciseMap } from '@/components/muscle/MuscleMap';
+import { type MuscleSetCount, type MuscleExerciseMap } from '@/components/muscle/MuscleMap';
 import { type Slug } from '@/components/muscle/types';
 import { Svg, Path, Circle, Defs, LinearGradient as SvgLinearGradient, Stop } from 'react-native-svg';
 
@@ -180,7 +180,7 @@ const CountUpText = ({
   );
 };
 
-// 3. Animating Bar Chart Column Component
+// 3. Animating Capsule Bar Chart Column Component (Orbix Studio 3D Pill Style)
 const ChartBar = ({
   percent,
   isToday,
@@ -203,9 +203,10 @@ const ChartBar = ({
   useEffect(() => {
     heightPercent.value = withDelay(
       delay,
-      withTiming(Math.max(percent, 4), {
-        duration: 350,
-        easing: Easing.bezier(0.16, 1, 0.3, 1),
+      withSpring(Math.max(percent, 5), {
+        damping: 16,
+        stiffness: 220,
+        mass: 0.7,
       })
     );
   }, [percent, delay, activeMetric]);
@@ -214,29 +215,37 @@ const ChartBar = ({
     height: `${heightPercent.value}%`,
   }));
 
-  // Gradient configurations mimicking the reference image
-  const gradientColors = (isBest
-    ? ['#F5D166', '#D4AF37'] // Premium Gold gradient matching the theme accent
-    : ['rgba(255, 255, 255, 0.22)', 'rgba(255, 255, 255, 0.02)']) as [string, string];
+  // Dynamic Cyber Gradient Palette
+  const gradientColors = (hasGlow
+    ? ['#FFFFFF', '#00F5D4', '#00A896'] // Glowing Neon Cyan upon touch scrubbing
+    : isBest
+    ? ['#FFFFFF', '#E2E8F0', '#94A3B8'] // Platinum Silver for peak record session
+    : isToday
+    ? ['rgba(255, 255, 255, 0.55)', 'rgba(255, 255, 255, 0.12)']
+    : ['rgba(255, 255, 255, 0.32)', 'rgba(255, 255, 255, 0.04)']) as [string, string, ...string[]];
+
+  const pillRadius = barWidth / 2;
 
   return (
     <View style={[
       styles.barTrack,
-      { width: barWidth },
+      { width: barWidth, borderRadius: pillRadius },
       hasGlow && {
-        shadowColor: '#D4AF37',
+        shadowColor: '#00F5D4',
         shadowOffset: { width: 0, height: 0 },
-        shadowOpacity: 0.8,
-        shadowRadius: 8,
-        elevation: 8,
-        borderColor: 'rgba(212, 175, 55, 0.6)',
+        shadowOpacity: 0.9,
+        shadowRadius: 10,
+        elevation: 10,
+        borderColor: '#00F5D4',
         borderWidth: 1.5,
       }
     ]}>
-      <Animated.View style={[styles.barFill, animatedStyle]}>
+      <Animated.View style={[styles.barFill, { borderRadius: pillRadius }, animatedStyle]}>
         <LinearGradient
           colors={gradientColors}
-          style={StyleSheet.absoluteFillObject}
+          style={StyleSheet.absoluteFill}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 0, y: 1 }}
         />
       </Animated.View>
     </View>
@@ -302,9 +311,9 @@ const TimelineRow = ({
     innerDotColor = '#FFFFFF';
     glowColor = 'rgba(255, 255, 255, 0.35)';
   } else if (isPR) {
-    outerRingColor = 'rgba(212, 175, 55, 0.22)';
-    innerDotColor = '#D4AF37';
-    glowColor = 'rgba(212, 175, 55, 0.3)';
+    outerRingColor = 'rgba(56, 189, 248, 0.25)';
+    innerDotColor = '#38BDF8';
+    glowColor = 'rgba(56, 189, 248, 0.35)';
   } else if (isToday) {
     outerRingColor = 'rgba(255, 255, 255, 0.18)';
     innerDotColor = '#FFFFFF';
@@ -356,7 +365,7 @@ const TimelineRow = ({
               </View>
               {isPR && (
                 <View style={styles.prBadgeMini}>
-                  <Award size={10} color="#D4AF37" style={{ marginRight: 3 }} />
+                  <Award size={10} color="#38BDF8" style={{ marginRight: 3 }} />
                   <Text style={styles.prBadgeTextMini}>PR</Text>
                 </View>
               )}
@@ -531,7 +540,6 @@ export default function Progress() {
     Array(12).fill(null).map(() => ({}))
   );
 
-  const [selectedMuscleMapMonth, setSelectedMuscleMapMonth] = useState<number>(new Date().getMonth());
   const [userGender, setUserGender] = useState<'male' | 'female'>('male');
 
   // Extra metric box queries
@@ -543,9 +551,9 @@ export default function Progress() {
   const [prRecords, setPrRecords] = useState<PersonalRecord[]>([]);
   const [history, setHistory] = useState<WorkoutHistory[]>([]);
 
-  // Reanimated shared values for main card slide-up after data loads
+  // [Animation Polish] Reanimated shared values for subtle 4px crossfade
   const cardOpacity = useSharedValue(0);
-  const cardTranslateY = useSharedValue(18);
+  const cardTranslateY = useSharedValue(4);
 
   const animatedCardStyle = useAnimatedStyle(() => ({
     opacity: cardOpacity.value,
@@ -554,18 +562,19 @@ export default function Progress() {
 
   // Shared value for the entire scrollable content fade-in
   const contentOpacity = useSharedValue(0);
-  const contentTranslateY = useSharedValue(10);
+  const contentTranslateY = useSharedValue(4);
 
   const animatedContentStyle = useAnimatedStyle(() => ({
     opacity: contentOpacity.value,
     transform: [{ translateY: contentTranslateY.value }],
   }));
 
+  // [Animation Polish] Content crossfade: opacity: 0 -> 1, translateY: 4 -> 0 (250ms, Easing.bezier(0.16, 1, 0.3, 1))
   const triggerCardAnimation = () => {
-    cardOpacity.value = withTiming(1, { duration: 450, easing: Easing.bezier(0.16, 1, 0.3, 1) });
-    cardTranslateY.value = withTiming(0, { duration: 450, easing: Easing.bezier(0.16, 1, 0.3, 1) });
-    contentOpacity.value = withTiming(1, { duration: 380, easing: Easing.bezier(0.25, 1, 0.5, 1) });
-    contentTranslateY.value = withTiming(0, { duration: 400, easing: Easing.bezier(0.16, 1, 0.3, 1) });
+    cardOpacity.value = withTiming(1, { duration: 250, easing: Easing.bezier(0.16, 1, 0.3, 1) });
+    cardTranslateY.value = withTiming(0, { duration: 250, easing: Easing.bezier(0.16, 1, 0.3, 1) });
+    contentOpacity.value = withTiming(1, { duration: 250, easing: Easing.bezier(0.16, 1, 0.3, 1) });
+    contentTranslateY.value = withTiming(0, { duration: 250, easing: Easing.bezier(0.16, 1, 0.3, 1) });
   };
 
   const loadProgressData = async () => {
@@ -1079,6 +1088,10 @@ export default function Progress() {
 
   useFocusEffect(
     React.useCallback(() => {
+      cardOpacity.value = 0;
+      cardTranslateY.value = 4;
+      contentOpacity.value = 0;
+      contentTranslateY.value = 4;
       // Defer DB fetch until after the tab transition animation finishes
       const task = InteractionManager.runAfterInteractions(() => {
         loadProgressData();
@@ -1374,17 +1387,16 @@ export default function Progress() {
       // Week view (Day metrics)
       const tons = (curr.volume / 1000).toFixed(1);
       if (curr.volume > 0) {
-        const elephants = Math.round(curr.volume / 6000) || 1;
         list.push(
           isVi 
-            ? `Tuần này bạn đã nâng tổng cộng **${tons} Tấn tạ** — tương đương sức nặng của **${elephants} con voi**!` 
-            : `You lifted a total of **${tons} Tons** this week — equivalent to the weight of **${elephants} elephants**!`
+            ? `Tổng khối lượng tuần: **${tons} tấn** qua **${curr.sessions} buổi tập**.` 
+            : `Total weekly volume: **${tons} tons** across **${curr.sessions} sessions**.`
         );
       } else {
         list.push(
           isVi 
-            ? "Bạn chưa có buổi tập nào trong tuần này. Hãy bắt đầu buổi tập đầu tiên để kích hoạt chỉ số!" 
-            : "No workouts logged this week. Complete your first session to trigger insights!"
+            ? "Chưa ghi nhận dữ liệu buổi tập trong tuần này." 
+            : "No workout data logged this week."
         );
       }
 
@@ -1393,14 +1405,20 @@ export default function Progress() {
         if (pct > 0) {
           list.push(
             isVi 
-              ? `Khối lượng tập tuần này **tăng ${pct}%** so với tuần trước. Bạn đang quá tải lũy tiến rất tốt!` 
-              : `Workout volume **increased by ${pct}%** vs last week. Great progressive overload progression!`
+              ? `Khối lượng tải tăng **+${pct}%** so với tuần trước (Quá tải lũy tiến).` 
+              : `Volume increased by **+${pct}%** vs last week (Progressive overload).`
           );
         } else if (pct < 0) {
           list.push(
             isVi 
-              ? `Cường độ tập tuần này **giảm ${Math.abs(pct)}%** so với tuần trước. Đây là cơ hội tốt để cơ thể bạn deload và hồi phục.` 
-              : `Workout volume **decreased by ${Math.abs(pct)}%** vs last week. Good opportunity for deloading and recovery.`
+              ? `Khối lượng tải giảm **-${Math.abs(pct)}%** so với tuần trước (Hồi phục / deload).` 
+              : `Volume decreased by **-${Math.abs(pct)}%** vs last week (Recovery / deload).`
+          );
+        } else {
+          list.push(
+            isVi
+              ? `Khối lượng tải duy trì ổn định tương đương tuần trước.`
+              : `Volume remained stable compared to last week.`
           );
         }
       }
@@ -1434,8 +1452,16 @@ export default function Progress() {
         const name = muscleLabels[maxMuscle] || maxMuscle;
         list.push(
           isVi 
-            ? `Nhóm cơ được tập trung nhiều nhất: **${name}** (Tích lũy **${maxSets} hiệp** tập).` 
-            : `Most targeted muscle group: **${name}** (Accumulated **${maxSets} sets**).`
+            ? `Trọng tâm phát triển: **${name}** (**${maxSets} hiệp** hoàn thành).` 
+            : `Primary focus: **${name}** (**${maxSets} sets** completed).`
+        );
+      }
+
+      if (curr.prs > 0) {
+        list.push(
+          isVi
+            ? `Thành tích mới: Thiết lập **${curr.prs} kỷ lục cá nhân (PR)**.`
+            : `New records: Achieved **${curr.prs} personal records (PR)**.`
         );
       }
     } else if (activeTimeframe === 'week') {
@@ -1444,8 +1470,8 @@ export default function Progress() {
       if (curr.volume > 0) {
         list.push(
           isVi 
-            ? `Tổng khối lượng nâng trong tháng này đạt **${tons} Tấn**. Bạn đang xây dựng một nền tảng sức mạnh vững chắc.` 
-            : `Total monthly volume lifted reaches **${tons} Tons**. You are building a solid foundation of strength.`
+            ? `Tổng tải tháng: **${tons} tấn** qua **${curr.sessions} buổi tập**.` 
+            : `Total monthly volume: **${tons} tons** across **${curr.sessions} sessions**.`
         );
       }
 
@@ -1454,43 +1480,44 @@ export default function Progress() {
         if (pct > 0) {
           list.push(
             isVi 
-              ? `Hiệu suất tháng này **tăng trưởng ${pct}%** so với tháng trước. Sự kiên trì của bạn đang đem lại kết quả.` 
-              : `Monthly volume **grew by ${pct}%** compared to last month. Your consistency is paying off.`
+              ? `Hiệu suất tăng trưởng **+${pct}%** so với tháng trước.` 
+              : `Monthly performance grew **+${pct}%** vs last month.`
           );
         } else if (pct < 0) {
           list.push(
             isVi 
-              ? `Hiệu suất tháng này **giảm ${Math.abs(pct)}%** so với tháng trước. Hãy điều chỉnh cường độ tập để bắt kịp mục tiêu.` 
-              : `Monthly volume **decreased by ${Math.abs(pct)}%** vs last month. Adjust your training intensity to catch up.`
+              ? `Khối lượng tải **-${Math.abs(pct)}%** so với tháng trước.` 
+              : `Monthly volume decreased **-${Math.abs(pct)}%** vs last month.`
           );
         }
       }
 
-      if (curr.sessions > 0) {
+      if (curr.prs > 0) {
         list.push(
-          isVi 
-            ? `Tần suất tập luyện: **${curr.sessions} buổi** trong tháng này. Bạn đang duy trì kỷ luật rất tốt.` 
-            : `Training frequency: **${curr.sessions} sessions** completed this month. You are maintaining excellent discipline.`
+          isVi
+            ? `Kỷ lục tháng: Đã phá vỡ **${curr.prs} kỷ lục cá nhân (PR)**.`
+            : `Monthly PRs: Set **${curr.prs} personal records (PR)**.`
         );
       }
     } else {
       // Year view (Month metrics)
       const totalVolumeYear = sumArray(monthVolume);
       const totalSessYear = sumArray(monthSessions);
+      const totalPrsYear = sumArray(monthPRs);
       const tons = (totalVolumeYear / 1000).toFixed(0);
       if (totalVolumeYear > 0) {
         list.push(
           isVi 
-            ? `Thành tựu cả năm: Bạn đã nâng tổng cộng **${tons} Tấn tạ**! Một khối lượng khổng lồ thể hiện tinh thần thép.` 
-            : `Annual achievement: You have lifted a total of **${tons} Tons**! A massive volume showing iron discipline.`
+            ? `Tổng tải lũy kế năm: **${tons} tấn** qua **${totalSessYear} buổi tập**.` 
+            : `Cumulative annual volume: **${tons} tons** across **${totalSessYear} sessions**.`
         );
       }
 
-      if (totalSessYear > 0) {
+      if (totalPrsYear > 0) {
         list.push(
           isVi 
-            ? `Tổng cộng **${totalSessYear} buổi tập** trong năm nay. Mỗi buổi tập là một bước tiến gần hơn đến mục tiêu.` 
-            : `Total of **${totalSessYear} workouts** completed this year. Every session brings you closer to your goals.`
+            ? `Thành tích năm: Đạt **${totalPrsYear} kỷ lục cá nhân (PR)**.` 
+            : `Annual milestone: Achieved **${totalPrsYear} personal records (PR)**.`
         );
       }
     }
@@ -1542,7 +1569,7 @@ export default function Progress() {
       ],
       prs: [
         <Award size={size} color={color} />,
-        <Weight size={size} color={'#D4AF37'} />,
+        <Weight size={size} color={'#38BDF8'} />,
         <Clock size={size} color={color} />,
       ],
       time: [
@@ -1589,7 +1616,7 @@ export default function Progress() {
             colors={['#242428', '#080808']}
             start={{ x: 0, y: 0 }}
             end={{ x: 0.8, y: 0.65 }}
-            style={StyleSheet.absoluteFillObject}
+            style={StyleSheet.absoluteFill}
           />
           <View style={styles.header}>
             <Text style={styles.headerTitle}>{language === 'vi' ? 'Tiến độ' : 'Progress'}</Text>
@@ -1638,7 +1665,7 @@ export default function Progress() {
           colors={['#242428', '#080808']}
           start={{ x: 0, y: 0 }}
           end={{ x: 0.8, y: 0.65 }}
-          style={StyleSheet.absoluteFillObject}
+          style={StyleSheet.absoluteFill}
         />
         {/* Header is always visible immediately - no animation reset */}
         <View style={styles.header}>
@@ -1656,7 +1683,7 @@ export default function Progress() {
               {/* Premium Gradient Background for Card */}
               <LinearGradient
                 colors={['#141416', '#09090A']}
-                style={[StyleSheet.absoluteFillObject, { borderRadius: 30 }]}
+                style={[StyleSheet.absoluteFill, { borderRadius: 30 }]}
               />
               
               <View style={{ marginBottom: 16 }}>
@@ -1712,12 +1739,12 @@ export default function Progress() {
               />
 
               {isProgressEmpty ? (
-                // Empty state inside the card - Editorial Look
+                // Empty state inside the card
                 <View style={styles.editorialEmptyState}>
-                  <Text style={styles.editorialQuote}>
+                  <Text style={[styles.editorialQuote, { fontStyle: 'normal', color: '#8E8E93', fontSize: 13 }]}>
                     {language === 'vi' 
-                      ? '“Tảng đá nguyên khối chỉ trở thành kiệt tác sau những nhát đục đầu tiên. Hãy bắt đầu buổi tập hôm nay để lưu lại dấu vết của kỷ luật.”'
-                      : '“The monolithic block only becomes a masterpiece after the first chisel strokes. Begin today’s protocol to leave the mark of discipline.”'}
+                      ? 'Chưa có dữ liệu bài tập trong khoảng thời gian này.' 
+                      : 'No workout data recorded for this timeframe.'}
                   </Text>
                 </View>
               ) : (
@@ -1764,8 +1791,36 @@ export default function Progress() {
                     </Text>
                   </View>
 
-                  {/* Bar Chart */}
-                  <View style={styles.chartWrapper}>
+                  {/* Bar Chart with Ultra-Responsive Touch Scrubbing (Wagmi Style) */}
+                  <View 
+                    style={styles.chartWrapper}
+                    onStartShouldSetResponder={() => true}
+                    onMoveShouldSetResponder={() => true}
+                    onResponderGrant={(evt) => {
+                      const containerWidth = SCREEN_WIDTH - 64;
+                      const x = Math.max(0, Math.min(containerWidth, evt.nativeEvent.locationX));
+                      const idx = Math.min(activeChartData.length - 1, Math.floor((x / containerWidth) * activeChartData.length));
+                      if (idx >= 0 && idx < activeChartData.length && idx !== selectedColIndex) {
+                        setSelectedColIndex(idx);
+                        if (Platform.OS !== 'web') {
+                          Haptics.selectionAsync().catch(() => {});
+                        }
+                      }
+                    }}
+                    onResponderMove={(evt) => {
+                      const containerWidth = SCREEN_WIDTH - 64;
+                      const x = Math.max(0, Math.min(containerWidth, evt.nativeEvent.locationX));
+                      const idx = Math.min(activeChartData.length - 1, Math.floor((x / containerWidth) * activeChartData.length));
+                      if (idx >= 0 && idx < activeChartData.length && idx !== selectedColIndex) {
+                        setSelectedColIndex(idx);
+                        if (Platform.OS !== 'web') {
+                          Haptics.selectionAsync().catch(() => {});
+                        }
+                      }
+                    }}
+                    onResponderRelease={() => setSelectedColIndex(null)}
+                    onResponderTerminate={() => setSelectedColIndex(null)}
+                  >
                     {/* Gridlines backdrop */}
                     <View style={styles.chartGrid}>
                       <View style={styles.gridline} />
@@ -1855,7 +1910,7 @@ export default function Progress() {
                         <Text 
                           style={[
                             styles.metricBoxValue,
-                            activeMetric === 'prs' && idx === 1 && { color: '#D4AF37' }
+                            activeMetric === 'prs' && idx === 1 && { color: '#38BDF8' }
                           ]} 
                         >
                           {m.value}
@@ -1877,7 +1932,7 @@ export default function Progress() {
                       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 12 }}>
                         <MaterialCommunityIcons name="lightning-bolt" size={16} color={Colors.gold} />
                         <Text style={{ color: Colors.gold, fontSize: 11, fontWeight: '900', letterSpacing: 1, textTransform: 'uppercase' }}>
-                          {language === 'vi' ? 'Phân tích chuyên sâu' : 'Training Insights'}
+                          {language === 'vi' ? 'Tổng quan hiệu suất' : 'Performance Insights'}
                         </Text>
                       </View>
                       <View style={{ gap: 8 }}>
@@ -1902,80 +1957,6 @@ export default function Progress() {
                 </>
               )}
           </Animated.View>
-
-          {/* Bản đồ hoạt động cơ bắp */}
-          <View style={styles.sectionHeader}>
-            <Text style={styles.sectionTitle}>
-              {language === 'vi' ? 'Bản đồ hoạt động cơ bắp' : 'Muscle Activation Map'}
-            </Text>
-          </View>
-          <CoreCard style={{ backgroundColor: '#111111', borderColor: 'rgba(255, 255, 255, 0.05)', borderRadius: 24, padding: Spacing.lg, marginBottom: Spacing.md }}>
-            <Text style={{ color: '#8C877D', fontSize: 11, fontWeight: '700', letterSpacing: 0.5, textTransform: 'uppercase', marginBottom: 16 }}>
-              {activeTimeframe === 'day' 
-                ? (language === 'vi' ? `Kích hoạt tuần này` : `Activation this week`)
-                : activeTimeframe === 'week'
-                ? (language === 'vi' ? `Kích hoạt tháng này` : `Activation this month`)
-                : (language === 'vi' ? `Kích hoạt Tháng ${selectedMuscleMapMonth + 1} năm ${new Date().getFullYear()}` : `Activation in Month ${selectedMuscleMapMonth + 1}, ${new Date().getFullYear()}`)
-              }
-            </Text>
-
-            {activeTimeframe === 'month' && (
-              <View style={{ marginBottom: 16 }}>
-                <Text style={{ color: '#8C877D', fontSize: 10, fontWeight: '700', textTransform: 'uppercase', marginBottom: 8, letterSpacing: 0.5 }}>
-                  {language === 'vi' ? 'Xem tiến trình theo tháng:' : 'View progress by month:'}
-                </Text>
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
-                  {Array(new Date().getMonth() + 1).fill(null).map((_, idx) => {
-                    const isSelected = selectedMuscleMapMonth === idx;
-                    const monthLabel = language === 'vi' ? `Tháng ${idx + 1}` : `Month ${idx + 1}`;
-                    return (
-                      <TouchableOpacity
-                        key={idx}
-                        onPress={() => {
-                          if (Platform.OS !== 'web') {
-                            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-                          }
-                          setSelectedMuscleMapMonth(idx);
-                        }}
-                        style={{
-                          paddingHorizontal: 12,
-                          paddingVertical: 6,
-                          borderRadius: 10,
-                          backgroundColor: isSelected ? 'rgba(0, 245, 212, 0.15)' : 'rgba(255, 255, 255, 0.03)',
-                          borderWidth: 1,
-                          borderColor: isSelected ? '#00F5D4' : 'rgba(255, 255, 255, 0.06)',
-                        }}
-                      >
-                        <Text style={{ color: isSelected ? '#00F5D4' : '#8E8E93', fontSize: 12, fontWeight: '700' }}>
-                          {monthLabel}
-                        </Text>
-                      </TouchableOpacity>
-                    );
-                  })}
-                </ScrollView>
-              </View>
-            )}
-
-            <MuscleMap 
-              muscleSets={
-                activeTimeframe === 'day' 
-                  ? weekMuscleSets 
-                  : activeTimeframe === 'week' 
-                  ? monthMuscleSets 
-                  : (monthlyMuscleSetsList[selectedMuscleMapMonth] || {})
-              }
-              muscleExercises={
-                activeTimeframe === 'day' 
-                  ? weekMuscleExercises 
-                  : activeTimeframe === 'week' 
-                  ? monthMuscleExercises 
-                  : (monthlyMuscleExercisesList[selectedMuscleMapMonth] || {})
-              }
-              gender={userGender}
-              language={language}
-              timeframe={activeTimeframe}
-            />
-          </CoreCard>
 
           {/* Theo dõi cân nặng */}
           <View style={[styles.sectionHeader, { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }]}>
@@ -2229,7 +2210,7 @@ export default function Progress() {
             style={styles.modalOverlay}
           >
             <Animated.View 
-              entering={SlideInDown.springify().damping(28).stiffness(300).mass(0.4)}
+              entering={SlideInDown.springify().damping(32).stiffness(350).mass(0.8)}
               style={styles.modalContent}
             >
               <View style={styles.modalHeader}>
@@ -2308,7 +2289,7 @@ export default function Progress() {
         >
           <View style={styles.modalOverlay}>
             <Animated.View 
-              entering={SlideInDown.springify().damping(28).stiffness(300).mass(0.4)}
+              entering={SlideInDown.springify().damping(32).stiffness(350).mass(0.8)}
               style={[styles.modalContent, { maxHeight: '75%' }]}
             >
               <View style={styles.modalHeader}>
@@ -2494,7 +2475,7 @@ const styles = StyleSheet.create({
     height: 2.5,
     width: 16,
     borderRadius: 99,
-    backgroundColor: '#D4AF37', // signature Gold accent
+    backgroundColor: '#FFFFFF', // signature White accent
   },
   mainNumberContainer: {
     marginBottom: Spacing.lg,
@@ -2521,7 +2502,7 @@ const styles = StyleSheet.create({
     marginTop: 6,
   },
   trendTextUp: {
-    color: '#D4AF37', // signature gold accent for growth
+    color: '#38BDF8', // signature ice blue accent for growth
   },
   trendTextDown: {
     color: '#8C877D', // clean warm gray for decline
@@ -2577,7 +2558,7 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   barValueTextActive: {
-    color: '#D4AF37', // active/best day value gold
+    color: '#FFFFFF', // active/best day value white
     fontWeight: 'bold',
   },
   barTrack: {
@@ -2595,7 +2576,7 @@ const styles = StyleSheet.create({
     position: 'relative',
   },
   barFillBest: {
-    shadowColor: '#D4AF37',
+    shadowColor: '#FFFFFF',
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.35,
     shadowRadius: 8,
@@ -2786,7 +2767,7 @@ const styles = StyleSheet.create({
     paddingVertical: 3,
   },
   prBadgeTextMini: {
-    color: '#D4AF37',
+    color: '#38BDF8',
     fontSize: 10,
     fontWeight: FontWeight.bold,
   },
@@ -2847,15 +2828,15 @@ const styles = StyleSheet.create({
   badgeUnlockTag: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(212, 175, 55, 0.08)',
+    backgroundColor: 'rgba(56, 189, 248, 0.1)',
     paddingHorizontal: 8,
     paddingVertical: 4,
     borderRadius: 8,
     borderWidth: 1,
-    borderColor: 'rgba(212, 175, 55, 0.2)',
+    borderColor: 'rgba(56, 189, 248, 0.25)',
   },
   badgeUnlockTagText: {
-    color: '#D4AF37',
+    color: '#38BDF8',
     fontSize: 10,
     fontWeight: '700',
   },
@@ -2877,27 +2858,30 @@ const styles = StyleSheet.create({
   },
   tooltipContainer: {
     position: 'absolute',
-    top: -30,
-    backgroundColor: '#D4AF37',
-    borderRadius: 8,
+    top: -34,
+    backgroundColor: '#161A20',
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#00F5D4',
     paddingVertical: 4,
     paddingHorizontal: 8,
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: '#000',
+    shadowColor: '#00F5D4',
     shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.25,
-    shadowRadius: 3,
-    elevation: 4,
+    shadowOpacity: 0.35,
+    shadowRadius: 6,
+    elevation: 6,
     zIndex: 99,
-    width: 72, // Prevents text wrap/vertical orientation on narrow columns
-    alignSelf: 'center', // Centers absolute box horizontally
+    minWidth: 72,
+    alignSelf: 'center',
   },
   tooltipText: {
-    color: '#050505',
-    fontSize: 10,
+    color: '#00F5D4',
+    fontSize: 11,
     fontWeight: '800',
     textAlign: 'center',
+    fontVariant: ['tabular-nums'],
   },
   chartOverlay: {
     position: 'absolute',

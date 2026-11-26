@@ -5,21 +5,27 @@ interface CoreLogoProps {
   size?: number;
   color?: string;
   backgroundColor?: string;
+  cutoutColor?: string;
 }
 
 export default function CoreLogo({ 
   size = 80, 
   color = '#FFFFFF', 
-  backgroundColor = '#000000' 
+  backgroundColor = '#000000',
+  cutoutColor,
 }: CoreLogoProps) {
+  const effectiveCutout = cutoutColor || (backgroundColor === 'transparent' ? '#050506' : backgroundColor);
+
   return (
     <Svg width={size} height={size} viewBox="0 0 5225 5225" style={{ aspectRatio: 1 }}>
       <G id="Background">
         {/* Background square */}
-        <Path 
-          d="M7.654,0l5217.341,0c3.865,6.959 0,7.612 0,99.5l0,5125.495c-4.185,4.185 -5.366,0 -73.982,0l-5151.013,0c-5.411,-5.41 0,-15.304 0,-22.956l0,-5202.039c0.807,-2.42 6.847,2.42 7.654,0Z" 
-          fill={backgroundColor}
-        />
+        {backgroundColor !== 'transparent' && (
+          <Path 
+            d="M7.654,0l5217.341,0c3.865,6.959 0,7.612 0,99.5l0,5125.495c-4.185,4.185 -5.366,0 -73.982,0l-5151.013,0c-5.411,-5.41 0,-15.304 0,-22.956l0,-5202.039c0.807,-2.42 6.847,2.42 7.654,0Z" 
+            fill={backgroundColor}
+          />
+        )}
         <G>
           <G>
             {/* Dumbbell body */}
@@ -40,11 +46,11 @@ export default function CoreLogo({
             {/* Inner curves cutouts */}
             <Path 
               d="M3163.905,2646.986c-74.028,-34.199 -87.576,-29.342 -80.131,-41.44c1.594,-2.59 138.199,-38.154 301.083,-167.38c97.22,-77.131 133.126,-144.468 137.66,-109.61c1.082,8.32 0.097,348.672 0.01,378.992c-0.467,161.256 7.022,208.33 -17.59,183.51c-87.403,-88.139 -146.084,-149.541 -341.031,-244.072Z" 
-              fill={backgroundColor}
+              fill={effectiveCutout}
             />
             <Path 
               d="M2000.782,2675.21c-279.11,150.105 -300.539,275.969 -300.316,204.882c1.723,-548.245 -7.156,-561.639 9.846,-560.154c12.498,1.092 105.66,136.711 329.719,245.005c71.129,34.379 99.748,35.916 98.923,46.38c-0.957,12.141 -13.125,-2.835 -138.173,63.887Z" 
-              fill={backgroundColor}
+              fill={effectiveCutout}
             />
           </G>
         </G>

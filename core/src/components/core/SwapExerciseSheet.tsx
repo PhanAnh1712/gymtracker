@@ -17,7 +17,7 @@ import { Colors } from '@/constants/theme';
 import { Spacing, Radius, FontSize, FontWeight } from '@/constants/design';
 import { getDatabase, type Exercise } from '@/database/db';
 import { useLanguage } from '@/context/LanguageContext';
-import Animated, { SlideInDown } from 'react-native-reanimated';
+import Animated, { SlideInDown, FadeIn, Easing } from 'react-native-reanimated';
 import { playSFX } from '@/utils/audio';
 
 const { height: SCREEN_HEIGHT } = Dimensions.get('window');
@@ -165,13 +165,22 @@ export default function SwapExerciseSheet({
     <Modal
       visible={visible}
       transparent
-      animationType="fade"
+      animationType="none"
       onRequestClose={onClose}
     >
       <View style={styles.overlay}>
+        {/* [Animation Polish] Backdrop dimming overlay */}
+        <Animated.View 
+          entering={FadeIn.duration(180)}
+          style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0, 0, 0, 0.6)' }]} 
+        />
         <TouchableOpacity style={styles.dismissArea} activeOpacity={1} onPress={onClose} />
         
-        <Animated.View entering={SlideInDown.springify().damping(28).stiffness(300).mass(0.4)} style={styles.sheetContainer}>
+        {/* [Animation Polish] Snappy iOS spring */}
+        <Animated.View 
+          entering={SlideInDown.springify().damping(28).stiffness(320).mass(0.6)} 
+          style={styles.sheetContainer}
+        >
           {/* Header */}
           <View style={styles.header}>
             <View>
@@ -260,7 +269,7 @@ export default function SwapExerciseSheet({
                             source={media.image}
                             style={styles.thumbnail}
                             contentFit="cover"
-                            transition={100}
+                            cachePolicy="memory-disk"
                           />
                         );
                       }
@@ -326,11 +335,11 @@ const styles = StyleSheet.create({
   sheetContainer: {
     height: SCREEN_HEIGHT * 0.72,
     backgroundColor: Colors.panel,
-    borderTopLeftRadius: Radius.largeContainer,
-    borderTopRightRadius: Radius.largeContainer,
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
     paddingTop: Spacing.md,
     borderWidth: 1,
-    borderColor: Colors.borderMuted,
+    borderColor: 'rgba(255, 255, 255, 0.12)',
   },
   header: {
     flexDirection: 'row',

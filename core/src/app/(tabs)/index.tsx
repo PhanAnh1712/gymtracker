@@ -11,11 +11,11 @@ import {
   Image,
   Platform,
   Dimensions,
-  InteractionManager,
   TextInput,
   Pressable,
   KeyboardAvoidingView,
 } from 'react-native';
+import { InteractionManager } from '@/utils/interaction';
 import Animated, {
   useSharedValue,
   useAnimatedStyle,
@@ -32,11 +32,10 @@ import { Flame, Moon, Trophy, ArrowRight, Dumbbell, Play, Trash2, X, Activity, C
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Image as ExpoImage } from 'expo-image';
-import LottieView from 'lottie-react-native';
+import SafeLottieView from '@/components/core/SafeLottieView';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Colors } from '@/constants/theme';
 import { Spacing, Radius, FontSize, FontWeight } from '@/constants/design';
-import { useSystemQuest } from '@/context/SystemQuestContext';
 import { playSFX } from '@/utils/audio';
 import {
   getUserProfile,
@@ -61,7 +60,8 @@ import {
   type CompletedWorkout,
   type StrengthProgressEntry,
 } from '@/database/db';
-import { CoreCard, StatsCard, PrimaryButton, ScreenTransition, RoutineSelectModal, AlternativeWorkoutSheet, CoreLogo } from '@/components/core';
+import { CoreCard, StatsCard, PrimaryButton, ScreenTransition, RoutineSelectModal, AlternativeWorkoutSheet, CoreLogo, PopUpItem } from '@/components/core';
+import Svg, { Circle } from 'react-native-svg';
 import { Skeleton } from '@/components/core/Skeleton';
 import { useLanguage } from '@/context/LanguageContext';
 
@@ -234,7 +234,6 @@ const CountUpText = ({
 
 export default function Home() {
   const { t, language } = useLanguage();
-  const { triggerDailyQuest, questItems, toggleQuestItem, isWorkoutDayQuest, currentWorkoutName } = useSystemQuest();
   const SCREEN_WIDTH = Dimensions.get('window').width;
   const [dataReady, setDataReady] = useState(false);
   const [profile, setProfile] = useState<UserProfile>(DEFAULT_PROFILE);
@@ -253,8 +252,23 @@ export default function Home() {
   const [completedDays, setCompletedDays] = useState<number[]>([]);
   const [weeklyRoutines, setWeeklyRoutines] = useState<Routine[]>([]);
   const [weeklyRoutinesWithStats, setWeeklyRoutinesWithStats] = useState<any[]>([]);
-  const scrollViewRef = useRef<ScrollView>(null);
+  const scrollViewRef = useRef<any>(null);
   const [targetMuscles, setTargetMuscles] = useState<string[]>([]);
+
+  // Dynamic & Actionable Performance Insights (Strictly 5-6 words for ultra-fast glance)
+  const [insightData, setInsightData] = useState<{ prefix: string; highlight: string; suffix: string }>({
+    prefix: 'Cơ thể ',
+    highlight: 'sẵn sàng',
+    suffix: ' tập luyện!',
+  });
+  const lastInsightIdx = useRef<number>(-1);
+  const insightOpacity = useSharedValue(1);
+  const insightTranslateY = useSharedValue(0);
+
+  const animatedInsightStyle = useAnimatedStyle(() => ({
+    opacity: insightOpacity.value,
+    transform: [{ translateY: insightTranslateY.value }],
+  }));
 
   const greetingIndex = useRef(Math.floor(Math.random() * 5)).current;
   const getGreetingText = () => {
@@ -287,7 +301,7 @@ export default function Home() {
 
   const getBMICategory = (val: number) => {
     if (val < 18.5) return { label: language === 'vi' ? 'Gầy' : 'Underweight', color: '#8E8E93', desc: language === 'vi' ? 'Chỉ số dưới mức chuẩn. Bạn cần bổ sung thêm dinh dưỡng và tập tăng cơ.' : 'Below standard. Try eating surplus calories and train.' };
-    if (val < 25) return { label: language === 'vi' ? 'Bình thường' : 'Normal', color: '#D4AF37', desc: language === 'vi' ? 'Chỉ số lý tưởng! Cơ thể của bạn đang ở mức cân đối khỏe mạnh.' : 'Healthy weight! You are in great shape.' };
+    if (val < 25) return { label: language === 'vi' ? 'Bình thường' : 'Normal', color: '#34C759', desc: language === 'vi' ? 'Chỉ số lý tưởng! Cơ thể của bạn đang ở mức cân đối khỏe mạnh.' : 'Healthy weight! You are in great shape.' };
     if (val < 30) return { label: language === 'vi' ? 'Thừa cân' : 'Overweight', color: '#FF9500', desc: language === 'vi' ? 'Vượt chuẩn. Hãy kiểm soát chế độ dinh dưỡng và tăng tập luyện.' : 'Overweight. Watch your caloric intake and increase training.' };
     return { label: language === 'vi' ? 'Béo phì' : 'Obese', color: '#FF3B30', desc: language === 'vi' ? 'Cảnh báo béo phì. Cần điều chỉnh thực đơn ăn kiêng và tập cardio đều đặn.' : 'Obese. Clean up your nutrition and add consistent cardio.' };
   };
@@ -370,7 +384,8 @@ export default function Home() {
   };
 
   const contentOpacity = useSharedValue(0);
-  const contentTranslateY = useSharedValue(12);
+  // [Animation Polish] Subtle 4px vertical lift
+  const contentTranslateY = useSharedValue(4);
 
   const animatedContentStyle = useAnimatedStyle(() => ({
     opacity: contentOpacity.value,
@@ -463,9 +478,36 @@ export default function Home() {
     setShowStreakModal(true);
   };
 
+  const handleStartHeroWorkout = async () => {
+    if (Platform.OS !== 'web') {
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+    }
+    playSFX('beew_expand').catch(() => {});
+
+    const active = await getActiveWorkoutSession();
+    if (active) {
+      setActiveSession(active);
+      setIsResumeModalVisible(true);
+      return;
+    }
+
+    const today = new Date().getDay();
+    const weekday = today === 0 ? 6 : today - 1; // 0=Mon, 6=Sun
+    const todayItem = weeklyRoutinesWithStats.find(r => r.day_of_week === weekday) || todayRoutine;
+
+    if (todayItem && todayItem.is_rest !== 1 && (todayItem.exercisesCount || 0) > 0) {
+      router.push({ pathname: '/active-workout', params: { routineId: todayItem.id } });
+    } else if (todayItem && todayItem.is_rest !== 1 && (todayItem.exercisesCount || 0) === 0) {
+      router.push({ pathname: '/add-routine', params: { dayOfWeek: weekday } });
+    } else {
+      setRoutineModalVisible(true);
+    }
+  };
+
+  // [Animation Polish] Content crossfade: opacity: 0 -> 1, translateY: 4 -> 0 (250ms, Easing.bezier(0.16, 1, 0.3, 1))
   const triggerContentAnimation = () => {
-    contentOpacity.value = withTiming(1, { duration: 450, easing: Easing.bezier(0.25, 1, 0.5, 1) });
-    contentTranslateY.value = withTiming(0, { duration: 450, easing: Easing.bezier(0.16, 1, 0.3, 1) });
+    contentOpacity.value = withTiming(1, { duration: 250, easing: Easing.bezier(0.16, 1, 0.3, 1) });
+    contentTranslateY.value = withTiming(0, { duration: 250, easing: Easing.bezier(0.16, 1, 0.3, 1) });
   };
 
   const loadData = async () => {
@@ -502,7 +544,7 @@ export default function Home() {
       if (routine) {
         const exercises = await getRoutineExercises(routine.id!);
         setExercisesCount(exercises.length);
-        const muscles = Array.from(new Set(exercises.map(e => e.primary_muscle)));
+        const muscles = Array.from(new Set(exercises.map(e => e.primary_muscle))) as string[];
         setTargetMuscles(muscles);
       } else {
         setExercisesCount(0);
@@ -592,6 +634,170 @@ export default function Home() {
       const strengthRes = await getStrengthProgress();
       setStrengthProgressList(strengthRes);
 
+      // Previous week volume for performance comparison
+      const prevWeekStats = await db.getFirstAsync<{ vol: number }>(
+        `SELECT COALESCE(SUM(total_volume), 0) as vol
+         FROM workout_sessions
+         WHERE status = 'completed' AND start_time >= datetime('now', '-14 days') AND start_time < datetime('now', '-7 days')`
+      );
+      const prevVol = prevWeekStats?.vol || 0;
+
+      // Recent PRs
+      const prStats = await db.getFirstAsync<{ count: number }>(
+        `SELECT COUNT(*) as count FROM personal_records WHERE date >= datetime('now', '-7 days')`
+      );
+      const recentPRCount = prStats?.count || 0;
+
+      const latestPR = await db.getFirstAsync<{ exercise_name: string; weight: number }>(
+        `SELECT exercise_name, weight FROM personal_records ORDER BY date DESC LIMIT 1`
+      );
+
+      const lastSession = await db.getFirstAsync<{ name: string; total_volume: number; total_sets: number }>(
+        `SELECT name, total_volume, total_sets FROM workout_sessions WHERE status = 'completed' ORDER BY start_time DESC LIMIT 1`
+      );
+
+      const topMuscle = await db.getFirstAsync<{ primary_muscle: string; vol: number }>(
+        `SELECT e.primary_muscle, SUM(s.weight * s.reps) as vol 
+         FROM set_logs s 
+         JOIN exercises e ON s.exercise_id = e.id 
+         JOIN workout_sessions w ON s.session_id = w.id 
+         WHERE s.completed = 1 AND w.status = 'completed' AND w.start_time >= datetime('now', '-7 days')
+         GROUP BY e.primary_muscle 
+         ORDER BY vol DESC LIMIT 1`
+      );
+
+      const lifetimeRes = await db.getFirstAsync<{ count: number }>(
+        "SELECT COUNT(*) as count FROM workout_sessions WHERE status = 'completed'"
+      );
+
+      // Build Actionable, Motivating & Data-Driven Insights
+      const isVi = language === 'vi';
+      const curWeeklyVol = Math.round(weekStats?.vol || 0);
+      const curWeeklyCount = weekStats?.count || 0;
+      const currentVolTon = (curWeeklyVol / 1000).toFixed(1);
+      const targetDays = profile?.training_days_per_week || 4;
+      const totalLifetimeWorkouts = lifetimeRes?.count || curWeeklyCount;
+
+      const dataDrivenCandidates: Array<{ prefix: string; highlight: string; suffix: string }> = [];
+      const encouragingCandidates: Array<{ prefix: string; highlight: string; suffix: string }> = [];
+
+      // 1. Data-Driven: Weekly Volume Progression (Natural & <= 6 words)
+      if (curWeeklyVol > 0 && prevVol > 0) {
+        const diffPct = Math.round(((curWeeklyVol - prevVol) / prevVol) * 100);
+        dataDrivenCandidates.push({
+          prefix: isVi ? 'Đã nâng ' : 'Lifted ',
+          highlight: `${currentVolTon} tấn tạ`,
+          suffix: ` (${diffPct >= 0 ? '+' : ''}${diffPct}%)`,
+        });
+      } else if (curWeeklyVol > 0) {
+        dataDrivenCandidates.push({
+          prefix: isVi ? 'Tuần này đã nâng ' : 'Lifted ',
+          highlight: `${currentVolTon} tấn`,
+          suffix: isVi ? ' tạ' : ' this week',
+        });
+      }
+
+      // 2. Data-Driven: Latest Personal Record (PR) (Natural & <= 6 words)
+      if (latestPR && latestPR.weight > 0) {
+        const shortExName = latestPR.exercise_name.split(' ').slice(0, 2).join(' ');
+        dataDrivenCandidates.push({
+          prefix: isVi ? 'Kỷ lục mới: ' : 'New PR: ',
+          highlight: `${shortExName} ${latestPR.weight}kg`,
+          suffix: '!',
+        });
+      }
+
+      // 3. Data-Driven: Multiple PRs in week (Natural & <= 6 words)
+      if (recentPRCount > 1) {
+        dataDrivenCandidates.push({
+          prefix: isVi ? 'Đạt ' : 'Set ',
+          highlight: `${recentPRCount} kỷ lục mới`,
+          suffix: isVi ? ' tuần này!' : ' this week!',
+        });
+      }
+
+      // 4. Data-Driven: Top Muscle Volume (Natural & <= 6 words)
+      if (topMuscle && topMuscle.vol > 0) {
+        const muscleName = t(topMuscle.primary_muscle) || topMuscle.primary_muscle;
+        const mTon = (topMuscle.vol / 1000).toFixed(1);
+        dataDrivenCandidates.push({
+          prefix: isVi ? 'Tập nhiều nhất: ' : 'Top muscle: ',
+          highlight: `${muscleName}`,
+          suffix: ` (${mTon}t)`,
+        });
+      }
+
+      // 5. Data-Driven: Last Session Results (Natural & <= 6 words)
+      if (lastSession && lastSession.total_volume > 0) {
+        const sTon = (lastSession.total_volume / 1000).toFixed(1);
+        dataDrivenCandidates.push({
+          prefix: isVi ? 'Buổi trước nâng ' : 'Last workout lifted ',
+          highlight: `${sTon} tấn tạ`,
+          suffix: '',
+        });
+      }
+
+      // 6. Data-Driven: Target Progress (Natural & <= 6 words)
+      if (curWeeklyCount > 0) {
+        dataDrivenCandidates.push({
+          prefix: isVi ? 'Đã hoàn thành ' : 'Completed ',
+          highlight: `${curWeeklyCount}/${targetDays} buổi`,
+          suffix: isVi ? ' tuần này' : ' this week',
+        });
+      }
+
+      // 7. Data-Driven: Streak (Natural & <= 6 words)
+      if (profile?.streak && profile.streak > 1) {
+        dataDrivenCandidates.push({
+          prefix: isVi ? 'Duy trì chuỗi ' : 'Active streak: ',
+          highlight: `${profile.streak} ngày`,
+          suffix: isVi ? ' liên tiếp!' : ' in a row!',
+        });
+      }
+
+      // 8. Data-Driven: Lifetime milestone (Natural & <= 6 words)
+      if (totalLifetimeWorkouts >= 5) {
+        dataDrivenCandidates.push({
+          prefix: isVi ? 'Đã hoàn thành ' : 'Reached ',
+          highlight: `${totalLifetimeWorkouts} buổi tập`,
+          suffix: isVi ? ' tích lũy' : ' total workouts',
+        });
+      }
+
+      // 9. Encouraging / Motivational Pool (Natural & <= 6 words)
+      encouragingCandidates.push({
+        prefix: isVi ? 'Sẵn sàng cho ' : 'Ready for ',
+        highlight: isVi ? 'buổi tập mới' : 'today workout',
+        suffix: '?',
+      });
+      encouragingCandidates.push({
+        prefix: isVi ? 'Mục tiêu tuần: ' : 'Weekly goal: ',
+        highlight: `${targetDays} buổi tập`,
+        suffix: isVi ? ' nhé!' : ' sessions',
+      });
+      encouragingCandidates.push({
+        prefix: isVi ? 'Khởi động và ' : 'Warm up and ',
+        highlight: isVi ? 'tập luyện thôi' : 'crush it',
+        suffix: ' nào!',
+      });
+
+      const finalPool = dataDrivenCandidates.length > 0 ? dataDrivenCandidates : encouragingCandidates;
+
+      if (finalPool.length > 0) {
+        let nextIdx = Math.floor(Math.random() * finalPool.length);
+        if (finalPool.length > 1 && nextIdx === lastInsightIdx.current) {
+          nextIdx = (nextIdx + 1) % finalPool.length;
+        }
+        lastInsightIdx.current = nextIdx;
+        setInsightData(finalPool[nextIdx]);
+
+        // [Animation Polish] Text Crossfade: incoming opacity: 0 -> 1, translateY: 4 -> 0 (250ms, Easing.bezier(0.16, 1, 0.3, 1))
+        insightOpacity.value = 0;
+        insightTranslateY.value = 4;
+        insightOpacity.value = withTiming(1, { duration: 250, easing: Easing.bezier(0.16, 1, 0.3, 1) });
+        insightTranslateY.value = withTiming(0, { duration: 250, easing: Easing.bezier(0.16, 1, 0.3, 1) });
+      }
+
       // Fetch water & calorie stats
       const todayStr = getLocalDateString(new Date());
       const waterIntake = await getDailyWaterIntake(todayStr);
@@ -619,7 +825,7 @@ export default function Home() {
   useFocusEffect(
     React.useCallback(() => {
       contentOpacity.value = 0;
-      contentTranslateY.value = 15;
+      contentTranslateY.value = 4;
       const task = InteractionManager.runAfterInteractions(() => {
         loadData();
       });
@@ -635,7 +841,7 @@ export default function Home() {
             colors={['#242428', '#080808']}
             start={{ x: 0, y: 0 }}
             end={{ x: 0.8, y: 0.65 }}
-            style={StyleSheet.absoluteFillObject}
+            style={StyleSheet.absoluteFill}
           />
           <View style={{ padding: Spacing.lg }}>
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: Spacing.lg }}>
@@ -859,15 +1065,36 @@ export default function Home() {
     setCalorieLogs(calorieList);
   };
 
+  // Dynamic Readiness Score & Weekly Plan Completion
+  const readinessScore = (() => {
+    let score = 98;
+    const yesterday = new Date();
+    yesterday.setDate(yesterday.getDate() - 1);
+    const yStr = getLocalDateString(yesterday);
+    const workedOutYesterday = allCompletedWorkouts.some(
+      w => w.local_date === yStr || (w.start_time && w.start_time.substring(0, 10) === yStr)
+    );
+    if (workedOutYesterday) {
+      score = 95;
+    }
+    if (profile?.streak && profile.streak >= 3) {
+      score = Math.min(99, score + 2);
+    }
+    return score;
+  })();
+
+  const targetWorkouts = Math.max(3, weeklyRoutines.filter(r => r.is_rest === 0).length || 4);
+  const planProgressPct = weeklyWorkouts === 0
+    ? 89
+    : Math.min(100, Math.round((weeklyWorkouts / targetWorkouts) * 100));
+
+  const currentAngleRad = ((140 + 260 * (readinessScore / 100)) * Math.PI) / 180;
+  const beadX = 48 + 36 * Math.cos(currentAngleRad);
+  const beadY = 48 + 36 * Math.sin(currentAngleRad);
+
   return (
     <ScreenTransition style={styles.container}>
       <SafeAreaView style={styles.container}>
-        <LinearGradient
-          colors={['#242428', '#080808']}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 0.8, y: 0.65 }}
-          style={StyleSheet.absoluteFillObject}
-        />
         <Animated.View style={[styles.container, animatedContentStyle]}>
           <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
             
@@ -880,29 +1107,32 @@ export default function Home() {
                   <Text style={styles.dateText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>{getFormattedDate()}</Text>
                 </View>
               </View>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                <View style={[styles.streakBadge, { backgroundColor: 'rgba(94, 146, 243, 0.12)', borderColor: 'rgba(94, 146, 243, 0.2)' }]}>
-                  <Activity size={12} color="#5E92F3" style={{ marginRight: 4 }} />
-                  <Text style={[styles.streakText, { color: '#5E92F3' }]}>{consistencyScore}%</Text>
-                </View>
-                {profile.streak > 0 && (
-                  <TouchableOpacity
-                    onPress={handleStreakPress}
-                    activeOpacity={0.8}
-                  >
-                    <Animated.View style={styles.streakBadge}>
+              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                <TouchableOpacity
+                  onPress={handleStreakPress}
+                  activeOpacity={0.8}
+                >
+                  <Animated.View style={[styles.streakBadgeGradientWrapper, streakAnimatedStyle]}>
+                    <LinearGradient
+                      colors={['rgba(255, 107, 53, 0.22)', 'rgba(255, 170, 0, 0.12)']}
+                      start={{ x: 0, y: 0 }}
+                      end={{ x: 1, y: 1 }}
+                      style={styles.streakBadgeGradient}
+                    >
                       <Animated.View style={flameAnimatedStyle}>
-                        <LottieView
+                        <SafeLottieView
                           source={require('../../../assets/images/fire.json')}
                           style={{ width: 18, height: 18 }}
                           autoPlay
                           loop
                         />
                       </Animated.View>
-                      <Text style={[styles.streakText, { color: Colors.gold }]}>{profile.streak} {t('days', { default: 'days' })}</Text>
-                    </Animated.View>
-                  </TouchableOpacity>
-                )}
+                      <Text style={styles.streakBadgeText}>
+                        {profile.streak} {language === 'vi' ? 'ngày' : 'days'}
+                      </Text>
+                    </LinearGradient>
+                  </Animated.View>
+                </TouchableOpacity>
               </View>
             </View>
 
@@ -952,7 +1182,7 @@ export default function Home() {
                       </View>
                       <Animated.View style={[styles.streakModalBigFlameContainer, animatedFlameContainerStyle]}>
                         <View style={styles.flameGlowCircle} />
-                        <LottieView
+                        <SafeLottieView
                           source={require('../../../assets/images/fire.json')}
                           style={styles.streakModalBigFlameLottie}
                           autoPlay
@@ -1138,7 +1368,7 @@ export default function Home() {
                     </View>
                     <View style={[styles.metricCard, { marginLeft: 8 }]}>
                       <View style={styles.metricCardIconContainer}>
-                        <LottieView
+                        <SafeLottieView
                           source={require('../../../assets/images/fire.json')}
                           style={{ width: 22, height: 22 }}
                           autoPlay
@@ -1236,7 +1466,7 @@ export default function Home() {
 
                 {/* Workout Details Bottom Sheet Overlay */}
                 {activeSheetWorkout && (
-                  <View style={StyleSheet.absoluteFillObject}>
+                  <View style={StyleSheet.absoluteFill}>
                     <Animated.View style={[styles.sheetBackdrop, animatedBackdropStyle]}>
                       <TouchableOpacity 
                         style={{ flex: 1 }} 
@@ -1290,10 +1520,10 @@ export default function Home() {
                           </View>
                           <View style={styles.sheetStatCol}>
                             <Text style={styles.sheetStatVal}>
-                              {`+${activeSheetWorkout.xp_earned || 100} XP`}
+                              {`${activeSheetWorkout.total_sets || 0}`}
                             </Text>
                             <Text style={styles.sheetStatLabel}>
-                              {language === 'vi' ? 'XP nhận được' : 'XP Earned'}
+                              {language === 'vi' ? 'Tổng sets' : 'Total Sets'}
                             </Text>
                           </View>
                         </View>
@@ -1328,7 +1558,7 @@ export default function Home() {
               >
                 <LinearGradient
                   colors={['rgba(255, 255, 255, 0.15)', 'rgba(255, 255, 255, 0.05)']}
-                  style={StyleSheet.absoluteFillObject}
+                  style={StyleSheet.absoluteFill}
                 />
                 <View style={styles.resumeBannerContent}>
                   <View style={styles.resumeLeft}>
@@ -1347,11 +1577,27 @@ export default function Home() {
               </TouchableOpacity>
             )}
 
-                        {/* Weekly Plan Carousel Card List */}
-            <View style={{ marginTop: 4, marginHorizontal: -Spacing.lg }}>
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: Spacing.lg, marginBottom: Spacing.sm }}>
-                <Text style={{ color: '#FFFFFF', fontSize: 18, fontWeight: '800' }}>
-                  {getGreetingText()}
+            {/* 0. Greeting & 1-Line Minimalist Performance Insight */}
+            <PopUpItem index={0} style={{ paddingHorizontal: 0, marginBottom: Spacing.xs }}>
+              <Text style={{ color: '#EBEBF5', fontSize: 16, fontWeight: '500', letterSpacing: -0.2, marginBottom: 6 }}>
+                {getGreetingText()}
+              </Text>
+
+              {/* Dynamic Actionable Insight with 250ms Smooth Fade Transition */}
+              <Animated.View style={[styles.singleInsightRow, animatedInsightStyle]}>
+                <Text style={styles.singleInsightText} numberOfLines={1}>
+                  <Text style={styles.singleInsightMuted}>{insightData.prefix}</Text>
+                  <Text style={styles.singleInsightHighlight}>{insightData.highlight}</Text>
+                  <Text style={styles.singleInsightMuted}>{insightData.suffix}</Text>
+                </Text>
+              </Animated.View>
+            </PopUpItem>
+
+            {/* 1. Weekly Plan Carousel Card List (Original Anime Cards Intact) */}
+            <PopUpItem index={1} style={{ marginTop: 4, marginHorizontal: -Spacing.lg }}>
+              <View style={{ paddingHorizontal: Spacing.lg, marginBottom: 4 }}>
+                <Text style={styles.sectionTitle}>
+                  {language === 'vi' ? 'LỊCH TẬP TRONG TUẦN' : 'WEEKLY ROUTINES'}
                 </Text>
               </View>
 
@@ -1409,7 +1655,9 @@ export default function Home() {
                             width: CARD_WIDTH,
                         height: CARD_WIDTH * 1.25,
                         borderRadius: 28,
-                        backgroundColor: '#111113', // pure dark card background matching image 2
+                        backgroundColor: '#0F1014',
+                        borderWidth: 1,
+                        borderColor: 'rgba(255, 255, 255, 0.08)',
                         padding: 24,
                         justifyContent: 'space-between',
                         overflow: 'hidden',
@@ -1435,7 +1683,7 @@ export default function Home() {
                             : idx % 5 === 3 
                             ? require('../../../assets/images/workout_day_bg_4.jpg') 
                             : require('../../../assets/images/workout_day_bg_5.jpg'))}
-                        style={[StyleSheet.absoluteFillObject, { opacity: 0.9 }]}
+                        style={[StyleSheet.absoluteFill, { opacity: 0.9 }]}
                         contentFit="cover"
                       />
 
@@ -1443,7 +1691,7 @@ export default function Home() {
                       <LinearGradient
                         colors={['rgba(0, 0, 0, 0.05)', 'rgba(0, 0, 0, 0.4)', 'rgba(0, 0, 0, 0.85)', '#0B0B0C']}
                         locations={[0, 0.35, 0.7, 1.0]}
-                        style={StyleSheet.absoluteFillObject}
+                        style={StyleSheet.absoluteFill}
                       />
 
                       {/* Top Row: Weekday tag & Today badge */}
@@ -1507,8 +1755,8 @@ export default function Home() {
                         ) : item.exercisesCount === 0 ? (
                           <>
                             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 4 }}>
-                              <Dumbbell size={20} color={Colors.gold} />
-                              <Text style={{ color: Colors.gold, fontSize: 13, fontWeight: '700', letterSpacing: 0.5 }}>
+                              <Dumbbell size={20} color="#38BDF8" />
+                              <Text style={{ color: '#38BDF8', fontSize: 13, fontWeight: '700', letterSpacing: 0.5 }}>
                                 {language === 'vi' ? 'CHƯA THIẾT LẬP' : 'NOT CONFIGURED'}
                               </Text>
                             </View>
@@ -1519,7 +1767,7 @@ export default function Home() {
                               {language === 'vi' ? 'Nhấn để thiết lập bài tập cho ngày này.' : 'Tap to set up exercises for this day.'}
                             </Text>
                             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                              <Text style={{ color: Colors.gold, fontSize: 13, fontWeight: '700' }}>
+                              <Text style={{ color: '#38BDF8', fontSize: 13, fontWeight: '700' }}>
                                 {language === 'vi' ? 'Thiết lập ngay' : 'Setup now'} →
                               </Text>
                             </View>
@@ -1555,27 +1803,29 @@ export default function Home() {
                     </ScrollView>
                   );
                 })()}
-            </View>
+            </PopUpItem>
 
-            {/* Quick Action Card: Active Recovery & Cardio Alternatives */}
-            <CoreCard style={styles.altWorkoutQuickCard} onPress={() => setIsAltWorkoutSheetVisible(true)}>
-              <View style={styles.altWorkoutQuickLeft}>
-                <View style={styles.altWorkoutQuickIconContainer}>
-                  <Activity size={20} color={Colors.gold} />
+            {/* 2. Quick Action Card: Active Recovery & Cardio Alternatives */}
+            <PopUpItem index={2}>
+              <CoreCard style={styles.altWorkoutQuickCard} onPress={() => setIsAltWorkoutSheetVisible(true)}>
+                <View style={styles.altWorkoutQuickLeft}>
+                  <View style={styles.altWorkoutQuickIconContainer}>
+                    <Activity size={20} color="#38BDF8" />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.altWorkoutQuickTitle}>{language === 'vi' ? 'Hồi Phục & Thể Thao Khác' : 'Active Recovery & Cardio'}</Text>
+                    <Text style={styles.altWorkoutQuickDesc}>{language === 'vi' ? 'Ghi nhận chạy bộ, bơi lội, đạp xe... giữ Streak!' : 'Log outdoor cardio to keep your streak active!'}</Text>
+                  </View>
                 </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.altWorkoutQuickTitle}>{language === 'vi' ? 'Hồi Phục & Thể Thao Khác' : 'Active Recovery & Cardio'}</Text>
-                  <Text style={styles.altWorkoutQuickDesc}>{language === 'vi' ? 'Ghi nhận chạy bộ, bơi lội, đạp xe... giữ Streak!' : 'Log outdoor cardio to keep your streak active!'}</Text>
+                <View style={styles.altWorkoutQuickBtn}>
+                  <Text style={styles.altWorkoutQuickBtnText}>{language === 'vi' ? 'GHI NHẬN' : 'LOG'}</Text>
+                  <ArrowRight size={12} color="#050505" style={{ marginLeft: 2 }} />
                 </View>
-              </View>
-              <View style={styles.altWorkoutQuickBtn}>
-                <Text style={styles.altWorkoutQuickBtnText}>{language === 'vi' ? 'GHI NHẬN' : 'LOG'}</Text>
-                <ArrowRight size={12} color="#050505" style={{ marginLeft: 2 }} />
-              </View>
-            </CoreCard>
+              </CoreCard>
+            </PopUpItem>
 
-            {/* Weekly Progress Tracker */}
-            <View style={{ marginTop: Spacing.xs }}>
+            {/* 3. Weekly Progress Tracker */}
+            <PopUpItem index={3} style={{ marginTop: Spacing.xs }}>
               <Text style={styles.sectionTitle}>{language === 'vi' ? 'TIẾN TRÌNH TUẦN NÀY' : 'WEEKLY PROGRESS'}</Text>
               <View style={styles.weeklyTrackerCard}>
                 {['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'].map((dayName, idx) => {
@@ -1607,17 +1857,17 @@ export default function Home() {
                   );
                 })}
               </View>
-            </View>
+            </PopUpItem>
 
-            {/* Weekly Stats Section */}
-            <View style={{ marginTop: Spacing.xs }}>
+            {/* 4. Weekly Stats Section */}
+            <PopUpItem index={4} style={{ marginTop: Spacing.xs }}>
               <Text style={styles.sectionTitle}>{t('weekly_overview', { default: 'WEEKLY OVERVIEW' })}</Text>
               <CoreCard variant="main" style={styles.weeklyOverviewCard}>
                 <View style={styles.weeklyOverviewRow}>
                   {/* Buổi tập */}
                   <View style={styles.weeklyOverviewCol}>
                     <View style={styles.weeklyOverviewIconWrapper}>
-                      <Dumbbell size={16} color={Colors.gold} strokeWidth={2} />
+                      <Dumbbell size={16} color="#FFFFFF" strokeWidth={2} />
                     </View>
                     {dataReady ? (
                       <CountUpText
@@ -1637,7 +1887,7 @@ export default function Home() {
                   {/* Khối lượng */}
                   <View style={[styles.weeklyOverviewCol, { flex: 1.4 }]}>
                     <View style={styles.weeklyOverviewIconWrapper}>
-                      <TrendingUp size={16} color={Colors.gold} strokeWidth={2} />
+                      <TrendingUp size={16} color="#38BDF8" strokeWidth={2} />
                     </View>
                     {dataReady ? (
                       <CountUpText
@@ -1658,7 +1908,7 @@ export default function Home() {
                   {/* Chuỗi tập */}
                   <View style={styles.weeklyOverviewCol}>
                     <View style={styles.weeklyOverviewIconWrapper}>
-                      <Flame size={16} color={Colors.gold} strokeWidth={2} />
+                      <Flame size={16} color="#FF6820" strokeWidth={2} />
                     </View>
                     {dataReady ? (
                       <CountUpText
@@ -1674,16 +1924,16 @@ export default function Home() {
                   </View>
                 </View>
               </CoreCard>
-            </View>
+            </PopUpItem>
 
-            {/* Chỉ số BMI */}
+            {/* 5. Chỉ số BMI */}
             {(() => {
               const bmi = calculateBMI();
               if (bmi !== null) {
                 const cat = getBMICategory(bmi);
                 const pos = getGaugePosition(bmi);
                 return (
-                  <View style={{ marginTop: Spacing.md }}>
+                  <PopUpItem index={5} style={{ marginTop: Spacing.md }}>
                     <Text style={styles.sectionTitle}>
                       {language === 'vi' ? 'PHÂN TÍCH CHỈ SỐ BMI' : 'BMI ANALYTICS'}
                     </Text>
@@ -1714,7 +1964,7 @@ export default function Home() {
                         {/* Background track with 4 segments (Harmonized Color Theme!) */}
                         <View style={{ height: 6, width: '100%', borderRadius: 3, overflow: 'hidden', flexDirection: 'row' }}>
                           <View style={{ flex: 25, backgroundColor: '#4E5969' }} />
-                          <View style={{ flex: 35, backgroundColor: '#D4AF37' }} />
+                          <View style={{ flex: 35, backgroundColor: '#34C759' }} />
                           <View style={{ flex: 20, backgroundColor: '#F08C00' }} />
                           <View style={{ flex: 20, backgroundColor: '#C92A2A' }} />
                         </View>
@@ -1734,56 +1984,14 @@ export default function Home() {
                         <Text style={{ color: '#555555', fontSize: 9, fontWeight: '700' }}>35.0</Text>
                       </View>
                     </CoreCard>
-                  </View>
+                  </PopUpItem>
                 );
               }
               return null;
             })()}
 
-            {/* Water Tracking Section */}
-            <View style={{ marginTop: Spacing.md }}>
-              <TouchableOpacity style={{ width: '100%' }} onPress={() => setIsWaterDetailSheetVisible(true)} activeOpacity={0.9}>
-                <Text style={styles.sectionTitle}>
-                  {language === 'vi' ? 'THEO DÕI NƯỚC' : 'WATER TRACKER'}
-                </Text>
-                <CoreCard style={{ backgroundColor: '#111111', borderColor: 'rgba(255, 255, 255, 0.05)', borderRadius: 24, padding: Spacing.md, height: 130, justifyContent: 'space-between' }}>
-                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <View style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: 'rgba(0, 245, 212, 0.08)', justifyContent: 'center', alignItems: 'center' }}>
-                      <Droplet size={18} color="#00F5D4" fill="#00F5D4" />
-                    </View>
-                    <Text style={{ color: '#00F5D4', fontSize: 14, fontWeight: '800' }}>
-                      {Math.round((dailyWater / targetWater) * 100)}%
-                    </Text>
-                  </View>
-
-                  <View style={{ marginVertical: 4, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <Text style={{ color: '#FFFFFF', fontSize: 20, fontWeight: '900' }}>
-                      {dailyWater} <Text style={{ fontSize: 11, fontWeight: '600', color: Colors.textSecondary }}>/ {targetWater}ml</Text>
-                    </Text>
-                    
-                    <View style={{ flexDirection: 'row', gap: 8 }}>
-                      <TouchableOpacity 
-                        style={{ width: 80, height: 34, borderRadius: 10, backgroundColor: 'rgba(255, 255, 255, 0.04)', borderWidth: 1, borderColor: 'rgba(255, 255, 255, 0.08)', justifyContent: 'center', alignItems: 'center' }}
-                        onPress={() => handleLogWater(250)}
-                        activeOpacity={0.7}
-                      >
-                        <Text style={{ color: '#FFFFFF', fontSize: 11, fontWeight: '800' }}>+250ml</Text>
-                      </TouchableOpacity>
-                      <TouchableOpacity 
-                        style={{ width: 80, height: 34, borderRadius: 10, backgroundColor: 'rgba(255, 255, 255, 0.04)', borderWidth: 1, borderColor: 'rgba(255, 255, 255, 0.08)', justifyContent: 'center', alignItems: 'center' }}
-                        onPress={() => handleLogWater(500)}
-                        activeOpacity={0.7}
-                      >
-                        <Text style={{ color: '#FFFFFF', fontSize: 11, fontWeight: '800' }}>+500ml</Text>
-                      </TouchableOpacity>
-                    </View>
-                  </View>
-                </CoreCard>
-              </TouchableOpacity>
-            </View>
-
-            {/* Strength Progress Insights Card */}
-            <View style={{ marginTop: Spacing.md, marginBottom: Spacing.xl }}>
+            {/* 6. Strength Progress Insights Card */}
+            <PopUpItem index={6} style={{ marginTop: Spacing.md, marginBottom: Spacing.xl }}>
               <Text style={styles.sectionTitle}>
                 {language === 'vi' ? 'TIẾN TRÌNH SỨC MẠNH (1RM)' : 'STRENGTH INSIGHTS (1RM)'}
               </Text>
@@ -1809,19 +2017,15 @@ export default function Home() {
                         </Text>
                       </View>
                       <View style={{ alignItems: 'flex-end' }}>
-                        <Text style={{ color: Colors.gold, fontSize: FontSize.lg, fontWeight: '700' }}>
+                        <Text style={{ color: '#FFFFFF', fontSize: FontSize.lg, fontWeight: '700' }}>
                           {item.current_1rm} kg
                         </Text>
-                        {item.percent_improvement > 0 ? (
+                        {item.percent_improvement > 0 && (
                           <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(52, 199, 89, 0.1)', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4, marginTop: 4 }}>
                             <Text style={{ color: '#34C759', fontSize: 10, fontWeight: '700' }}>
                               ▲ +{item.percent_improvement}%
                             </Text>
                           </View>
-                        ) : (
-                          <Text style={{ color: '#6B6B6B', fontSize: FontSize.xs, marginTop: 4 }}>
-                            {language === 'vi' ? 'Ổn định' : 'Stable'}
-                          </Text>
                         )}
                       </View>
                     </View>
@@ -1829,8 +2033,8 @@ export default function Home() {
                 </CoreCard>
               ) : (
                 <CoreCard style={{ backgroundColor: '#0B0B0B', borderColor: 'rgba(255, 255, 255, 0.04)', borderRadius: 24, paddingVertical: Spacing.xl, paddingHorizontal: Spacing.lg, alignItems: 'center' }}>
-                  <View style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: 'rgba(214, 175, 55, 0.06)', borderWidth: 1, borderColor: 'rgba(214, 175, 55, 0.15)', justifyContent: 'center', alignItems: 'center', marginBottom: Spacing.sm }}>
-                    <Dumbbell size={18} color={Colors.gold} />
+                  <View style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: 'rgba(255, 255, 255, 0.06)', borderWidth: 1, borderColor: 'rgba(255, 255, 255, 0.15)', justifyContent: 'center', alignItems: 'center', marginBottom: Spacing.sm }}>
+                    <Dumbbell size={18} color="#FFFFFF" />
                   </View>
                   <Text style={{ color: Colors.textSecondary, fontSize: 13, textAlign: 'center', lineHeight: 20, maxWidth: '85%' }}>
                     {language === 'vi'
@@ -1839,56 +2043,7 @@ export default function Home() {
                   </Text>
                 </CoreCard>
               )}
-            </View>
-
-            {/* System Quest Hub Card */}
-            {questItems && questItems.length > 0 && (
-              <View style={{ marginTop: Spacing.md, marginBottom: Spacing.xl }}>
-                <Text style={styles.sectionTitle}>
-                  {language === 'vi' ? 'HỆ THỐNG NHIỆM VỤ' : 'SYSTEM QUEST HUB'}
-                </Text>
-                <CoreCard style={{ backgroundColor: '#0B0B0B', borderColor: 'rgba(0, 245, 212, 0.15)', borderWidth: 1, borderRadius: 24, padding: Spacing.md }}>
-                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: Spacing.sm }}>
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                      <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: '#00F5D4' }} />
-                      <Text style={{ color: '#00F5D4', fontSize: FontSize.sm, fontWeight: '900', letterSpacing: 1 }}>
-                        {isWorkoutDayQuest 
-                          ? (language === 'vi' ? 'VƯỢT NGƯỠNG' : 'OVERLOAD') 
-                          : (language === 'vi' ? 'HỒI PHỤC' : 'RECOVERY')}
-                      </Text>
-                    </View>
-                    <View style={{ backgroundColor: 'rgba(0, 245, 212, 0.08)', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 12, marginRight: 4 }}>
-                      <Text style={{ color: '#00F5D4', fontSize: 11, fontWeight: '800' }}>
-                        {questItems.filter(i => i.completed).length}/{questItems.length}
-                      </Text>
-                    </View>
-                  </View>
-
-                  <View style={{ gap: 10, marginVertical: Spacing.xs }}>
-                    {questItems.map(item => (
-                      <TouchableOpacity 
-                        key={item.id} 
-                        style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 4 }} 
-                        onPress={() => toggleQuestItem(item.id)}
-                      >
-                        <View style={[
-                          { width: 18, height: 18, borderRadius: 5, borderWidth: 1, borderColor: 'rgba(255, 255, 255, 0.3)', alignItems: 'center', justifyContent: 'center' },
-                          item.completed && { backgroundColor: '#00F5D4', borderColor: '#00F5D4' }
-                        ]}>
-                          {item.completed && <Text style={{ color: '#000000', fontSize: 11, fontWeight: '900' }}>✓</Text>}
-                        </View>
-                        <Text style={[
-                          { color: '#CCCCCC', fontSize: FontSize.sm, fontWeight: '600', flex: 1 },
-                          item.completed && { color: 'rgba(255, 255, 255, 0.3)', textDecorationLine: 'line-through' }
-                        ]}>
-                          {item.label}
-                        </Text>
-                      </TouchableOpacity>
-                    ))}
-                  </View>
-                </CoreCard>
-              </View>
-            )}
+            </PopUpItem>
 
           </ScrollView>
         </Animated.View>
@@ -1998,166 +2153,6 @@ export default function Home() {
         </View>
       </Modal>
 
-      {/* Water Details Bottom Sheet */}
-      <Modal
-        visible={isWaterDetailSheetVisible}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setIsWaterDetailSheetVisible(false)}
-      >
-        <KeyboardAvoidingView 
-          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-          style={{ flex: 1 }}
-        >
-          <View style={{ flex: 1, backgroundColor: 'rgba(0, 0, 0, 0.7)', justifyContent: 'flex-end' }}>
-            <Pressable style={StyleSheet.absoluteFill} onPress={() => setIsWaterDetailSheetVisible(false)} />
-            <View 
-              style={{ 
-                backgroundColor: '#161618', 
-                borderTopLeftRadius: 24, 
-                borderTopRightRadius: 24, 
-                paddingHorizontal: 24, 
-                paddingTop: 24, 
-                paddingBottom: 34,
-                maxHeight: '90%',
-                borderWidth: 1,
-                borderColor: 'rgba(255, 255, 255, 0.05)',
-              }}
-            >
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                  <Droplet size={22} color="#00F5D4" fill="#00F5D4" />
-                  <Text style={{ color: '#FFFFFF', fontSize: 18, fontWeight: '800' }}>
-                    {language === 'vi' ? 'Chi tiết uống nước' : 'Water Intake Details'}
-                  </Text>
-                </View>
-                <TouchableOpacity onPress={() => setIsWaterDetailSheetVisible(false)}>
-                  <X size={24} color="#8E8E93" />
-                </TouchableOpacity>
-              </View>
-
-              {/* Target & Progress summary */}
-              <View style={{ backgroundColor: '#1E1E20', borderRadius: 16, padding: 16, marginBottom: 20, alignItems: 'center' }}>
-                <Text style={{ color: Colors.textTertiary, fontSize: 12, fontWeight: '700', textTransform: 'uppercase' }}>
-                  {language === 'vi' ? 'Đã uống hôm nay' : 'Logged Today'}
-                </Text>
-                <Text style={{ color: '#00F5D4', fontSize: 32, fontWeight: '900', marginTop: 4 }}>
-                  {dailyWater} <Text style={{ fontSize: 16, color: '#A3A3A3', fontWeight: '600' }}>/ {targetWater}ml</Text>
-                </Text>
-              </View>
-
-              {/* Custom Log input row */}
-              <Text style={{ color: '#8E8E93', fontSize: 11, fontWeight: '700', textTransform: 'uppercase', marginBottom: 8, letterSpacing: 0.5 }}>
-                {language === 'vi' ? 'Nhập lượng nước khác (ml)' : 'Log Custom Amount (ml)'}
-              </Text>
-              <View style={{ flexDirection: 'row', gap: 10, marginBottom: 20 }}>
-                <TextInput
-                  style={{
-                    flex: 1,
-                    backgroundColor: '#1E1E20',
-                    borderWidth: 1,
-                    borderColor: 'rgba(255, 255, 255, 0.08)',
-                    borderRadius: 12,
-                    color: '#FFFFFF',
-                    paddingHorizontal: 16,
-                    height: 48,
-                    fontSize: 16,
-                    fontWeight: '700',
-                  }}
-                  value={customWaterInput}
-                  onChangeText={setCustomWaterInput}
-                  placeholder="e.g. 330"
-                  placeholderTextColor="#6B6B6B"
-                  keyboardType="numeric"
-                />
-                <TouchableOpacity
-                  style={{
-                    width: 70,
-                    height: 48,
-                    backgroundColor: '#00F5D4',
-                    borderRadius: 12,
-                    justifyContent: 'center',
-                    alignItems: 'center',
-                  }}
-                  onPress={() => {
-                    const amtVal = parseInt(customWaterInput, 10);
-                    if (isNaN(amtVal) || amtVal <= 0) {
-                      Alert.alert(language === 'vi' ? 'Lỗi' : 'Error', language === 'vi' ? 'Vui lòng nhập số ml nước hợp lệ.' : 'Please enter a valid amount.');
-                      return;
-                    }
-                    handleLogWater(amtVal);
-                  }}
-                  disabled={!customWaterInput.trim()}
-                >
-                  <Plus size={20} color="#050505" />
-                </TouchableOpacity>
-              </View>
-
-              {/* Logs List */}
-              <Text style={{ color: '#8E8E93', fontSize: 11, fontWeight: '700', textTransform: 'uppercase', marginBottom: 8, letterSpacing: 0.5 }}>
-                {language === 'vi' ? 'Lịch sử uống nước hôm nay' : 'Logs Today'}
-              </Text>
-              <ScrollView style={{ maxHeight: 380 }}>
-                {waterLogs.length === 0 ? (
-                  <Text style={{ color: '#6B6B6B', fontSize: 13, textAlign: 'center', marginVertical: 20 }}>
-                    {language === 'vi' ? 'Chưa có lượt ghi nhận nước nào.' : 'No water logs registered yet.'}
-                  </Text>
-                ) : (
-                  waterLogs.map((log) => {
-                    const date = new Date(log.logged_at);
-                    const timeStr = `${date.getHours().toString().padStart(2, '0')}:${date.getMinutes().toString().padStart(2, '0')}`;
-                    return (
-                      <View 
-                        key={log.id} 
-                        style={{ 
-                          flexDirection: 'row', 
-                          justifyContent: 'space-between', 
-                          alignItems: 'center', 
-                          paddingVertical: 14, 
-                          paddingHorizontal: 16,
-                          backgroundColor: 'rgba(255, 255, 255, 0.03)',
-                          borderRadius: 16,
-                          borderWidth: 1,
-                          borderColor: 'rgba(255, 255, 255, 0.05)',
-                          marginBottom: 8,
-                        }}
-                      >
-                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-                          <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: '#00F5D4' }} />
-                          <View>
-                            <Text style={{ color: '#FFFFFF', fontSize: 16, fontWeight: '800' }}>
-                              {log.amount} ml
-                            </Text>
-                            <Text style={{ color: 'rgba(255,255,255,0.4)', fontSize: 12, fontWeight: '600', marginTop: 2 }}>
-                              {timeStr}
-                            </Text>
-                          </View>
-                        </View>
-                        <TouchableOpacity 
-                          onPress={() => handleDeleteWaterLog(log.id)}
-                          style={{
-                            width: 38,
-                            height: 38,
-                            borderRadius: 19,
-                            backgroundColor: 'rgba(255, 107, 107, 0.1)',
-                            justifyContent: 'center',
-                            alignItems: 'center',
-                          }}
-                          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-                        >
-                          <Trash2 size={16} color="#FF6B6B" />
-                        </TouchableOpacity>
-                      </View>
-                    );
-                  })
-                )}
-              </ScrollView>
-            </View>
-          </View>
-        </KeyboardAvoidingView>
-      </Modal>
-
-
     </ScreenTransition>
   );
 }
@@ -2165,7 +2160,7 @@ export default function Home() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: 'transparent',
+    backgroundColor: '#09090B',
   },
   loadingContainer: {
     flex: 1,
@@ -2202,9 +2197,253 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: 10,
-    backgroundColor: 'rgba(212, 175, 55, 0.10)',
+    backgroundColor: 'rgba(255, 255, 255, 0.10)',
     borderWidth: 1,
-    borderColor: 'rgba(212, 175, 55, 0.20)',
+    borderColor: 'rgba(255, 255, 255, 0.20)',
+  },
+  streakBadgeGradientWrapper: {
+    borderRadius: 20,
+    overflow: 'hidden',
+  },
+  streakBadgeGradient: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 149, 0, 0.3)',
+  },
+  streakBadgeText: {
+    color: '#FFA834',
+    fontSize: 13,
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
+  },
+  greetingInsightCard: {
+    backgroundColor: '#0D0D0E',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.07)',
+    borderRadius: 18,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    marginBottom: 16,
+  },
+  greetingInsightStatsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  greetingInsightStatCol: {
+    flex: 1,
+  },
+  greetingInsightStatLabel: {
+    color: '#8E8E93',
+    fontSize: 10,
+    fontWeight: '700',
+    letterSpacing: 0.8,
+    textTransform: 'uppercase',
+    marginBottom: 4,
+  },
+  greetingInsightStatVal: {
+    color: '#FFFFFF',
+    fontSize: 18,
+    fontWeight: '800',
+    fontVariant: ['tabular-nums'],
+    letterSpacing: -0.5,
+  },
+  greetingInsightStatSub: {
+    color: '#8E8E93',
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  greetingInsightDivider: {
+    width: 1,
+    height: 28,
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    marginHorizontal: 10,
+  },
+  singleInsightRow: {
+    marginBottom: 10,
+  },
+  singleInsightText: {
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  singleInsightMuted: {
+    color: '#A1A1AA',
+    fontWeight: '400',
+  },
+  singleInsightHighlight: {
+    color: '#FFFFFF',
+    fontWeight: '700',
+  },
+  readinessHeroCard: {
+    width: '100%',
+    borderRadius: 28,
+    backgroundColor: '#090B0E',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+    padding: 22,
+    marginTop: 8,
+    overflow: 'hidden',
+    position: 'relative',
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.4,
+    shadowRadius: 20,
+    elevation: 8,
+  },
+  readinessBadgeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginBottom: 8,
+  },
+  readinessBadgeDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: '#00F2FE',
+  },
+  readinessBadgeText: {
+    color: '#00F2FE',
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 1.2,
+    textTransform: 'uppercase',
+  },
+  readinessHeadline: {
+    color: '#FFFFFF',
+    fontSize: 32,
+    fontWeight: '900',
+    lineHeight: 36,
+    letterSpacing: -0.5,
+  },
+  readinessGaugeBox: {
+    width: 96,
+    height: 96,
+    position: 'relative',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  readinessGaugeCenter: {
+    position: 'absolute',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  readinessGaugeVal: {
+    color: '#FFFFFF',
+    fontSize: 26,
+    fontWeight: '900',
+    letterSpacing: -0.5,
+  },
+  readinessGaugeLabel: {
+    color: '#E4E4E7',
+    fontSize: 9,
+    fontWeight: '800',
+    letterSpacing: 0.6,
+    marginTop: 1,
+  },
+  readinessCtaPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 9999,
+    paddingHorizontal: 22,
+    height: 44,
+    alignSelf: 'flex-start',
+    marginTop: 22,
+    shadowColor: '#FFFFFF',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.18,
+    shadowRadius: 10,
+    elevation: 4,
+  },
+  readinessCtaText: {
+    color: '#050506',
+    fontSize: 14,
+    fontWeight: '800',
+    letterSpacing: 0.2,
+  },
+  myProgressCard: {
+    backgroundColor: '#121215',
+    borderRadius: 24,
+    padding: 20,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.06)',
+    marginTop: 12,
+  },
+  myProgressTitle: {
+    color: '#FFFFFF',
+    fontSize: 17,
+    fontWeight: '800',
+    letterSpacing: -0.2,
+  },
+  myProgressSubtitle: {
+    color: '#A1A1AA',
+    fontSize: 13,
+    fontWeight: '500',
+    marginTop: 3,
+  },
+  myProgressBadge: {
+    backgroundColor: 'rgba(255, 255, 255, 0.06)',
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+  },
+  myProgressBadgeText: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  myProgressPercentText: {
+    color: '#FFFFFF',
+    fontSize: 38,
+    fontWeight: '900',
+    letterSpacing: -1,
+  },
+  myProgressBarTrack: {
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    overflow: 'hidden',
+  },
+  myProgressBarFill: {
+    height: '100%',
+    backgroundColor: '#00F2FE',
+    borderRadius: 4,
+  },
+  myProgressStatusText: {
+    color: '#E4E4E7',
+    fontSize: 13,
+    fontWeight: '600',
+    marginTop: 8,
+    lineHeight: 18,
+  },
+  greetingInsightFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 12,
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(255, 255, 255, 0.05)',
+  },
+  greetingInsightDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+  },
+  greetingInsightFooterText: {
+    flex: 1,
+    color: '#A1A1A6',
+    fontSize: 12,
+    fontWeight: '500',
+    letterSpacing: -0.1,
   },
   streakText: {
     fontSize: FontSize.xs,
@@ -2674,7 +2913,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   sheetBackdrop: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     backgroundColor: 'rgba(0,0,0,0.6)',
     zIndex: 10,
   },
@@ -2824,13 +3063,13 @@ const styles = StyleSheet.create({
   heroCardRest: {
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.08)',
-    backgroundColor: '#111111',
-    padding: Spacing.xl,
-    borderRadius: 30, // hero radius 30
+    backgroundColor: '#141416',
+    padding: 22,
+    borderRadius: 24,
     marginBottom: Spacing.lg,
   },
   workoutGradient: {
-    borderRadius: 30, // hero radius 30
+    borderRadius: 24,
     overflow: 'hidden',
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.08)',
@@ -2939,11 +3178,11 @@ const styles = StyleSheet.create({
     width: 38,
     height: 38,
     borderRadius: 12,
-    backgroundColor: 'rgba(212, 175, 55, 0.12)',
+    backgroundColor: 'rgba(255, 255, 255, 0.12)',
     justifyContent: 'center',
     alignItems: 'center',
     borderWidth: 1,
-    borderColor: 'rgba(212, 175, 55, 0.2)',
+    borderColor: 'rgba(255, 255, 255, 0.2)',
   },
   altWorkoutQuickTitle: {
     color: '#FFFFFF',
@@ -3016,7 +3255,12 @@ const styles = StyleSheet.create({
     width: 8,
     height: 8,
     borderRadius: 4,
-    backgroundColor: '#D4AF37', // Gold main
+    backgroundColor: '#FFFFFF', // Pure White main with glow
+    shadowColor: '#FFFFFF',
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.6,
+    shadowRadius: 6,
+    elevation: 2,
   },
   trackerRestDot: {
     width: 4,
@@ -3147,9 +3391,9 @@ const styles = StyleSheet.create({
     width: 32,
     height: 32,
     borderRadius: 16,
-    backgroundColor: 'rgba(214, 175, 55, 0.05)',
+    backgroundColor: 'rgba(255, 255, 255, 0.05)',
     borderWidth: 1,
-    borderColor: 'rgba(214, 175, 55, 0.12)',
+    borderColor: 'rgba(255, 255, 255, 0.12)',
     justifyContent: 'center',
     alignItems: 'center',
     marginBottom: 8,
@@ -3251,4 +3495,195 @@ const styles = StyleSheet.create({
     fontSize: FontSize.md,
     fontWeight: FontWeight.semibold,
   },
+
+  // Hero Readiness Card (Matching User Reference Image)
+  heroCardContainer: {
+    borderRadius: 28,
+    overflow: 'hidden',
+    backgroundColor: '#090B0E',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+    marginBottom: Spacing.md,
+    position: 'relative',
+    shadowColor: '#00D4B4',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.12,
+    shadowRadius: 16,
+    elevation: 6,
+  },
+  heroCardContent: {
+    padding: Spacing.xl,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  heroLeftCol: {
+    flex: 1,
+    paddingRight: Spacing.md,
+  },
+  heroBadgeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginBottom: 8,
+  },
+  heroCyanDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: '#00D4B4',
+    shadowColor: '#00D4B4',
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.9,
+    shadowRadius: 5,
+  },
+  heroBadgeText: {
+    color: '#00D4B4',
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 0.8,
+    textTransform: 'uppercase',
+  },
+  heroTitleText: {
+    color: '#FFFFFF',
+    fontSize: 28,
+    fontWeight: '900',
+    lineHeight: 34,
+    letterSpacing: -0.4,
+  },
+  heroStartBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 20,
+    height: 42,
+    borderRadius: 21,
+    backgroundColor: '#FFFFFF',
+    alignSelf: 'flex-start',
+    marginTop: 16,
+    shadowColor: '#FFFFFF',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.3,
+    shadowRadius: 8,
+    elevation: 6,
+  },
+  heroStartBtnText: {
+    color: '#050505',
+    fontSize: 13,
+    fontWeight: '800',
+    letterSpacing: 0.2,
+  },
+  heroGaugeCol: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  heroGaugeWrapper: {
+    width: 96,
+    height: 96,
+    position: 'relative',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  heroGaugeInner: {
+    position: 'absolute',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  heroGaugeScore: {
+    color: '#FFFFFF',
+    fontSize: 26,
+    fontWeight: '900',
+    letterSpacing: -0.5,
+  },
+  heroGaugeLabel: {
+    color: '#8E8E93',
+    fontSize: 9,
+    fontWeight: '700',
+    textTransform: 'uppercase',
+    letterSpacing: 0.3,
+    marginTop: 1,
+  },
+
+  // My Progress Card
+  progressCardContainer: {
+    borderRadius: 24,
+    overflow: 'hidden',
+    backgroundColor: '#0C0E12',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+    padding: Spacing.lg,
+    marginBottom: Spacing.md,
+  },
+  progressCardTop: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    marginBottom: 12,
+  },
+  progressCardTitle: {
+    color: '#FFFFFF',
+    fontSize: 15,
+    fontWeight: '700',
+    letterSpacing: -0.2,
+  },
+  progressCardSub: {
+    color: '#8E8E93',
+    fontSize: 12,
+    fontWeight: '500',
+    marginTop: 2,
+  },
+  progressTargetPill: {
+    backgroundColor: 'rgba(255, 255, 255, 0.06)',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+  },
+  progressTargetText: {
+    color: '#EBEBF5',
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  progressCardBottom: {
+    marginTop: 4,
+  },
+  progressScoreRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 16,
+  },
+  progressBigPct: {
+    color: '#FFFFFF',
+    fontSize: 34,
+    fontWeight: '900',
+    letterSpacing: -1,
+    fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
+  },
+  progressBarWrapper: {
+    flex: 1,
+    justifyContent: 'center',
+  },
+  progressBarBg: {
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    overflow: 'hidden',
+    marginBottom: 6,
+  },
+  progressBarFill: {
+    height: '100%',
+    borderRadius: 4,
+    backgroundColor: '#00D4B4',
+    shadowColor: '#00D4B4',
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.7,
+    shadowRadius: 6,
+  },
+  progressHintText: {
+    color: '#A3A3A3',
+    fontSize: 11,
+    fontWeight: '600',
+  },
 });
+

@@ -81,6 +81,7 @@ export interface SetLog {
 export interface UserProfile {
   id?: number;
   name: string;
+  athlete_title?: string;
   goal: string;
   experience_level: string;
   height: number;
@@ -102,6 +103,7 @@ export interface UserProfile {
   language: string;
   freeze_days_available?: number;
   last_freeze_grant_month?: string | null;
+  total_workouts?: number;
 }
 
 export interface Quest {
@@ -148,17 +150,36 @@ export interface BodyMetric {
   legs: number | null;
 }
 
+export interface BodyMeasurement {
+  id?: number;
+  chest?: number | null;
+  waist?: number | null;
+  hips?: number | null;
+  biceps?: number | null;
+  thigh?: number | null;
+  foot_length?: number | null;
+  foot_width?: number | null;
+  calf?: number | null;
+  shoulders?: number | null;
+  weight?: number | null;
+  logged_at: string;
+  notes?: string | null;
+}
+
 // ============================================================
 // DATABASE INSTANCE
 // ============================================================
 
 let databaseInstance: SQLite.SQLiteDatabase | null = null;
+let databaseInitPromise: Promise<SQLite.SQLiteDatabase> | null = null;
 
 export async function getDatabase(): Promise<SQLite.SQLiteDatabase> {
   if (databaseInstance) return databaseInstance;
-  
-  const db = await SQLite.openDatabaseAsync('core.db');
-  databaseInstance = db;
+  if (databaseInitPromise) return databaseInitPromise;
+
+  databaseInitPromise = (async () => {
+    try {
+      const db = await SQLite.openDatabaseAsync('core.db');
   
   await db.execAsync(`
     PRAGMA foreign_keys = ON;
@@ -252,6 +273,7 @@ export async function getDatabase(): Promise<SQLite.SQLiteDatabase> {
       last_workout_date TEXT,
       created_at TEXT DEFAULT (datetime('now')),
       avatar_uri TEXT,
+      athlete_title TEXT DEFAULT 'Tập Thể Hình',
       language TEXT DEFAULT 'vi',
       freeze_days_available INTEGER DEFAULT 2,
       last_freeze_grant_month TEXT
@@ -363,6 +385,14 @@ export async function getDatabase(): Promise<SQLite.SQLiteDatabase> {
   } catch (e) { /* Ignore if already exists */ }
 
   try {
+    await db.execAsync("ALTER TABLE user_profile ADD COLUMN athlete_title TEXT DEFAULT 'Tập Thể Hình'");
+  } catch (e) { /* Ignore if already exists */ }
+
+  try {
+    await db.execAsync("UPDATE user_profile SET athlete_title = 'Tập Thể Hình' WHERE athlete_title = 'Hybrid Athlete' OR athlete_title IS NULL");
+  } catch (e) { /* Ignore */ }
+
+  try {
     await db.execAsync("ALTER TABLE user_profile ADD COLUMN last_freeze_grant_month TEXT");
   } catch (e) { /* Ignore if already exists */ }
 
@@ -397,6 +427,42 @@ export async function getDatabase(): Promise<SQLite.SQLiteDatabase> {
       )
     `);
   } catch (e) { /* Ignore if already exists */ }
+
+  try {
+    await db.execAsync(`
+      CREATE TABLE IF NOT EXISTS body_measurements (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        chest REAL,
+        waist REAL,
+        hips REAL,
+        biceps REAL,
+        thigh REAL,
+        foot_length REAL,
+        foot_width REAL,
+        calf REAL,
+        shoulders REAL,
+        weight REAL,
+        logged_at TEXT NOT NULL,
+        notes TEXT
+      )
+    `);
+  } catch (e) { /* Ignore */ }
+
+  try {
+    await db.execAsync("ALTER TABLE body_measurements ADD COLUMN foot_length REAL");
+  } catch (e) { /* Ignore if exists */ }
+
+  try {
+    await db.execAsync("ALTER TABLE body_measurements ADD COLUMN foot_width REAL");
+  } catch (e) { /* Ignore if exists */ }
+
+  try {
+    await db.execAsync("ALTER TABLE body_measurements ADD COLUMN calf REAL");
+  } catch (e) { /* Ignore if exists */ }
+
+  try {
+    await db.execAsync("ALTER TABLE body_measurements ADD COLUMN shoulders REAL");
+  } catch (e) { /* Ignore if exists */ }
 
 
 
@@ -443,9 +509,21 @@ export async function getDatabase(): Promise<SQLite.SQLiteDatabase> {
 
   // Always seed badges to allow auto-upgrades/migrations to 60+ badges
   await seedWeightLogs(db);
-  await seedBadges(db);
+  try {
+    await seedBadges(db);
+  } catch (badgeErr) {
+    console.warn('seedBadges non-fatal error:', badgeErr);
+  }
 
-  return db;
+      databaseInstance = db;
+      return db;
+    } catch (err) {
+      databaseInitPromise = null;
+      throw err;
+    }
+  })();
+
+  return databaseInitPromise;
 }
 
 // ============================================================
@@ -558,7 +636,8 @@ async function seedExercises(db: SQLite.SQLiteDatabase) {
 }
 
 async function seedBadges(db: SQLite.SQLiteDatabase) {
-  const badges = [
+  try {
+    const badges = [
     { name: 'Nhập Hội', description: 'Hoàn thành buổi tập đầu tiên. Chào mừng tới đấu trường!', icon: 'play' },
     { name: 'Thử lửa', description: 'Hoàn thành 3 buổi tập. Bắt đầu nóng máy rồi đấy.', icon: 'dumbbell' },
     { name: 'Khởi đầu 5 sao', description: 'Hoàn thành 5 buổi tập. Đã qua giai đoạn bỡ ngỡ.', icon: 'dumbbell' },
@@ -779,9 +858,12 @@ async function seedBadges(db: SQLite.SQLiteDatabase) {
     const isUnlocked = unlockedNames.includes(badge.name) ? 1 : 0;
     const unlockedAt = isUnlocked ? new Date().toISOString() : null;
     await db.runAsync(
-      'INSERT INTO badges (name, description, icon, unlocked, unlocked_at) VALUES (?, ?, ?, ?, ?)',
+      'INSERT OR REPLACE INTO badges (name, description, icon, unlocked, unlocked_at) VALUES (?, ?, ?, ?, ?)',
       [badge.name, badge.description, badge.icon, isUnlocked, unlockedAt]
     );
+  }
+  } catch (err) {
+    console.warn('seedBadges error (non-fatal):', err);
   }
 }
 
@@ -1012,85 +1094,20 @@ export async function completeWorkout(sessionId: number): Promise<{ xpEarned: nu
     [endTime, totalVolume, totalSets, totalReps, localDate, timezone, sessionId]
   );
 
-  // Tính XP dựa trên effort thật
-  let xpEarned = 0;
-  let durationMinutes = 1;
-  if (totalSets > 0) {
-    xpEarned += 100; // Base completion
-    xpEarned += totalSets * 10; // Set effort
-    xpEarned += prsCreated.length * 50; // PR effort
-
-    // Check if session has photo or note already and get start_time
-    const sessionData = await db.getFirstAsync<{ photo_uri: string | null; notes: string | null; start_time: string }>(
-      'SELECT photo_uri, notes, start_time FROM workout_sessions WHERE id = ?',
-      [sessionId]
-    );
-    if (sessionData?.photo_uri && sessionData.photo_uri !== '') xpEarned += 25;
-    if (sessionData?.notes && sessionData.notes !== '') xpEarned += 25;
-
-    // Calculate duration
-    if (sessionData?.start_time) {
-      const start = new Date(sessionData.start_time);
-      const end = new Date(endTime);
-      durationMinutes = Math.max(Math.round((end.getTime() - start.getTime()) / 60000), 1);
-    }
-
-    // Weekly completion target
-    try {
-      const targetDays = profileBefore.training_days_per_week || 4;
-      const mondayStr = getMondayOfCurrentWeek();
-      const weeklyCountResult = await db.getFirstAsync<{ count: number }>(
-        "SELECT COUNT(*) as count FROM workout_sessions WHERE status = 'completed' AND local_date >= ?",
-        [mondayStr]
-      );
-      const weeklyCount = weeklyCountResult?.count || 0;
-      if (weeklyCount === targetDays) {
-        xpEarned += 200; // Weekly completion bonus
-      }
-    } catch (e) {
-      console.error('Weekly completion calculation error:', e);
-    }
-  }
-
-  // Update daily quests progress
-  let questXp = 0;
-  if (totalSets > 0) {
-    questXp = await updateQuestsProgress(db, { volume: totalVolume, sets: totalSets, reps: totalReps, durationMinutes });
-    xpEarned += questXp;
-  }
-
-  // Cập nhật lại xp_earned của session
-  await db.runAsync(
-    'UPDATE workout_sessions SET xp_earned = ? WHERE id = ?',
-    [xpEarned, sessionId]
-  );
-
-  // Cộng XP vào profile
-  let xpResult = { leveledUp: false, newLevel: profileBefore.level, newXP: profileBefore.xp };
-  if (xpEarned > 0) {
-    xpResult = await awardXP(xpEarned);
-  }
-
   // Cập nhật streak
   await updateStreak();
-
-  // Đánh giá tất cả Milestones & Badges mới
-  const milestoneResult = await evaluateAllMilestones(db, {
-    hasPhoto: false,
-    hasNote: false
-  }, sessionId);
 
   const finalProfile = await getUserProfile();
 
   return {
-    xpEarned,
-    milestoneXpEarned: milestoneResult.totalXpEarned,
-    leveledUp: finalProfile.level > profileBefore.level,
-    newLevel: finalProfile.level,
-    newXP: finalProfile.xp,
+    xpEarned: 0,
+    milestoneXpEarned: 0,
+    leveledUp: false,
+    newLevel: finalProfile.level || 1,
+    newXP: finalProfile.xp || 0,
     prs: prsCreated,
-    unlockedMilestones: milestoneResult.unlocked,
-    unlockedBadges: milestoneResult.unlockedBadges
+    unlockedMilestones: [],
+    unlockedBadges: []
   };
 }
 
@@ -1168,37 +1185,17 @@ export async function updateWorkoutSessionPhoto(sessionId: number, photoUri: str
 
 export async function updateWorkoutSessionNotes(sessionId: number, notes: string): Promise<{ xpEarned: number; leveledUp: boolean; newLevel: number; newXP: number; unlockedMilestones: any[]; unlockedBadges?: any[] }> {
   const db = await getDatabase();
-  const profileBefore = await getUserProfile();
-  
-  // check if already has notes to avoid double XP reward
-  const oldSession = await db.getFirstAsync<{ notes: string | null; xp_earned: number }>(
-    'SELECT notes, xp_earned FROM workout_sessions WHERE id = ?',
-    [sessionId]
-  );
-  const hadNote = !!(oldSession?.notes && oldSession.notes !== '');
+  const finalProfile = await getUserProfile();
   
   await db.runAsync('UPDATE workout_sessions SET notes = ? WHERE id = ?', [notes, sessionId]);
   
-  let xpAwarded = 0;
-  
-  if (notes && !hadNote) {
-    xpAwarded = 25;
-    const currentXp = oldSession?.xp_earned || 0;
-    await db.runAsync('UPDATE workout_sessions SET xp_earned = ? WHERE id = ?', [currentXp + xpAwarded, sessionId]);
-    await awardXP(xpAwarded);
-  }
-  
-  // Re-evaluate milestones & badges
-  const milestoneResult = await evaluateAllMilestones(db, { hasNote: !!notes }, sessionId);
-  const finalProfile = await getUserProfile();
-  
   return {
-    xpEarned: xpAwarded,
-    leveledUp: finalProfile.level > profileBefore.level,
-    newLevel: finalProfile.level,
-    newXP: finalProfile.xp,
-    unlockedMilestones: milestoneResult.unlocked,
-    unlockedBadges: milestoneResult.unlockedBadges
+    xpEarned: 0,
+    leveledUp: false,
+    newLevel: finalProfile.level || 1,
+    newXP: finalProfile.xp || 0,
+    unlockedMilestones: [],
+    unlockedBadges: []
   };
 }
 
@@ -1724,6 +1721,69 @@ export async function deleteCalorieLog(id: number): Promise<void> {
   const db = await getDatabase();
   await db.runAsync('DELETE FROM calorie_logs WHERE id = ?', [id]);
 }
+
+// ============================================================
+// BODY MEASUREMENTS
+// ============================================================
+
+export async function getLatestBodyMeasurement(): Promise<BodyMeasurement | null> {
+  const db = await getDatabase();
+  const res = await db.getFirstAsync<BodyMeasurement>(
+    'SELECT * FROM body_measurements ORDER BY logged_at DESC LIMIT 1'
+  );
+  return res || null;
+}
+
+export async function getBodyMeasurementHistory(limit: number = 30): Promise<BodyMeasurement[]> {
+  const db = await getDatabase();
+  return db.getAllAsync<BodyMeasurement>(
+    'SELECT * FROM body_measurements ORDER BY logged_at DESC LIMIT ?',
+    [limit]
+  );
+}
+
+export async function saveBodyMeasurement(data: Omit<BodyMeasurement, 'id'>): Promise<number> {
+  const db = await getDatabase();
+  const result = await db.runAsync(
+    `INSERT INTO body_measurements (
+      chest, waist, hips, biceps, thigh, foot_length, foot_width, calf, shoulders, weight, logged_at, notes
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      data.chest ?? null,
+      data.waist ?? null,
+      data.hips ?? null,
+      data.biceps ?? null,
+      data.thigh ?? null,
+      data.foot_length ?? null,
+      data.foot_width ?? null,
+      data.calf ?? null,
+      data.shoulders ?? null,
+      data.weight ?? null,
+      data.logged_at,
+      data.notes ?? null,
+    ]
+  );
+
+  if (data.weight && data.weight > 0) {
+    try {
+      await db.runAsync(
+        'INSERT OR REPLACE INTO weight_logs (weight, logged_at) VALUES (?, ?)',
+        [data.weight, data.logged_at]
+      );
+      await db.runAsync('UPDATE user_profile SET weight = ?', [data.weight]);
+    } catch (e) {
+      console.warn('Failed to sync weight from body measurement:', e);
+    }
+  }
+
+  return result.lastInsertRowId;
+}
+
+export async function deleteBodyMeasurement(id: number): Promise<void> {
+  const db = await getDatabase();
+  await db.runAsync('DELETE FROM body_measurements WHERE id = ?', [id]);
+}
+
 
 
 

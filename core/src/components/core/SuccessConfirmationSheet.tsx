@@ -125,8 +125,9 @@ export default function SuccessConfirmationSheet({
     >
       <View style={styles.overlay}>
         <View style={styles.dismissArea} />
+        {/* [Animation Polish] Bottom sheet spring: damping: 32, stiffness: 350, mass: 0.8 */}
         <Animated.View 
-          entering={SlideInDown.duration(320).easing(Easing.bezier(0.16, 1, 0.3, 1))} 
+          entering={SlideInDown.springify().damping(32).stiffness(350).mass(0.8)} 
           style={styles.sheetContainer}
         >
           <View style={styles.sheetContent}>
@@ -147,7 +148,7 @@ export default function SuccessConfirmationSheet({
                   cx="35"
                   cy="35"
                   r={radius}
-                  stroke={Colors.gold || '#D4AF37'}
+                  stroke="#FFFFFF"
                   strokeWidth={strokeWidth}
                   fill="transparent"
                   strokeDasharray={circumference}
@@ -156,7 +157,7 @@ export default function SuccessConfirmationSheet({
                 />
               </Svg>
               <Animated.View style={[styles.checkContainer, animatedCheckStyle]}>
-                <Check size={20} color={Colors.gold || '#D4AF37'} strokeWidth={3} />
+                <Check size={20} color="#FFFFFF" strokeWidth={3} />
               </Animated.View>
             </View>
 
@@ -229,7 +230,7 @@ export default function SuccessConfirmationSheet({
 const styles = StyleSheet.create({
   overlay: {
     flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.62)',
+    backgroundColor: 'rgba(0, 0, 0, 0.6)',
     justifyContent: 'flex-end',
   },
   dismissArea: {
@@ -237,10 +238,10 @@ const styles = StyleSheet.create({
   },
   sheetContainer: {
     backgroundColor: 'rgba(17, 17, 17, 0.98)',
-    borderTopLeftRadius: 30,
-    borderTopRightRadius: 30,
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
+    borderColor: 'rgba(255, 255, 255, 0.12)',
     borderBottomWidth: 0,
     overflow: 'hidden',
   },
@@ -336,6 +337,11 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     width: '100%',
+    shadowColor: '#FFFFFF',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.18,
+    shadowRadius: 20,
+    elevation: 4,
   },
   primaryBtnText: {
     color: '#050505',

@@ -46,7 +46,6 @@ import {
   getUserProfile,
   type RoutineExercise,
 } from '@/database/db';
-import { getRankTitle, getLevelProgress } from '@/utils/levelSystem';
 import {
   FileText,
   Flame,
@@ -282,7 +281,7 @@ const CompletionRing = () => {
           cx="40"
           cy="40"
           r={radius}
-          stroke="rgba(214, 175, 55, 0.12)"
+          stroke="rgba(255, 255, 255, 0.12)"
           strokeWidth={strokeWidth}
           fill="transparent"
         />
@@ -290,7 +289,7 @@ const CompletionRing = () => {
           cx="40"
           cy="40"
           r={radius}
-          stroke={Colors.gold}
+          stroke="#FFFFFF"
           strokeWidth={strokeWidth}
           fill="transparent"
           strokeDasharray={`${circumference} ${circumference}`}
@@ -299,111 +298,9 @@ const CompletionRing = () => {
           transform="rotate(-90 40 40)"
         />
       </Svg>
-      <Animated.View style={[StyleSheet.absoluteFillObject, { justifyContent: 'center', alignItems: 'center', top: 0 }, animatedCheckStyle]}>
+      <Animated.View style={[StyleSheet.absoluteFill, { justifyContent: 'center', alignItems: 'center', top: 0 }, animatedCheckStyle]}>
         <Check size={22} color={Colors.gold} strokeWidth={2.5} />
       </Animated.View>
-    </Animated.View>
-  );
-};
-
-const PremiumProgressCard = ({ 
-  initialLevel, 
-  initialXp, 
-  xpEarned, 
-  newLevel, 
-  newXP, 
-  leveledUp,
-  language 
-}: { 
-  initialLevel: number; 
-  initialXp: number; 
-  xpEarned: number; 
-  newLevel: number; 
-  newXP: number; 
-  leveledUp: boolean;
-  language: string;
-}) => {
-  const initialProgress = getLevelProgress(initialXp).progress;
-  const finalProgress = getLevelProgress(newXP).progress;
-
-  const progressVal = useSharedValue(initialProgress);
-  const glowOpacity = useSharedValue(0);
-  const [currentDisplayLevel, setCurrentDisplayLevel] = useState(initialLevel);
-
-  useEffect(() => {
-    if (leveledUp) {
-      progressVal.value = withTiming(1, { 
-        duration: 400, 
-        easing: Easing.out(Easing.quad) 
-      }, (finished) => {
-        if (finished) {
-          runOnJS(Haptics.notificationAsync)(Haptics.NotificationFeedbackType.Warning);
-
-          progressVal.value = withDelay(150, withTiming(0, { duration: 0 }, (f2) => {
-            if (f2) {
-              runOnJS(setCurrentDisplayLevel)(newLevel);
-              progressVal.value = withTiming(finalProgress, { 
-                duration: 400,
-                easing: Easing.out(Easing.quad) 
-              });
-              glowOpacity.value = withTiming(1, { duration: 150 }, (f3) => {
-                if (f3) {
-                  glowOpacity.value = withTiming(0, { duration: 300 });
-                }
-              });
-            }
-          }));
-        }
-      });
-    } else {
-      progressVal.value = withTiming(finalProgress, { 
-        duration: 600,
-        easing: Easing.out(Easing.quad) 
-      });
-    }
-  }, []);
-
-  const barStyle = useAnimatedStyle(() => {
-    return {
-      width: `${progressVal.value * 100}%`,
-    };
-  });
-
-  const glowStyle = useAnimatedStyle(() => {
-    return {
-      opacity: glowOpacity.value,
-    };
-  });
-
-  const nextLevel = currentDisplayLevel + 1;
-  const currentPercent = currentDisplayLevel === newLevel 
-    ? Math.round(finalProgress * 100)
-    : Math.round(initialProgress * 100);
-
-  return (
-    <Animated.View entering={FadeInDown.duration(300).delay(200)} style={[styles.premiumCard, { overflow: 'hidden', position: 'relative' }]}>
-      <Animated.View style={[StyleSheet.absoluteFillObject, styles.goldGlowOverlay, glowStyle]} pointerEvents="none" />
-      <View style={styles.premiumProgressHeader}>
-        <Text style={styles.premiumProgressLabel}>{language === 'vi' ? 'Tiến độ' : 'Progress'}</Text>
-        <Text style={styles.premiumXpVal}>+{xpEarned} XP</Text>
-      </View>
-      <Text style={styles.premiumLevelSub}>
-        {language === 'vi'
-          ? `Cấp ${currentDisplayLevel} · ${currentPercent}% tới Cấp ${nextLevel}`
-          : `Level ${currentDisplayLevel} · ${currentPercent}% to Level ${nextLevel}`}
-      </Text>
-      <View style={styles.progressBarTrack}>
-        <Animated.View style={[styles.progressBarFill, barStyle]} />
-      </View>
-
-      {leveledUp && currentDisplayLevel === newLevel && (
-        <View style={styles.premiumLevelUpBadge}>
-          <Award size={14} color="#D4AF37" style={{ marginRight: 6 }} />
-          <Text style={styles.premiumLevelUpText}>
-            {language === 'vi' ? `Lên cấp: Bạn đã đạt Cấp ${newLevel}.` : `Level Up: You reached Level ${newLevel}.`}
-          </Text>
-        </View>
-      )}
     </Animated.View>
   );
 };
@@ -431,7 +328,7 @@ const PremiumPRCard = ({ sessionPRs, bestSet, routineName, totalSets, language }
   const animatedStyle = useAnimatedStyle(() => {
     const borderColor = borderColorVal.value === 0 
       ? 'rgba(255, 255, 255, 0.08)' 
-      : `rgba(212, 175, 55, ${0.08 + 0.32 * borderColorVal.value})`;
+      : `rgba(255, 255, 255, ${0.12 + 0.45 * borderColorVal.value})`;
     return {
       borderColor,
     };
@@ -449,7 +346,7 @@ const PremiumPRCard = ({ sessionPRs, bestSet, routineName, totalSets, language }
       {sessionPRs.length > 0 ? (
         <View>
           <View style={styles.prBadge}>
-            <Award size={12} color="#D4AF37" style={{ marginRight: 4 }} />
+            <Award size={12} color="#FFFFFF" style={{ marginRight: 4 }} />
             <Text style={styles.prBadgeText}>{language === 'vi' ? 'Kỷ lục mới' : 'NEW RECORD'}</Text>
           </View>
           <Text style={styles.prExName}>{sessionPRs[0].exercise_name}</Text>
@@ -675,8 +572,8 @@ export default function ActiveWorkout() {
   const [pickerMinutes, setPickerMinutes] = useState(0);
   const [pickerSeconds, setPickerSeconds] = useState(0);
 
-  const minScrollRef = useRef<ScrollView>(null);
-  const secScrollRef = useRef<ScrollView>(null);
+  const minScrollRef = useRef<any>(null);
+  const secScrollRef = useRef<any>(null);
 
   const openTimePicker = (exIdx: number, setIdx: number) => {
     const ex = exercises[exIdx];
@@ -934,6 +831,7 @@ export default function ActiveWorkout() {
   // Stats for workout
   const [durationSec, setDurationSec] = useState(0);
   const [isFinished, setIsFinished] = useState(false);
+  const [isFinishing, setIsFinishing] = useState(false);
   const [dbLoading, setDbLoading] = useState(false);
   const [xpEarned, setXpEarned] = useState(0);
   const [leveledUp, setLeveledUp] = useState(false);
@@ -1180,66 +1078,63 @@ export default function ActiveWorkout() {
           );
         }
 
-        // 4. Build exercises structure with sets & previous history
-        const workoutExercises: WorkoutExercise[] = [];
-        for (let i = 0; i < routineExs.length; i++) {
-          const ex = routineExs[i];
-          
-          const prevLog = await db.getFirstAsync<{ weight: number; reps: number }>(
-            `SELECT weight, reps FROM set_logs 
-             WHERE exercise_id = ? AND completed = 1 
-             ORDER BY id DESC LIMIT 1`,
-            [ex.exercise_id]
-          );
+        // 4. Build exercises structure with sets & previous history in parallel
+        const workoutExercises: WorkoutExercise[] = await Promise.all(
+          routineExs.map(async (ex, i) => {
+            const [prevLog, historyLogs, loggedSets] = await Promise.all([
+              db.getFirstAsync<{ weight: number; reps: number }>(
+                `SELECT weight, reps FROM set_logs 
+                 WHERE exercise_id = ? AND completed = 1 
+                 ORDER BY id DESC LIMIT 1`,
+                [ex.exercise_id]
+              ),
+              db.getAllAsync<{ date: string; weight: number; reps: number }>(
+                `SELECT ws.local_date as date, sl.weight, sl.reps 
+                 FROM set_logs sl
+                 JOIN workout_sessions ws ON sl.session_id = ws.id
+                 WHERE sl.exercise_id = ? AND sl.completed = 1 AND ws.status = 'completed'
+                 ORDER BY sl.id DESC LIMIT 5`,
+                [ex.exercise_id]
+              ),
+              isResumed 
+                ? db.getAllAsync<any>(
+                    `SELECT * FROM set_logs WHERE session_id = ? AND exercise_id = ? ORDER BY set_number ASC`,
+                    [sId, ex.exercise_id]
+                  )
+                : Promise.resolve([]),
+            ]);
 
-          // Fetch recent history logs for the history tab
-          const historyLogs = await db.getAllAsync<{ date: string; weight: number; reps: number }>(
-            `SELECT ws.local_date as date, sl.weight, sl.reps 
-             FROM set_logs sl
-             JOIN workout_sessions ws ON sl.session_id = ws.id
-             WHERE sl.exercise_id = ? AND sl.completed = 1 AND ws.status = 'completed'
-             ORDER BY sl.id DESC LIMIT 5`,
-            [ex.exercise_id]
-          );
+            const setsCount = Math.max(ex.sets_target || 3, (loggedSets || []).length);
+            const sets = Array.from({ length: setsCount }).map((_, setIdx) => {
+              const existingSet = loggedSets?.[setIdx];
+              return {
+                id: existingSet?.id,
+                weight: existingSet ? existingSet.weight.toString() : (prevLog ? prevLog.weight.toString() : ''),
+                reps: existingSet ? existingSet.reps.toString() : (prevLog ? prevLog.reps.toString() : ex.reps_target.toString()),
+                completed: existingSet ? existingSet.completed === 1 : false,
+                previousWeight: prevLog ? prevLog.weight.toString() : '-',
+                previousReps: prevLog ? prevLog.reps.toString() : '-',
+                logId: existingSet?.id,
+              };
+            });
 
-          // If resumed, load existing set logs
-          const loggedSets = isResumed 
-            ? await db.getAllAsync<any>(
-                `SELECT * FROM set_logs WHERE session_id = ? AND exercise_id = ? ORDER BY set_number ASC`,
-                [sId, ex.exercise_id]
-              )
-            : [];
-
-          const setsCount = Math.max(ex.sets_target || 3, loggedSets.length);
-          const sets = Array.from({ length: setsCount }).map((_, setIdx) => {
-            const existingSet = loggedSets[setIdx];
             return {
-              id: existingSet?.id,
-              weight: existingSet ? existingSet.weight.toString() : (prevLog ? prevLog.weight.toString() : ''),
-              reps: existingSet ? existingSet.reps.toString() : (prevLog ? prevLog.reps.toString() : ex.reps_target.toString()),
-              completed: existingSet ? existingSet.completed === 1 : false,
-              previousWeight: prevLog ? prevLog.weight.toString() : '-',
-              previousReps: prevLog ? prevLog.reps.toString() : '-',
-              logId: existingSet?.id,
+              id: ex.id || i,
+              exercise_id: ex.exercise_id,
+              exercise_name: ex.exercise_name || ex.name,
+              primary_muscle: ex.primary_muscle,
+              sets_target: ex.sets_target || 3,
+              reps_target: ex.reps_target || 10,
+              rest_seconds: ex.rest_seconds || 90,
+              image_url: ex.image_url || '',
+              equipment: ex.equipment || '',
+              measure_type: ex.measure_type || 'reps',
+              instructions: ex.instructions || '',
+              historyLogs: historyLogs || [],
+              sets: sets,
             };
-          });
-
-          workoutExercises.push({
-            id: ex.id || i,
-            exercise_id: ex.exercise_id,
-            exercise_name: ex.exercise_name || ex.name,
-            primary_muscle: ex.primary_muscle,
-            sets_target: ex.sets_target || 3,
-            reps_target: ex.reps_target || 10,
-            rest_seconds: ex.rest_seconds || 90,
-            image_url: ex.image_url || '',
-            equipment: ex.equipment || '',
-            measure_type: ex.measure_type || 'reps',
-            instructions: ex.instructions || '',
-            historyLogs: historyLogs || [],
-            sets: sets,
-          });
-        }
+          })
+        );
 
         setExercises(workoutExercises);
 
@@ -1593,6 +1488,7 @@ export default function ActiveWorkout() {
   };
 
   const runFinishWorkout = async () => {
+    setIsFinishing(true);
     setDbLoading(true);
     try {
       if (durationIntervalRef.current) clearInterval(durationIntervalRef.current);
@@ -1625,7 +1521,6 @@ export default function ActiveWorkout() {
               ? `Xuất sắc! Bạn đã hoàn thành buổi tập với tổng khối lượng ${Math.round(vol)}kg.` 
               : `Awesome! You completed your workout with a total volume of ${Math.round(vol)}kg.`,
             sound: true,
-            channelId: 'default',
           },
           trigger: null,
         }).catch(() => {});
@@ -1654,10 +1549,7 @@ export default function ActiveWorkout() {
         setVolumeChangePercent(null);
       }
 
-      // Transition to completion screen IMMEDIATELY
-      setIsFinished(true);
-
-      // Fetch profile before completeWorkout (Async, running in background)
+      // Fetch profile before completeWorkout
       try {
         const initialProfile = await getUserProfile();
         setProfileBefore(initialProfile);
@@ -1678,10 +1570,19 @@ export default function ActiveWorkout() {
       } catch (profileErr) {
         console.error('Failed to load user profile on completion:', profileErr);
       }
-    } catch (e) {
-      console.error(e);
-    } finally {
+
+      // Haptic and audio feedback
+      playSFX('bam_complete').catch(() => {});
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+
+      // All data loaded: now transition seamlessly to finished celebration
       setDbLoading(false);
+      setIsFinished(true);
+    } catch (e) {
+      console.error('Finish workout error:', e);
+      setDbLoading(false);
+    } finally {
+      setIsFinishing(false);
     }
   };
 
@@ -1777,9 +1678,25 @@ export default function ActiveWorkout() {
 
     return (
       <SafeAreaView style={styles.finishedContainer}>
+        {/* Celebration Radial Backlight */}
+        <LinearGradient
+          colors={['rgba(255, 255, 255, 0.12)', 'rgba(255, 255, 255, 0.03)', 'transparent']}
+          style={styles.celebrationBacklight}
+          pointerEvents="none"
+        />
+
         {/* Custom Header Bar */}
         <View style={styles.finishedHeaderBar}>
-          <TouchableOpacity onPress={() => router.replace('/')} style={styles.finishedHeaderCloseBtn}>
+          <TouchableOpacity 
+            onPress={() => {
+              if (router.canGoBack()) {
+                router.back();
+              } else {
+                router.navigate('/(tabs)');
+              }
+            }} 
+            style={styles.finishedHeaderCloseBtn}
+          >
             <X size={20} color="#FFFFFF" />
           </TouchableOpacity>
           <Text style={styles.finishedHeaderTitle}>CORE</Text>
@@ -1803,34 +1720,18 @@ export default function ActiveWorkout() {
             </Text>
           </Animated.View>
 
-          {/* Stats Report Card (Grid + Banner) */}
-          <Animated.View entering={FadeInDown.duration(300).delay(100)} style={{ width: '100%', paddingHorizontal: 20 }}>
-            {/* Split row: Duration & Calories */}
-            <View style={styles.premiumStatsRowSplit}>
-              <View style={styles.premiumStatSplitCol}>
-                <Text style={styles.premiumStatLabelMuted}>{language === 'vi' ? 'THỜI GIAN' : 'DURATION'}</Text>
-                <Text style={styles.premiumStatSplitVal}>
-                  {Math.max(1, Math.round(durationSec / 60))}
-                  <Text style={styles.premiumStatSplitSubVal}> {language === 'vi' ? 'phút' : 'mins'}</Text>
-                </Text>
-              </View>
-              <View style={styles.premiumStatSplitCol}>
-                <Text style={styles.premiumStatLabelMuted}>{language === 'vi' ? 'CALO' : 'CALO'}</Text>
-                <Text style={styles.premiumStatSplitVal}>
-                  {calculatedCalories}
-                  <Text style={styles.premiumStatSplitSubVal}> kcal</Text>
-                </Text>
-              </View>
-            </View>
-
-            {/* Volume Highlight Banner */}
-            <View style={styles.premiumStatVolumeBanner}>
-              <View>
-                <Text style={styles.premiumStatLabelMuted}>{language === 'vi' ? 'TỔNG KHỐI LƯỢNG' : 'TOTAL VOLUME'}</Text>
-                <Text style={styles.premiumStatVolumeVal}>
-                  {totalVolume >= 1000 ? `${(totalVolume / 1000).toFixed(1)}k` : totalVolume.toLocaleString()}
-                  <Text style={styles.premiumStatSplitSubVal}> kg</Text>
-                </Text>
+          {/* Stats Report Bento Grid */}
+          <Animated.View entering={FadeInDown.duration(300).delay(100)} style={styles.bentoGridContainer}>
+            {/* Volume Highlight Card (Wide) */}
+            <View style={styles.bentoCardWide}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.bentoStatLabel}>{language === 'vi' ? 'TỔNG KHỐI LƯỢNG' : 'TOTAL VOLUME'}</Text>
+                <View style={{ flexDirection: 'row', alignItems: 'baseline' }}>
+                  <Text style={styles.bentoStatValLarge}>
+                    {totalVolume >= 1000 ? `${(totalVolume / 1000).toFixed(1)}k` : totalVolume.toLocaleString()}
+                  </Text>
+                  <Text style={styles.bentoStatUnit}> kg</Text>
+                </View>
               </View>
               {volumeChangePercent !== null && (
                 <View style={[
@@ -1851,57 +1752,32 @@ export default function ActiveWorkout() {
                 </View>
               )}
             </View>
+
+            {/* Split row: Duration & Calories */}
+            <View style={styles.bentoRowSplit}>
+              <View style={styles.bentoCardCol}>
+                <Text style={styles.bentoStatLabel}>{language === 'vi' ? 'THỜI GIAN' : 'DURATION'}</Text>
+                <View style={{ flexDirection: 'row', alignItems: 'baseline' }}>
+                  <Text style={styles.bentoStatVal}>
+                    {Math.max(1, Math.round(durationSec / 60))}
+                  </Text>
+                  <Text style={styles.bentoStatUnit}> {language === 'vi' ? 'phút' : 'min'}</Text>
+                </View>
+              </View>
+
+              <View style={styles.bentoCardCol}>
+                <Text style={styles.bentoStatLabel}>{language === 'vi' ? 'CALO TIÊU HAO' : 'CALORIES'}</Text>
+                <View style={{ flexDirection: 'row', alignItems: 'baseline' }}>
+                  <Text style={styles.bentoStatVal}>
+                    {calculatedCalories}
+                  </Text>
+                  <Text style={styles.bentoStatUnit}> kcal</Text>
+                </View>
+              </View>
+            </View>
           </Animated.View>
 
-          {dbLoading ? (
-            <Animated.View entering={FadeIn.duration(200)} style={styles.dbLoadingContainer}>
-              <ActivityIndicator size="small" color="#FFFFFF" style={{ marginBottom: 12 }} />
-              <Text style={styles.dbLoadingText}>
-                {language === 'vi' ? 'Đang cập nhật thành tích...' : 'Calculating achievements...'}
-              </Text>
-            </Animated.View>
-          ) : (
-            <Animated.View entering={FadeIn.duration(400)} style={{ width: '100%', alignItems: 'center' }}>
-              {/* Progress / XP Card */}
-              {xpEarned > 0 && (
-                <PremiumProgressCard
-                  initialLevel={profileBefore ? profileBefore.level : (leveledUp ? newLevel - 1 : newLevel)}
-                  initialXp={profileBefore ? profileBefore.xp : Math.max(0, (userProfile?.xp || 0) - xpEarned)}
-                  xpEarned={xpEarned}
-                  newLevel={newLevel}
-                  newXP={userProfile?.xp || 0}
-                  leveledUp={leveledUp}
-                  language={language}
-                />
-              )}
-
-              {/* Level Up Notification Card */}
-              {leveledUp && (
-                <Animated.View
-                  entering={FadeInDown.duration(400).delay(200)}
-                  style={styles.premiumLevelUpSummaryCard}
-                >
-                  <LinearGradient
-                    colors={['rgba(255, 255, 255, 0.08)', 'rgba(17, 17, 17, 0.95)']}
-                    start={{ x: 0, y: 0 }}
-                    end={{ x: 1, y: 1 }}
-                    style={styles.premiumLevelUpSummaryCardGradient}
-                  >
-                    <View style={styles.levelUpIconCircle}>
-                      <Sparkles size={18} color="#FFFFFF" fill="#FFFFFF" />
-                    </View>
-                    <View style={{ flex: 1, marginLeft: 14 }}>
-                      <Text style={styles.unlockedHeaderLabel}>
-                        {language === 'vi' ? 'LÊN CẤP' : 'LEVEL UP'}
-                      </Text>
-                      <Text style={styles.unlockedTitleLabel}>
-                        Level {newLevel} · {getRankTitle(newLevel)}
-                      </Text>
-                    </View>
-                  </LinearGradient>
-                </Animated.View>
-              )}
-
+          <Animated.View entering={FadeIn.duration(300)} style={{ width: '100%', alignItems: 'center' }}>
               {/* Highlight / PR Card */}
               <PremiumPRCard
                 sessionPRs={sessionPRs}
@@ -2025,27 +1901,34 @@ export default function ActiveWorkout() {
               {/* Premium Actions Area */}
               <Animated.View entering={FadeInDown.duration(300).delay(250)} style={styles.premiumActionArea}>
                 <TouchableOpacity 
-                  style={{ width: '100%', borderRadius: 18, overflow: 'hidden' }}
+                  style={{ width: '100%', borderRadius: 9999, overflow: 'hidden' }}
                   onPress={() => {
-                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                    router.replace('/');
+                    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+                    if (router.canGoBack()) {
+                      router.back();
+                    } else {
+                      router.navigate('/(tabs)');
+                    }
                   }}
                   activeOpacity={0.85}
                 >
-                  <LinearGradient
-                    colors={['#FFFFFF', '#E5E5EA']}
-                    start={{ x: 0, y: 0 }}
-                    end={{ x: 1, y: 1 }}
-                    style={{ height: 56, justifyContent: 'center', alignItems: 'center', width: '100%' }}
+                  <View
+                    style={{
+                      height: 56,
+                      justifyContent: 'center',
+                      alignItems: 'center',
+                      width: '100%',
+                      backgroundColor: '#FFFFFF',
+                      borderRadius: 9999,
+                    }}
                   >
-                    <Text style={{ color: '#050505', fontSize: 16, fontWeight: '700' }}>
-                      {language === 'vi' ? 'Hoàn tất' : 'Done'}
+                    <Text style={{ color: '#000000', fontSize: 16, fontWeight: '700', letterSpacing: -0.3 }}>
+                      {language === 'vi' ? 'Hoàn tất buổi tập' : 'Complete Workout'}
                     </Text>
-                  </LinearGradient>
+                  </View>
                 </TouchableOpacity>
               </Animated.View>
             </Animated.View>
-          )}
         </ScrollView>
       </SafeAreaView>
     );
@@ -2070,14 +1953,27 @@ export default function ActiveWorkout() {
           </Text>
           <Text style={styles.timer}>{formatTimer(durationSec)}</Text>
         </View>
-        <TouchableOpacity style={styles.finishHeaderBtn} onPress={handleFinishWorkout}>
-          <Check size={24} color={Colors.text} strokeWidth={2.8} />
+        <TouchableOpacity 
+          style={styles.finishHeaderBtn} 
+          onPress={handleFinishWorkout}
+          disabled={isFinishing}
+        >
+          {isFinishing ? (
+            <ActivityIndicator size="small" color="#FFFFFF" />
+          ) : (
+            <Check size={24} color={Colors.text} strokeWidth={2.8} />
+          )}
         </TouchableOpacity>
       </View>
 
       {/* Progress Line */}
       <View style={styles.progressBarTrack}>
-        <View style={[styles.progressBarFill, { width: `${progressPercent}%` }]} />
+        <LinearGradient
+          colors={['rgba(255, 255, 255, 0.2)', '#FFFFFF']}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 0 }}
+          style={[styles.progressBarFill, { width: `${progressPercent}%` }]}
+        />
       </View>
 
       {/* Dynamic Set Completion Banner */}
@@ -2089,8 +1985,6 @@ export default function ActiveWorkout() {
           paddingHorizontal: Spacing.lg,
           paddingVertical: Spacing.sm,
           backgroundColor: '#121214',
-          borderBottomWidth: 1,
-          borderBottomColor: 'rgba(255, 255, 255, 0.05)',
         }}>
           <Text style={{
             color: '#8E8E93',
@@ -2101,7 +1995,7 @@ export default function ActiveWorkout() {
             {Math.round(progressPercent)}% {language === 'vi' ? 'HOÀN THÀNH' : 'COMPLETED'}
           </Text>
           <Text style={{
-            color: completedSetsCount === totalSetsCount ? '#34C759' : Colors.gold,
+            color: completedSetsCount === totalSetsCount ? '#34C759' : '#FFFFFF',
             fontSize: FontSize.xs,
             fontWeight: '700',
             letterSpacing: 0.5,
@@ -2162,32 +2056,32 @@ export default function ActiveWorkout() {
               {/* Rest Time Customization & Plate Calculator */}
               <View style={styles.restConfigRow}>
                 <View style={styles.restConfigLeft}>
-                  <Timer size={16} color={Colors.textSecondary} />
-                  <Text style={styles.restConfigLabel}>{language === 'vi' ? 'Nghỉ:' : 'Rest:'}</Text>
-                  <View style={styles.restConfigControls}>
-                    <TouchableOpacity onPress={() => adjustRestTime(exIdx, -10)} style={styles.restConfigBtn}>
-                      <Minus size={14} color={Colors.text} />
-                    </TouchableOpacity>
-                    <Text style={styles.restConfigVal}>{exercise.rest_seconds}s</Text>
-                    <TouchableOpacity onPress={() => adjustRestTime(exIdx, 10)} style={styles.restConfigBtn}>
-                      <Plus size={14} color={Colors.text} />
-                    </TouchableOpacity>
-                  </View>
+                  <Timer size={14} color="#A1A1AA" style={{ marginRight: 6 }} />
+                  <Text style={styles.restConfigLabel}>{language === 'vi' ? 'Thời gian nghỉ' : 'Rest time'}</Text>
+                </View>
+                <View style={styles.restConfigControls}>
+                  <TouchableOpacity onPress={() => adjustRestTime(exIdx, -10)} style={styles.restConfigBtn} hitSlop={8}>
+                    <Minus size={13} color="#FFFFFF" />
+                  </TouchableOpacity>
+                  <Text style={styles.restConfigVal}>{exercise.rest_seconds}s</Text>
+                  <TouchableOpacity onPress={() => adjustRestTime(exIdx, 10)} style={styles.restConfigBtn} hitSlop={8}>
+                    <Plus size={13} color="#FFFFFF" />
+                  </TouchableOpacity>
                 </View>
               </View>
 
               {/* Set Tracker Table Header */}
               <View style={styles.tableHeader}>
-                <Text style={[styles.tableLabel, { width: 45, textAlign: 'center' }]}>{t('set', { default: 'HIỆP' })}</Text>
-                <Text style={[styles.tableLabel, { flex: 2.2, textAlign: 'center' }]}>{t('previous', { default: 'LẦN TRƯỚC' })}</Text>
+                <Text style={[styles.tableLabel, { width: 34, textAlign: 'center' }]}>{t('set', { default: 'HIỆP' })}</Text>
+                <Text style={[styles.tableLabel, { flex: 2.1, paddingHorizontal: 8, textAlign: 'left' }]}>{t('previous', { default: 'LẦN TRƯỚC' })}</Text>
                 {exercise.measure_type !== 'time' && (
                   <>
                     <Text style={[styles.tableLabel, { flex: 1.5, textAlign: 'center' }]}>{t('kg', { default: 'KG' })}</Text>
-                    <View style={{ width: 12 }} />
+                    <View style={{ width: 14 }} />
                   </>
                 )}
                 <Text style={[styles.tableLabel, { flex: 1.5, textAlign: 'center' }]}>{exercise.measure_type === 'time' ? (language === 'vi' ? 'T.GIAN' : 'TIME') : t('reps', { default: 'LẦN' })}</Text>
-                <Text style={[styles.tableLabel, { width: 32, marginLeft: 12, textAlign: 'center' }]}>✓</Text>
+                <Text style={[styles.tableLabel, { width: 34, marginLeft: 10, textAlign: 'center' }]}>✓</Text>
               </View>
 
               {/* Set Rows */}
@@ -2309,7 +2203,7 @@ export default function ActiveWorkout() {
               onPress={() => stopActiveTimer(true)}
               activeOpacity={0.75}
             >
-              <Check size={22} color="#050505" strokeWidth={3.5} />
+              <Check size={18} color="#050505" strokeWidth={3.5} />
             </TouchableOpacity>
 
             {/* Close/Discard button */}
@@ -2350,13 +2244,13 @@ export default function ActiveWorkout() {
         <View style={StyleSheet.absoluteFill}>
           {/* Backdrop absolute pressable */}
           <Pressable 
-            style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0, 0, 0, 0.4)' }]} 
+            style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0, 0, 0, 0.6)' }]} 
             onPress={() => setTimePickerVisible(false)} 
           />
 
           {/* Bottom Sheet Container */}
           <Animated.View 
-            entering={SlideInDown.springify().damping(28).stiffness(300).mass(0.4)} 
+            entering={SlideInDown.springify().damping(32).stiffness(350).mass(0.8)} 
             style={[styles.sheetContainer, { position: 'absolute', bottom: 0, left: 0, right: 0 }]}
           >
             <View style={styles.sheetContent}>
@@ -2476,7 +2370,8 @@ export default function ActiveWorkout() {
           activeOpacity={1}
           onPress={() => setMenuVisible(false)}
         >
-          <Animated.View entering={SlideInDown.springify().damping(28).stiffness(300).mass(0.4)} style={styles.sheetContainer}>
+          {/* [Animation Polish] Bottom sheet spring: damping: 32, stiffness: 350, mass: 0.8 */}
+          <Animated.View entering={SlideInDown.springify().damping(32).stiffness(350).mass(0.8)} style={styles.sheetContainer}>
             <TouchableOpacity activeOpacity={1} style={styles.sheetContent}>
               <View style={styles.sheetDragHandle} />
               <View style={styles.sheetHeader}>
@@ -2641,7 +2536,8 @@ export default function ActiveWorkout() {
           activeOpacity={1}
           onPress={() => setDeleteConfirmVisible(false)}
         >
-          <Animated.View entering={SlideInDown.springify().damping(28).stiffness(300).mass(0.4)} style={styles.sheetContainer}>
+          {/* [Animation Polish] Bottom sheet spring: damping: 32, stiffness: 350, mass: 0.8 */}
+          <Animated.View entering={SlideInDown.springify().damping(32).stiffness(350).mass(0.8)} style={styles.sheetContainer}>
             <TouchableOpacity activeOpacity={1} style={styles.sheetContent}>
               <View style={styles.sheetDragHandle} />
               
@@ -2692,7 +2588,8 @@ export default function ActiveWorkout() {
           activeOpacity={1}
           onPress={() => setHistorySheetVisible(false)}
         >
-          <Animated.View entering={SlideInDown.springify().damping(28).stiffness(300).mass(0.4)} style={styles.sheetContainer}>
+          {/* [Animation Polish] Bottom sheet spring: damping: 32, stiffness: 350, mass: 0.8 */}
+          <Animated.View entering={SlideInDown.springify().damping(32).stiffness(350).mass(0.8)} style={styles.sheetContainer}>
             <TouchableOpacity activeOpacity={1} style={styles.sheetContent}>
               <View style={styles.sheetDragHandle} />
               
@@ -2742,7 +2639,8 @@ export default function ActiveWorkout() {
           activeOpacity={1}
           onPress={() => setPhotoSheetVisible(false)}
         >
-          <Animated.View entering={SlideInDown.springify().damping(28).stiffness(300).mass(0.4)} style={styles.sheetContainer}>
+          {/* [Animation Polish] Bottom sheet spring: damping: 32, stiffness: 350, mass: 0.8 */}
+          <Animated.View entering={SlideInDown.springify().damping(32).stiffness(350).mass(0.8)} style={styles.sheetContainer}>
             <TouchableOpacity activeOpacity={1} style={styles.sheetContent}>
               <View style={styles.sheetDragHandle} />
               
@@ -2791,7 +2689,8 @@ export default function ActiveWorkout() {
           activeOpacity={1}
           onPress={() => setIncompleteConfirmVisible(false)}
         >
-          <Animated.View entering={SlideInDown.springify().damping(28).stiffness(300).mass(0.4)} style={styles.sheetContainer}>
+          {/* [Animation Polish] Bottom sheet spring: damping: 32, stiffness: 350, mass: 0.8 */}
+          <Animated.View entering={SlideInDown.springify().damping(32).stiffness(350).mass(0.8)} style={styles.sheetContainer}>
             <TouchableOpacity activeOpacity={1} style={styles.sheetContent}>
               <View style={styles.sheetDragHandle} />
               
@@ -2882,7 +2781,7 @@ const styles = StyleSheet.create({
 
   container: {
     flex: 1,
-    backgroundColor: 'transparent',
+    backgroundColor: '#050506',
   },
   loadingContainer: {
     flex: 1,
@@ -2921,10 +2820,11 @@ const styles = StyleSheet.create({
     letterSpacing: 0.5,
   },
   timer: {
-    color: Colors.gold,
+    color: '#FFFFFF',
     fontSize: FontSize.lg,
     fontWeight: FontWeight.heavy,
     marginTop: 2,
+    fontVariant: ['tabular-nums'],
   },
   finishHeaderBtn: {
     position: 'absolute',
@@ -2935,21 +2835,23 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   progressBarTrack: {
-    height: 6,
+    height: 3,
     backgroundColor: 'rgba(255, 255, 255, 0.05)',
-    borderRadius: 3,
     width: '100%',
     overflow: 'hidden',
   },
   progressBarFill: {
     height: '100%',
-    backgroundColor: '#D4AF37',
-    borderRadius: 3,
+    shadowColor: '#FFFFFF',
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.5,
+    shadowRadius: 12,
+    elevation: 4,
   },
 
   scrollContent: {
     padding: Spacing.lg,
-    paddingBottom: 130,
+    paddingBottom: 160,
   },
   exerciseContainer: {
     marginBottom: Spacing.lg,
@@ -3017,49 +2919,61 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: '#111111',
-    padding: Spacing.sm,
-    borderRadius: Radius.card,
-    marginBottom: Spacing.lg,
+    backgroundColor: '#121215',
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 14,
+    marginBottom: Spacing.md,
     borderWidth: 1,
-    borderColor: Colors.borderMuted,
+    borderColor: 'rgba(255, 255, 255, 0.06)',
   },
   restConfigLeft: {
     flexDirection: 'row',
     alignItems: 'center',
   },
   restConfigLabel: {
-    color: Colors.textSecondary,
-    fontSize: FontSize.sm,
-    marginLeft: 6,
+    color: '#A1A1AA',
+    fontSize: 13,
+    fontWeight: '600',
   },
   restConfigControls: {
     flexDirection: 'row',
     alignItems: 'center',
+    backgroundColor: 'rgba(255, 255, 255, 0.05)',
+    borderRadius: 10,
+    paddingHorizontal: 4,
+    paddingVertical: 3,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
   },
   restConfigBtn: {
-    padding: 6,
-    backgroundColor: '#181818',
+    width: 28,
+    height: 28,
     borderRadius: 6,
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   restConfigVal: {
-    color: Colors.text,
-    fontSize: FontSize.md,
-    fontWeight: 'bold',
-    width: 40,
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '800',
+    minWidth: 44,
     textAlign: 'center',
+    fontVariant: ['tabular-nums'],
   },
   tableHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: Spacing.sm,
-    borderBottomWidth: 1,
-    borderBottomColor: Colors.borderMuted,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    borderBottomWidth: 0,
   },
   tableLabel: {
-    color: Colors.textTertiary,
-    fontSize: FontSize.sm,
-    fontWeight: FontWeight.bold,
+    color: '#71717A',
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 0.8,
   },
   addSetBtn: {
     flexDirection: 'row',
@@ -3123,7 +3037,7 @@ const styles = StyleSheet.create({
   },
   finishedContainer: {
     flex: 1,
-    backgroundColor: 'transparent',
+    backgroundColor: '#000000',
   },
   premiumCheckRing: {
     width: 80,
@@ -3199,6 +3113,72 @@ const styles = StyleSheet.create({
     fontWeight: '500',
     textAlign: 'center',
   },
+  celebrationBacklight: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: 380,
+    zIndex: 0,
+  },
+  bentoGridContainer: {
+    width: '100%',
+    paddingHorizontal: 20,
+    marginBottom: 16,
+  },
+  bentoCardWide: {
+    width: '100%',
+    backgroundColor: '#121215',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.05)',
+    borderRadius: 22,
+    padding: 22,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 12,
+  },
+  bentoRowSplit: {
+    flexDirection: 'row',
+    gap: 12,
+    width: '100%',
+  },
+  bentoCardCol: {
+    flex: 1,
+    backgroundColor: '#121215',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.05)',
+    borderRadius: 22,
+    padding: 20,
+  },
+  bentoStatLabel: {
+    color: '#8E8E93',
+    fontSize: 10,
+    fontWeight: '700',
+    letterSpacing: 1.2,
+    textTransform: 'uppercase',
+    marginBottom: 8,
+  },
+  bentoStatValLarge: {
+    color: '#FFFFFF',
+    fontSize: 34,
+    fontWeight: '800',
+    fontVariant: ['tabular-nums'],
+    letterSpacing: -1,
+  },
+  bentoStatVal: {
+    color: '#FFFFFF',
+    fontSize: 28,
+    fontWeight: '800',
+    fontVariant: ['tabular-nums'],
+    letterSpacing: -0.8,
+  },
+  bentoStatUnit: {
+    color: '#8E8E93',
+    fontSize: 14,
+    fontWeight: '500',
+    marginLeft: 2,
+  },
   premiumStatsRowSplit: {
     flexDirection: 'row',
     gap: 12,
@@ -3207,24 +3187,26 @@ const styles = StyleSheet.create({
   },
   premiumStatSplitCol: {
     flex: 1,
-    backgroundColor: 'rgba(255, 255, 255, 0.02)',
+    backgroundColor: '#141416',
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.05)',
-    borderRadius: 24,
-    padding: 20,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+    borderRadius: 22,
+    padding: 18,
   },
   premiumStatLabelMuted: {
     color: '#8E8E93',
     fontSize: 10,
     fontWeight: '700',
-    letterSpacing: 1,
+    letterSpacing: 1.2,
     textTransform: 'uppercase',
     marginBottom: 8,
   },
   premiumStatSplitVal: {
     color: '#FFFFFF',
-    fontSize: 24,
+    fontSize: 26,
     fontWeight: '800',
+    fontVariant: ['tabular-nums'],
+    letterSpacing: -0.5,
   },
   premiumStatSplitSubVal: {
     color: '#8E8E93',
@@ -3233,10 +3215,10 @@ const styles = StyleSheet.create({
   },
   premiumStatVolumeBanner: {
     width: '100%',
-    backgroundColor: 'rgba(255, 255, 255, 0.02)',
+    backgroundColor: '#141416',
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.05)',
-    borderRadius: 24,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+    borderRadius: 22,
     padding: 20,
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -3348,17 +3330,17 @@ const styles = StyleSheet.create({
     fontSize: 12,
   },
   premiumCard: {
-    backgroundColor: '#111111',
+    backgroundColor: '#141416',
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.08)',
     borderRadius: 24,
-    padding: 20,
+    padding: 22,
     marginHorizontal: 20,
     marginBottom: 16,
     alignSelf: 'stretch',
   },
   goldGlowOverlay: {
-    backgroundColor: 'rgba(212, 175, 55, 0.08)',
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
   },
   premiumProgressHeader: {
     flexDirection: 'row',
@@ -3374,7 +3356,7 @@ const styles = StyleSheet.create({
     textTransform: 'uppercase',
   },
   premiumXpVal: {
-    color: '#D4AF37',
+    color: '#FFFFFF',
     fontSize: 20,
     fontWeight: '800',
   },
@@ -3387,23 +3369,23 @@ const styles = StyleSheet.create({
   premiumLevelUpBadge: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(212, 175, 55, 0.08)',
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
     borderWidth: 1,
-    borderColor: 'rgba(212, 175, 55, 0.2)',
+    borderColor: 'rgba(255, 255, 255, 0.2)',
     borderRadius: 12,
     paddingVertical: 10,
     paddingHorizontal: 12,
     marginTop: 16,
   },
   premiumLevelUpText: {
-    color: '#D4AF37',
+    color: '#FFFFFF',
     fontSize: FontSize.sm,
     fontWeight: '600',
   },
   prBadge: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(212, 175, 55, 0.12)',
+    backgroundColor: 'rgba(255, 255, 255, 0.12)',
     borderRadius: 20,
     paddingHorizontal: 10,
     paddingVertical: 4,
@@ -3411,7 +3393,7 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   prBadgeText: {
-    color: '#D4AF37',
+    color: '#FFFFFF',
     fontSize: FontSize.xs,
     fontWeight: '700',
     letterSpacing: 1,
@@ -3434,7 +3416,7 @@ const styles = StyleSheet.create({
     fontWeight: '500',
   },
   prMoreText: {
-    color: '#D4AF37',
+    color: '#38BDF8',
     fontSize: FontSize.sm,
     fontWeight: '600',
     marginTop: 8,
@@ -3461,7 +3443,7 @@ const styles = StyleSheet.create({
   },
   premiumMilestoneUnlockCardGradient: {
     borderWidth: 1,
-    borderColor: 'rgba(212, 175, 55, 0.25)', // gold border
+    borderColor: 'rgba(255, 255, 255, 0.2)',
     borderRadius: 24,
     padding: 20,
     flexDirection: 'row',
@@ -3474,7 +3456,7 @@ const styles = StyleSheet.create({
     marginBottom: 16,
     borderRadius: 24,
     overflow: 'hidden',
-    shadowColor: '#D4AF37',
+    shadowColor: '#FFFFFF',
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.15,
     shadowRadius: 10,
@@ -3482,7 +3464,7 @@ const styles = StyleSheet.create({
   },
   premiumBadgeUnlockCardGradient: {
     borderWidth: 1,
-    borderColor: 'rgba(212, 175, 55, 0.35)', // glowing gold border
+    borderColor: 'rgba(255, 255, 255, 0.25)',
     borderRadius: 24,
     padding: 20,
     flexDirection: 'row',
@@ -3514,9 +3496,9 @@ const styles = StyleSheet.create({
     width: 36,
     height: 36,
     borderRadius: 18,
-    backgroundColor: 'rgba(212, 175, 55, 0.12)',
+    backgroundColor: 'rgba(255, 255, 255, 0.12)',
     borderWidth: 1,
-    borderColor: 'rgba(212, 175, 55, 0.35)',
+    borderColor: 'rgba(255, 255, 255, 0.25)',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -3547,12 +3529,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     paddingVertical: 4,
     borderRadius: 12,
-    backgroundColor: 'rgba(212, 175, 55, 0.12)',
+    backgroundColor: 'rgba(255, 255, 255, 0.12)',
     borderWidth: 1,
-    borderColor: 'rgba(212, 175, 55, 0.25)',
+    borderColor: 'rgba(255, 255, 255, 0.25)',
   },
   unlockedXpText: {
-    color: '#D4AF37',
+    color: '#FFFFFF',
     fontSize: FontSize.xs,
     fontWeight: '700',
   },
@@ -3560,12 +3542,12 @@ const styles = StyleSheet.create({
     width: 36,
     height: 36,
     borderRadius: 18,
-    backgroundColor: 'rgba(212, 175, 55, 0.15)',
+    backgroundColor: 'rgba(255, 255, 255, 0.15)',
     alignItems: 'center',
     justifyContent: 'center',
   },
   unlockedBadgeHeaderLabel: {
-    color: '#D4AF37',
+    color: '#FFFFFF',
     fontSize: FontSize.xs - 2,
     fontWeight: '700',
     letterSpacing: 1.5,
@@ -3575,12 +3557,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     paddingVertical: 4,
     borderRadius: 12,
-    backgroundColor: 'rgba(212, 175, 55, 0.15)',
+    backgroundColor: 'rgba(56, 189, 248, 0.15)',
     borderWidth: 1,
-    borderColor: 'rgba(212, 175, 55, 0.25)',
+    borderColor: 'rgba(56, 189, 248, 0.25)',
   },
   unlockedXpTextGold: {
-    color: '#D4AF37',
+    color: '#38BDF8',
     fontSize: FontSize.xs,
     fontWeight: '700',
   },
@@ -3812,7 +3794,7 @@ const styles = StyleSheet.create({
   },
   sheetOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.65)',
+    backgroundColor: 'rgba(0, 0, 0, 0.6)',
     justifyContent: 'flex-end',
   },
   sheetContainer: {
@@ -3820,7 +3802,7 @@ const styles = StyleSheet.create({
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
+    borderColor: 'rgba(255, 255, 255, 0.12)',
     borderBottomWidth: 0,
     overflow: 'hidden',
   },
@@ -4143,20 +4125,20 @@ const styles = StyleSheet.create({
     left: '5%',
     right: '5%',
     width: '90%',
-    height: 78,
-    borderRadius: 39,
-    backgroundColor: 'rgba(11, 11, 11, 0.95)',
+    height: 72,
+    borderRadius: 36,
+    backgroundColor: 'rgba(18, 20, 26, 0.95)',
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
+    borderColor: 'rgba(255, 255, 255, 0.1)',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 22,
+    paddingHorizontal: 20,
     shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.45,
-    shadowRadius: 16,
-    elevation: 8,
+    shadowOffset: { width: 0, height: 16 },
+    shadowOpacity: 0.65,
+    shadowRadius: 32,
+    elevation: 16,
     zIndex: 999,
   },
   activeTimerSection: {
@@ -4178,8 +4160,10 @@ const styles = StyleSheet.create({
   },
   activeTimerText: {
     color: '#34C759',
-    fontSize: 26,
+    fontSize: 24,
+    lineHeight: 28,
     fontWeight: '800',
+    fontVariant: ['tabular-nums'],
   },
   activeTimerControlsRow: {
     flexDirection: 'row',
@@ -4187,33 +4171,37 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   activeTimerAdjustBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 42,
+    height: 42,
+    borderRadius: 21,
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.12)',
-    backgroundColor: 'rgba(255, 255, 255, 0.04)',
+    backgroundColor: 'rgba(255, 255, 255, 0.06)',
     alignItems: 'center',
     justifyContent: 'center',
   },
   activeTimerSkipBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+    width: 42,
+    height: 42,
+    borderRadius: 21,
     backgroundColor: '#FFFFFF',
     alignItems: 'center',
     justifyContent: 'center',
+    shadowColor: '#FFFFFF',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.25,
+    shadowRadius: 8,
+    elevation: 4,
   },
   activeTimerCloseBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
+    width: 42,
+    height: 42,
+    borderRadius: 21,
     backgroundColor: 'rgba(255, 69, 58, 0.12)',
     borderWidth: 1,
     borderColor: 'rgba(255, 69, 58, 0.25)',
     alignItems: 'center',
     justifyContent: 'center',
-    marginLeft: 4,
   },
   wheelPickerContainer: {
     flexDirection: 'row',

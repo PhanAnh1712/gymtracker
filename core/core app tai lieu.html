@@ -1,0 +1,366 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>CORE — Tổng Hợp Toàn Diện Dự Án</title>
+  <style>
+    :root {
+      --bg: #0d0f12;
+      --card-bg: #14171d;
+      --border: #262b35;
+      --accent: #d4af37;
+      --accent-subtle: rgba(212, 175, 55, 0.12);
+      --text-main: #f0f3f6;
+      --text-muted: #9ba3af;
+      --code-bg: #1c2028;
+      --table-header: #1b2029;
+    }
+    
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background-color: var(--bg);
+      color: var(--text-main);
+      line-height: 1.7;
+      padding: 40px 20px;
+    }
+
+    .container {
+      max-width: 900px;
+      margin: 0 auto;
+      background: var(--card-bg);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 48px;
+      box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
+    }
+
+    .header {
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 28px;
+      margin-bottom: 36px;
+    }
+
+    .brand-badge {
+      display: inline-block;
+      background: var(--accent-subtle);
+      color: var(--accent);
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 1.5px;
+      text-transform: uppercase;
+      padding: 6px 14px;
+      border-radius: 20px;
+      border: 1px solid rgba(212, 175, 55, 0.25);
+      margin-bottom: 16px;
+    }
+
+    h1 {
+      font-size: 32px;
+      font-weight: 800;
+      letter-spacing: -0.5px;
+      color: #ffffff;
+      margin-bottom: 8px;
+    }
+
+    .subtitle {
+      font-size: 16px;
+      color: var(--text-muted);
+      font-weight: 400;
+    }
+
+    h2 {
+      font-size: 20px;
+      font-weight: 700;
+      color: #ffffff;
+      margin-top: 36px;
+      margin-bottom: 16px;
+      border-left: 3px solid var(--accent);
+      padding-left: 12px;
+    }
+
+    h3 {
+      font-size: 16px;
+      font-weight: 600;
+      color: #e2e8f0;
+      margin-top: 20px;
+      margin-bottom: 10px;
+    }
+
+    p {
+      margin-bottom: 14px;
+      color: #c9d1d9;
+      font-size: 14.5px;
+    }
+
+    ul, ol {
+      margin-left: 20px;
+      margin-bottom: 16px;
+      color: #c9d1d9;
+      font-size: 14.5px;
+    }
+
+    li {
+      margin-bottom: 6px;
+    }
+
+    strong {
+      color: #ffffff;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 20px 0;
+      font-size: 13.5px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow: hidden;
+    }
+
+    th {
+      background-color: var(--table-header);
+      color: #ffffff;
+      text-align: left;
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--border);
+      font-weight: 600;
+    }
+
+    td {
+      padding: 12px 16px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+      color: #c9d1d9;
+    }
+
+    tr:last-child td {
+      border-bottom: none;
+    }
+
+    tr:nth-child(even) td {
+      background: rgba(255, 255, 255, 0.015);
+    }
+
+    pre {
+      background: var(--code-bg);
+      border: 1px solid var(--border);
+      padding: 16px;
+      border-radius: 8px;
+      overflow-x: auto;
+      font-size: 13px;
+      font-family: Consolas, Monaco, "Courier New", monospace;
+      color: #79c0ff;
+      margin: 16px 0;
+    }
+
+    .grid-cards {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      gap: 16px;
+      margin: 20px 0;
+    }
+
+    .grid-card {
+      background: rgba(255, 255, 255, 0.02);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 18px;
+    }
+
+    .grid-card h4 {
+      color: var(--accent);
+      font-size: 15px;
+      margin-bottom: 8px;
+    }
+
+    .grid-card p {
+      font-size: 13px;
+      margin-bottom: 0;
+      color: var(--text-muted);
+    }
+
+    .footer {
+      margin-top: 48px;
+      padding-top: 20px;
+      border-top: 1px solid var(--border);
+      text-align: center;
+      font-size: 12.5px;
+      color: var(--text-muted);
+    }
+
+    @media print {
+      body { background: #ffffff; color: #111111; padding: 0; }
+      .container { box-shadow: none; border: none; padding: 20px; background: #ffffff; }
+      h1, h2, strong, th { color: #000000; }
+      h2 { border-left-color: #000000; }
+      .brand-badge { border-color: #cccccc; color: #000000; background: #eeeeee; }
+      td, p, li, .subtitle { color: #333333; }
+      table, pre, .grid-card { border-color: #dddddd; background: #fbfbfb; }
+      pre { color: #222222; }
+    }
+  </style>
+</head>
+<body>
+
+  <div class="container">
+    <div class="header">
+      <span class="brand-badge">Báo Cáo Dự Án</span>
+      <h1>CORE — Hệ Điều Hành Tập Luyện Cá Nhân</h1>
+      <div class="subtitle">Đặc tả Kỹ thuật, Kiến trúc Hệ thống &amp; Tổng quan Sản phẩm Toàn diện</div>
+    </div>
+
+    <h2>1. THÔNG TIN TỔNG QUAN</h2>
+    <table>
+      <tr>
+        <th style="width: 25%;">Hạng mục</th>
+        <th>Thông tin chi tiết</th>
+      </tr>
+      <tr>
+        <td><strong>Tên dự án</strong></td>
+        <td><strong>CORE</strong> (Mã gói hệ thống: <code>kinetix</code>)</td>
+      </tr>
+      <tr>
+        <td><strong>Định vị sản phẩm</strong></td>
+        <td><strong>Premium Training Operating System</strong> — Hệ điều hành tập luyện cá nhân cao cấp</td>
+      </tr>
+      <tr>
+        <td><strong>Nền tảng hỗ trợ</strong></td>
+        <td>iOS &amp; Android (Đa nền tảng)</td>
+      </tr>
+      <tr>
+        <td><strong>Kiến trúc dữ liệu</strong></td>
+        <td><strong>Local-First (SQLite Cục Bộ)</strong> — 100% Hoạt động độc lập không cần Internet, tốc độ tức thì, bảo mật tuyệt đối</td>
+      </tr>
+      <tr>
+        <td><strong>Độ an toàn kiểu</strong></td>
+        <td>TypeScript Strict Type-Checking (Đạt 100% Typecheck)</td>
+      </tr>
+    </table>
+
+    <h2>2. BỐI CẢNH &amp; TRIẾT LÝ SẢN PHẨM</h2>
+    <div class="grid-cards">
+      <div class="grid-card">
+        <h4>Tối Giản &amp; Sang Trọng</h4>
+        <p>Sử dụng nền đen sâu OLED, hiệu ứng kính mờ (Liquid Glass) và viền kim loại mảnh. Không dùng màu sắc lòe loẹt hay yếu tố game hóa gây phân tâm.</p>
+      </div>
+      <div class="grid-card">
+        <h4>Thao Tác Tốc Độ</h4>
+        <p>Tối ưu hóa các thao tác ghi nhận bài tập trong 1–2 chạm với thước trượt Ruler Picker và bàn phím chuyên dụng.</p>
+      </div>
+      <div class="grid-card">
+        <h4>Phản Hồi Xúc Giác</h4>
+        <p>Thay thế âm thanh chuông báo ồn ào bằng phản hồi rung xúc giác tinh vi (Haptics), mang lại cảm giác cơ học chính xác.</p>
+      </div>
+    </div>
+
+    <h2>3. KIẾN TRÚC CÔNG NGHỆ (TECH STACK)</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>Phân hệ</th>
+          <th>Công nghệ</th>
+          <th>Vai trò &amp; Điểm nổi bật</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>Framework</strong></td>
+          <td>React Native 0.81.5 + Expo SDK 54</td>
+          <td>Kiến trúc New Architecture hiện đại, hiệu năng native mượt mà.</td>
+        </tr>
+        <tr>
+          <td><strong>Điều hướng</strong></td>
+          <td>Expo Router v6</td>
+          <td>File-based routing tối ưu cấu trúc module hóa phân nhánh.</td>
+        </tr>
+        <tr>
+          <td><strong>Cơ sở dữ liệu</strong></td>
+          <td><code>expo-sqlite</code></td>
+          <td>Hệ thống cơ sở dữ liệu quan hệ cục bộ chạy ngay trên thiết bị.</td>
+        </tr>
+        <tr>
+          <td><strong>Giao diện &amp; Animation</strong></td>
+          <td>Reanimated 4.x + Expo Blur</td>
+          <td>Hoạt họa đạt 60–120Hz mượt mà, thanh điều hướng đáy kính lỏng.</td>
+        </tr>
+        <tr>
+          <td><strong>Giải phẫu cơ bắp</strong></td>
+          <td><code>react-native-svg</code></td>
+          <td>Vẽ bản đồ cơ bắp 2D tương tác thời gian thực theo tải trọng tập.</td>
+        </tr>
+        <tr>
+          <td><strong>Rung xúc giác</strong></td>
+          <td><code>expo-haptics</code></td>
+          <td>Phản hồi đa mức độ (Selection, Impact, Warning) cho mọi thao tác.</td>
+        </tr>
+        <tr>
+          <td><strong>Thông báo đẩy</strong></td>
+          <td><code>expo-notifications</code></td>
+          <td>Quản lý đồng hồ nghỉ và nhắc lịch tập định kỳ khi app chạy ngầm.</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <h2>4. CÁC TÍNH NĂNG CỐT LÕI</h2>
+
+    <h3>4.1. Công Cụ Ghi Nhận Tập Luyện Trực Tiếp (Active Workout Engine)</h3>
+    <ul>
+      <li><strong>Bàn phím nhập liệu chuyên dụng:</strong> Thanh trượt kết hợp bộ phím số tối ưu, không che khuất bài tập.</li>
+      <li><strong>Phân loại Set chuyên sâu:</strong> Hỗ trợ Warmup, Normal, Drop set, Failure set kèm theo chỉ số nỗ lực RPE.</li>
+      <li><strong>Đồng hồ Nghỉ Thông Minh (Floating Rest Timer):</strong> Cửa sổ bong bóng nổi đa nhiệm, tự kích hoạt đếm ngược và rung báo chính xác khi hết giờ.</li>
+      <li><strong>Hoán đổi bài tập tức thì (Swap Exercise):</strong> Cho phép đổi sang bài tập tương đương cùng nhóm cơ khi máy tập bị chiếm.</li>
+    </ul>
+
+    <h3>4.2. Thuật Toán Sinh Giáo Án Tự Động (Plan Generator)</h3>
+    <p>Hệ thống tự động tính toán và tạo lộ trình 7 ngày dựa trên các thông số cá nhân hóa:</p>
+    <ul>
+      <li><strong>Phân bổ lịch tập:</strong> Tự động đề xuất Full Body (2–3 buổi), Upper/Lower (4 buổi), hoặc PPL (5–6 buổi).</li>
+      <li><strong>Bộ lọc trang thiết bị:</strong> Phòng gym thương mại, Tạ đơn tại nhà (Dumbbell Only) hoặc Thể trọng (Calisthenics).</li>
+      <li><strong>Tối ưu nhóm cơ ưu tiên:</strong> Tự động tăng thêm số sets và bài tập cho nhóm cơ người dùng cần phát triển nhanh.</li>
+    </ul>
+
+    <h3>4.3. Bản Đồ Nhiệt Cơ Bắp Giải Phẫu 2D (Interactive Muscle Map)</h3>
+    <p>Mô phỏng giải phẫu học cơ thể người dưới dạng vector SVG với 2 giới tính (Nam &amp; Nữ) và 2 góc nhìn (Trước &amp; Sau). Tự động tính toán tổng sản lượng Volume tác động lên từng bó cơ để đổi màu hiển thị độ kích hoạt.</p>
+
+    <h3>4.4. Theo Dõi Kỷ Lục Cá Nhân &amp; Tiến Độ (PR &amp; Analytics)</h3>
+    <ul>
+      <li><strong>Tự động phát hiện kỷ lục (Personal Records):</strong> Max Weight, Max Reps, và ước tính sức mạnh 1RM theo chuẩn Epley/Brzycki.</li>
+      <li><strong>Biểu đồ sản lượng tải trọng (Volume Chart):</strong> Theo dõi biến động tải trọng nâng theo thời gian.</li>
+      <li><strong>Dòng thời gian hình ảnh vóc dáng (Body Timeline):</strong> Lưu trữ và đối chiếu ảnh check-in cơ thể trực quan.</li>
+    </ul>
+
+    <h2>5. CẤU TRÚC THƯ MỤC NGUỒN</h2>
+    <pre>src/
+├── app/                  # Các màn hình định tuyến Expo Router
+│   ├── (tabs)/           # 5 Tabs chính: Home, Plan, Add, Progress, Profile
+│   ├── active-workout    # Màn hình tập luyện trực tiếp
+│   ├── exercise-detail   # Hướng dẫn kỹ thuật động tác
+│   ├── new-plan          # Trình tạo giáo án thông minh
+│   └── settings          # Cài đặt ứng dụng &amp; sao lưu
+├── components/           # Design System độc quyền (CoreCard, FloatingNav...)
+│   └── muscle/           # Đồ họa giải phẫu cơ thể tương tác (SVG)
+├── database/             # Động cơ SQLite, Seed bài tập &amp; Plan Generator
+└── utils/                # Phản hồi rung, định dạng dữ liệu, thông báo ngầm</pre>
+
+    <h2>6. TÍNH NĂNG VỪA ĐƯỢC TỐI ƯU HÓA GẦN ĐÂY</h2>
+    <ul>
+      <li><strong>Loại bỏ hoàn toàn hệ thống game hóa:</strong> Đã gỡ bỏ toàn bộ nhiệm vụ hệ thống, thanh tích lũy điểm kinh nghiệm (XP) và danh hiệu ảo. Giao diện trở nên tinh gọn, thuần chất chuyên nghiệp.</li>
+      <li><strong>Vô hiệu hóa toàn bộ âm thanh (SFX):</strong> Không còn các âm thanh chuông báo gây phiền toái trong phòng tập; loại bỏ 15 tệp âm thanh nạp vào RAM giúp app khởi động nhanh và tiết kiệm pin tối đa.</li>
+    </ul>
+
+    <h2>7. ĐỊNH HƯỚNG MỞ RỘNG (ROADMAP)</h2>
+    <ol>
+      <li><strong>Đồng bộ đám mây tùy chọn:</strong> Hỗ trợ tự động sao lưu an toàn qua iCloud Drive hoặc Google Drive.</li>
+      <li><strong>Tích hợp Apple Health &amp; Google Health Connect:</strong> Tự động đồng bộ năng lượng tiêu hao và nhịp tim.</li>
+      <li><strong>Ứng dụng Đồng hồ Thông minh (Apple Watch / Wear OS):</strong> Hỗ trợ ghi nhận nhanh ngay trên cổ tay.</li>
+    </ol>
+
+    <div class="footer">
+      CORE — Premium Training Operating System &bull; Tạo ngày 27/10/2026
+    </div>
+  </div>
+
+</body>
+</html>

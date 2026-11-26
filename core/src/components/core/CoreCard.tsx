@@ -1,11 +1,13 @@
 import React from 'react';
-import { StyleSheet, Pressable, View, ViewStyle, StyleProp } from 'react-native';
+import { StyleSheet, Pressable, View, ViewStyle, StyleProp, Platform } from 'react-native';
 import Animated, {
   useSharedValue,
   useAnimatedStyle,
-  withSpring,
   withTiming,
+  withSpring,
+  Easing,
 } from 'react-native-reanimated';
+import * as Haptics from 'expo-haptics';
 import { Colors } from '@/constants/theme';
 import { Radius, Spacing } from '@/constants/design';
 
@@ -16,7 +18,6 @@ interface CoreCardProps {
   activeOpacity?: number;
   variant?: 'hero' | 'main' | 'standard' | 'inner';
 }
-
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
@@ -33,23 +34,34 @@ export default function CoreCard({ children, onPress, style, variant = 'main' }:
 
   const handlePressIn = () => {
     if (onPress) {
-      scale.value = withTiming(0.985, { duration: 100 });
-      opacity.value = withTiming(0.95, { duration: 100 });
+      if (Platform.OS !== 'web') {
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+      }
+      // [Animation Polish] scale: 1 -> 0.97 in 100ms
+      scale.value = withTiming(0.97, {
+        duration: 100,
+        easing: Easing.out(Easing.quad),
+      });
+      opacity.value = withTiming(0.92, { duration: 100 });
     }
   };
 
   const handlePressOut = () => {
     if (onPress) {
-      scale.value = withSpring(1, { damping: 15, stiffness: 260 });
+      // [Animation Polish] Spring back to 1 (damping: 25, stiffness: 400)
+      scale.value = withSpring(1, {
+        damping: 25,
+        stiffness: 400,
+      });
       opacity.value = withTiming(1, { duration: 150 });
     }
   };
 
   const cardRadiusMap = {
-    hero: 30,
-    main: 26,
-    standard: 22,
-    inner: 18,
+    hero: 28,
+    main: 22,
+    standard: 18,
+    inner: 14,
   };
 
   const cardStyle = [
@@ -80,16 +92,12 @@ export default function CoreCard({ children, onPress, style, variant = 'main' }:
 
 const styles = StyleSheet.create({
   card: {
-    backgroundColor: '#111111', // Deep charcoal/warm black
+    backgroundColor: '#121215',
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
-    padding: 22, // Padding main card 22-26
+    borderColor: 'rgba(255, 255, 255, 0.06)',
+    padding: 20,
     position: 'relative',
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 12 },
-    shadowOpacity: 0.45,
-    shadowRadius: 24,
-    elevation: 8,
+    overflow: 'hidden',
   },
 });
 

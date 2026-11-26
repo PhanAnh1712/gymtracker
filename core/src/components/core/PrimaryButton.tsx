@@ -1,13 +1,15 @@
 import React from 'react';
-import { StyleSheet, Text, ActivityIndicator, Pressable, View } from 'react-native';
+import { StyleSheet, Text, ActivityIndicator, Pressable, View, Platform } from 'react-native';
 import Animated, {
   useSharedValue,
   useAnimatedStyle,
+  withTiming,
   withSpring,
+  Easing,
 } from 'react-native-reanimated';
-import { Colors } from '@/constants/theme';
-import { ButtonHeight, Radius, FontSize, FontWeight } from '@/constants/design';
-import { playPrimaryTap } from '@/utils/audio';
+import * as Haptics from 'expo-haptics';
+import { LinearGradient } from 'expo-linear-gradient';
+import { ButtonHeight, Radius, FontSize, FontWeight, MotionTokens } from '@/constants/design';
 
 interface PrimaryButtonProps {
   title: string;
@@ -16,6 +18,7 @@ interface PrimaryButtonProps {
   loading?: boolean;
   style?: any;
   textStyle?: any;
+  variant?: 'white' | 'gold' | 'glass';
 }
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
@@ -27,6 +30,7 @@ export default function PrimaryButton({
   loading = false,
   style,
   textStyle,
+  variant = 'white',
 }: PrimaryButtonProps) {
   const scale = useSharedValue(1);
 
@@ -38,17 +42,27 @@ export default function PrimaryButton({
 
   const handlePressIn = () => {
     if (!disabled && !loading) {
-      scale.value = withSpring(0.98, { damping: 20, stiffness: 400 });
+      if (Platform.OS !== 'web') {
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+      }
+      // [Animation Polish] scale: 1 -> 0.97 in 100ms
+      scale.value = withTiming(0.97, {
+        duration: 100,
+        easing: Easing.out(Easing.quad),
+      });
     }
   };
 
   const handlePressOut = () => {
-    scale.value = withSpring(1, { damping: 20, stiffness: 400 });
+    // [Animation Polish] Spring back to 1 (damping: 25, stiffness: 400)
+    scale.value = withSpring(1, {
+      damping: 25,
+      stiffness: 400,
+    });
   };
 
   const handlePress = () => {
     if (!disabled && !loading) {
-      playPrimaryTap();
       onPress();
     }
   };
@@ -61,16 +75,38 @@ export default function PrimaryButton({
       disabled={disabled || loading}
       style={[
         styles.buttonContainer,
+        variant === 'gold' && styles.buttonGold,
+        variant === 'glass' && styles.buttonGlass,
         disabled && styles.disabled,
         style,
         animatedStyle,
       ]}
     >
+      {/* Top Inner Shimmer Highlight */}
+      <LinearGradient
+        colors={
+          variant === 'gold'
+            ? ['rgba(255, 255, 255, 0.4)', 'rgba(212, 175, 55, 0.1)', 'transparent']
+            : ['rgba(255, 255, 255, 0.85)', 'rgba(240, 240, 240, 0.2)', 'transparent']
+        }
+        start={{ x: 0, y: 0 }}
+        end={{ x: 0, y: 0.8 }}
+        style={StyleSheet.absoluteFill}
+      />
+
       <View style={styles.content}>
         {loading ? (
-          <ActivityIndicator color="#050505" />
+          <ActivityIndicator color={variant === 'glass' ? '#FFFFFF' : '#050505'} size="small" />
         ) : (
-          <Text style={[styles.text, textStyle]}>{title}</Text>
+          <Text
+            style={[
+              styles.text,
+              variant === 'glass' && { color: '#FFFFFF' },
+              textStyle,
+            ]}
+          >
+            {title}
+          </Text>
         )}
       </View>
     </AnimatedPressable>
@@ -84,7 +120,23 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     backgroundColor: '#FFFFFF',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.08)',
+    borderColor: 'rgba(255, 255, 255, 0.20)',
+    justifyContent: 'center',
+    shadowColor: '#FFFFFF',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.18,
+    shadowRadius: 20,
+    elevation: 6,
+  },
+  buttonGold: {
+    backgroundColor: '#F1F5F9',
+    borderColor: 'rgba(255, 255, 255, 0.3)',
+    shadowColor: '#FFFFFF',
+    shadowOpacity: 0.18,
+  },
+  buttonGlass: {
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    borderColor: 'rgba(255, 255, 255, 0.14)',
   },
   content: {
     flex: 1,
@@ -94,11 +146,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
   },
   disabled: {
-    opacity: 0.4,
+    opacity: 0.45,
   },
   text: {
     color: '#050505',
-    fontSize: 16,
-    fontWeight: FontWeight.bold,
+    fontSize: FontSize.md,
+    fontWeight: '700',
+    letterSpacing: 0.2,
   },
 });

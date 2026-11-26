@@ -185,7 +185,7 @@ export default function Onboarding() {
     <SafeAreaView style={styles.container}>
       {/* Full screen background image for Step 1, or LinearGradient for steps 2-4 */}
       {step === 1 ? (
-        <View style={StyleSheet.absoluteFillObject}>
+        <View style={StyleSheet.absoluteFill}>
           <Image 
             source={require('../../assets/images/onboarding_welcome_bg.png')} 
             style={styles.fullBackgroundImage}
@@ -198,7 +198,7 @@ export default function Onboarding() {
           colors={['#242428', '#080808']}
           start={{ x: 0, y: 0 }}
           end={{ x: 0.8, y: 0.65 }}
-          style={StyleSheet.absoluteFillObject}
+          style={StyleSheet.absoluteFill}
         />
       )}
 
@@ -279,7 +279,7 @@ export default function Onboarding() {
                 </View>
                 <View style={{ gap: 16, marginBottom: Spacing.md }}>
                   {/* Weight Card */}
-                  <View style={[styles.sliderCard, { backgroundColor: 'rgba(212, 175, 55, 0.03)', borderColor: 'rgba(212, 175, 55, 0.12)' }]}>
+                  <View style={[styles.sliderCard, { backgroundColor: 'rgba(255, 255, 255, 0.03)', borderColor: 'rgba(255, 255, 255, 0.12)' }]}>
                     <View style={styles.sliderHeader}>
                       <Text style={styles.sliderTitle}>CÂN NẶNG</Text>
                       <Text style={[styles.sliderValue, { color: Colors.gold }]}>
@@ -674,7 +674,7 @@ const styles = StyleSheet.create({
     width: 4,
     height: 4,
     borderRadius: 2,
-    backgroundColor: '#D4AF37',
+    backgroundColor: '#FFFFFF',
     marginTop: 2,
   },
   limitInfoText: {
@@ -780,3 +780,4 @@ const styles = StyleSheet.create({
     width: '100%',
   },
 });
+

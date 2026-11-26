@@ -1,61 +1,77 @@
-import React, { useEffect } from 'react';
+import React, { useCallback } from 'react';
 import Animated, {
   useSharedValue,
   useAnimatedStyle,
   withTiming,
   withDelay,
   Easing,
+  cancelAnimation,
 } from 'react-native-reanimated';
 import { ViewStyle } from 'react-native';
-import { useIsFocused } from '@react-navigation/native';
+import { useFocusEffect } from 'expo-router';
+import { MotionTokens } from '@/constants/design';
 
 interface PopUpItemProps {
   children: React.ReactNode;
+  index?: number;
   delay?: number;
   duration?: number;
   style?: ViewStyle | ViewStyle[];
 }
 
+// [Animation Polish] Steep ease-out cubic-bezier strictly 300ms (0.16, 1, 0.3, 1)
+const STAGGER_EASING = Easing.bezier(0.16, 1, 0.3, 1);
+
 export default function PopUpItem({
   children,
-  delay = 0,
-  duration = 120,
+  index,
+  delay,
+  duration = MotionTokens.staggerDuration,
   style,
 }: PopUpItemProps) {
-  const isFocused = useIsFocused();
-  const opacity = useSharedValue(0);
-  const translateY = useSharedValue(8);
-  const scale = useSharedValue(0.985);
+  // [Animation Polish] Sequential staggered delay: index * 40ms
+  const computedDelay = delay !== undefined 
+    ? delay 
+    : (index !== undefined ? Math.min(index, MotionTokens.staggerMaxItems - 1) * MotionTokens.staggerInterval : 0);
 
-  useEffect(() => {
-    if (isFocused) {
+  const opacity = useSharedValue<number>(0);
+  const translateY = useSharedValue<number>(MotionTokens.staggerLift);
+
+  useFocusEffect(
+    useCallback(() => {
+      cancelAnimation(opacity);
+      cancelAnimation(translateY);
+
       opacity.value = 0;
-      translateY.value = 8;
-      scale.value = 0.985;
+      translateY.value = MotionTokens.staggerLift;
 
+      // [Animation Polish] Combine opacity: 0 -> 1 and translateY: 8 -> 0 over 300ms
       opacity.value = withDelay(
-        delay,
-        withTiming(1, { duration: duration - 10, easing: Easing.bezier(0.25, 1, 0.5, 1) })
+        computedDelay,
+        withTiming(1, { duration, easing: STAGGER_EASING })
       );
       translateY.value = withDelay(
-        delay,
-        withTiming(0, { duration, easing: Easing.bezier(0.16, 1, 0.3, 1) })
+        computedDelay,
+        withTiming(0, { duration, easing: STAGGER_EASING })
       );
-      scale.value = withDelay(
-        delay,
-        withTiming(1, { duration, easing: Easing.bezier(0.16, 1, 0.3, 1) })
-      );
-    } else {
-      opacity.value = 0;
-      translateY.value = 8;
-      scale.value = 0.985;
-    }
-  }, [isFocused, delay, duration]);
 
-  const animatedStyle = useAnimatedStyle(() => ({
-    opacity: opacity.value,
-    transform: [{ translateY: translateY.value }, { scale: scale.value }],
-  }));
+      return () => {
+        cancelAnimation(opacity);
+        cancelAnimation(translateY);
+        opacity.value = 0;
+        translateY.value = MotionTokens.staggerLift;
+      };
+    }, [computedDelay, duration])
+  );
+
+  const animatedStyle = useAnimatedStyle(() => {
+    return {
+      opacity: opacity.value,
+      transform: [
+        { translateY: translateY.value },
+      ],
+    };
+  });
 
   return (
     <Animated.View style={[style, animatedStyle]}>

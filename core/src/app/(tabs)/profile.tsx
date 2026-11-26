@@ -14,6 +14,10 @@ import {
   Animated,
   Alert,
   Linking,
+  TextInput,
+  Pressable,
+  Keyboard,
+  KeyboardAvoidingView,
 } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { playSFX } from '@/utils/audio';
@@ -33,8 +37,14 @@ import {
   TrendingUp,
   Image as ImageIcon,
   Info,
-  } from 'lucide-react-native';
-import { getLevelProgress, getRankTitle } from '@/utils/levelSystem';
+  Check,
+  PencilRuler,
+  Footprints,
+  Scale,
+  Trash2,
+  Plus,
+  PencilLine,
+} from 'lucide-react-native';
 import * as ImagePicker from 'expo-image-picker';
 import * as Haptics from 'expo-haptics';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -45,9 +55,10 @@ import AnimatedReanimated, {
   useSharedValue,
   useAnimatedStyle,
   withTiming,
+  withSpring,
   Easing,
 } from 'react-native-reanimated';
-import { InteractionManager } from 'react-native';
+import { InteractionManager } from '@/utils/interaction';
 import { Colors } from '@/constants/theme';
 import Svg, { Path } from 'react-native-svg';
 import { Spacing, Radius, FontSize, FontWeight } from '@/constants/design';
@@ -57,10 +68,18 @@ import {
   updateUserProfile,
   getCompletedWorkouts,
   getRollingConsistencyScore,
+  getLatestBodyMeasurement,
+  getBodyMeasurementHistory,
+  saveBodyMeasurement,
+  deleteBodyMeasurement,
   type UserProfile,
   type CompletedWorkout,
+  type BodyMeasurement,
 } from '@/database/db';
-import { CoreCard, XPBar, ScreenTransition } from '@/components/core';
+import { analyzeBodyMetrics, type BodyAnalysisResult } from '@/utils/bodyAnalysis';
+import { CoreCard, ScreenTransition } from '@/components/core';
+import XPBar from '@/components/core/XPBar';
+import { getLevelProgress } from '@/utils/levelSystem';
 import { useLanguage } from '@/context/LanguageContext';
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
@@ -134,8 +153,19 @@ const PressableScale = ({ children, onPress, style, ...props }: any) => {
   );
 };
 
+const ATHLETE_TITLES = [
+  { id: 'Tập Thể Hình', label: 'Tập Thể Hình', enLabel: 'Bodybuilder', desc: 'Phát triển cơ bắp, độ nét & tỷ lệ cân đối', enDesc: 'Hypertrophy, aesthetics & muscular balance' },
+  { id: 'Tập Sức Mạnh', label: 'Tập Sức Mạnh', enLabel: 'Powerlifter', desc: 'Tập trung tăng tiến sức nâng & đòn tạ chính', enDesc: 'Strength progression & compound lifts' },
+  { id: 'Tập Thể Lực', label: 'Tập Thể Lực', enLabel: 'Functional Athlete', desc: 'Toàn diện sức bền, độ dẻo dai & tim mạch', enDesc: 'Cardio conditioning, stamina & athleticism' },
+  { id: 'Tập Tự Do', label: 'Tập Tự Do', enLabel: 'Calisthenics', desc: 'Làm chủ trọng lượng cơ thể & thanh xà', enDesc: 'Bodyweight control & bar movement mastery' },
+  { id: 'Duy Trì Vóc Dáng', label: 'Duy Trì Vóc Dáng', enLabel: 'Fitness Enthusiast', desc: 'Rèn luyện sức khỏe & lối sống năng động', enDesc: 'Healthy lifestyle & staying in shape' },
+  { id: 'Huấn Luyện Viên', label: 'Huấn Luyện Viên', enLabel: 'Fitness Coach', desc: 'Dẫn dắt, huấn luyện & chuyên môn thể chất', enDesc: 'Professional coaching & technique guidance' },
+  { id: 'Người Mới Bắt Đầu', label: 'Người Mới Bắt Đầu', enLabel: 'Beginner', desc: 'Xây dựng nền tảng kỹ thuật & thói quen', enDesc: 'Building solid form & exercise habits' },
+];
+
 const DEFAULT_PROFILE: UserProfile = {
   name: 'Athlete',
+  athlete_title: 'Tập Thể Hình',
   goal: 'Build Muscle',
   experience_level: 'beginner',
   height: 170,
@@ -159,7 +189,7 @@ const DEFAULT_PROFILE: UserProfile = {
 
 export default function Profile() {
   const { t, language } = useLanguage();
-  const [dataReady, setDataReady] = useState(false);
+  const [dataReady, setDataReady] = useState(true);
   const [profile, setProfile] = useState<UserProfile>(DEFAULT_PROFILE);
   const [totalWorkouts, setTotalWorkouts] = useState(0);
   const [history, setHistory] = useState<CompletedWorkout[]>([]);
@@ -167,13 +197,14 @@ export default function Profile() {
   
   // Modals Visibility
   const [isStreakModalVisible, setIsStreakModalVisible] = useState(false);
-  const [isLevelModalVisible, setIsLevelModalVisible] = useState(false);
   const [isAvatarModalVisible, setIsAvatarModalVisible] = useState(false);
   const [isDetailSheetVisible, setIsDetailSheetVisible] = useState(false);
   const [isCalendarExpanded, setIsCalendarExpanded] = useState(false);
+  const [isTitleModalVisible, setIsTitleModalVisible] = useState(false);
+  const [customTitleInput, setCustomTitleInput] = useState('');
   
-  const contentOpacity = useSharedValue(0);
-  const contentTranslateY = useSharedValue(12);
+  const contentOpacity = useSharedValue(1);
+  const contentTranslateY = useSharedValue(0);
 
   const animatedContentStyle = useAnimatedStyle(() => ({
     opacity: contentOpacity.value,
@@ -181,8 +212,21 @@ export default function Profile() {
   }));
 
   const triggerContentAnimation = () => {
-    contentOpacity.value = withTiming(1, { duration: 450, easing: Easing.bezier(0.25, 1, 0.5, 1) });
-    contentTranslateY.value = withTiming(0, { duration: 450, easing: Easing.bezier(0.16, 1, 0.3, 1) });
+    contentOpacity.value = withTiming(1, { duration: 150 });
+    contentTranslateY.value = withTiming(0, { duration: 150 });
+  };
+
+  const handleSelectTitle = async (title: string) => {
+    try {
+      if (Platform.OS !== 'web') {
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+      }
+      setProfile((prev) => ({ ...prev, athlete_title: title }));
+      await updateUserProfile({ athlete_title: title });
+      setIsTitleModalVisible(false);
+    } catch (e) {
+      console.error(e);
+    }
   };
 
   // Detail sheet state
@@ -190,6 +234,208 @@ export default function Profile() {
   const [selectedSessionDetails, setSelectedSessionDetails] = useState<{ name: string; sets: any[] }[]>([]);
   const [allPRs, setAllPRs] = useState<any[]>([]);
   const [consistencyScore, setConsistencyScore] = useState(100);
+  const levelProgress = getLevelProgress(profile.xp || 0);
+
+  // Body Measurements State
+  const [latestMeasurement, setLatestMeasurement] = useState<BodyMeasurement | null>(null);
+  const [measurementHistory, setMeasurementHistory] = useState<BodyMeasurement[]>([]);
+  const [isMeasurementModalVisible, setIsMeasurementModalVisible] = useState(false);
+  const [measurementActiveTab, setMeasurementActiveTab] = useState<'input' | 'analysis' | 'history'>('input');
+
+  // Segmented control pill animation for Body Measurement modal (spring physics identical to plan.tsx)
+  const [modalTabLayouts, setModalTabLayouts] = useState<{ x: number; width: number }[]>([
+    { x: 3, width: 0 },
+    { x: 0, width: 0 },
+    { x: 0, width: 0 },
+  ]);
+  const modalPillTranslateX = useSharedValue(3);
+  const modalPillWidthValue = useSharedValue(0);
+  const modalContentOpacity = useSharedValue(1);
+  const modalContentTranslateY = useSharedValue(0);
+
+  const modalAnimatedContentStyle = useAnimatedStyle(() => ({
+    opacity: modalContentOpacity.value,
+    transform: [{ translateY: modalContentTranslateY.value }],
+  }));
+
+  useEffect(() => {
+    const activeIdx = measurementActiveTab === 'input' ? 0 : measurementActiveTab === 'analysis' ? 1 : 2;
+    const target = modalTabLayouts[activeIdx];
+    if (target && target.width > 0) {
+      if (modalPillWidthValue.value === 0) {
+        modalPillTranslateX.value = target.x;
+        modalPillWidthValue.value = target.width;
+      } else {
+        modalPillTranslateX.value = withSpring(target.x, { damping: 32, stiffness: 350, mass: 0.8 });
+        modalPillWidthValue.value = withSpring(target.width, { damping: 32, stiffness: 350, mass: 0.8 });
+      }
+    }
+    modalContentOpacity.value = 0;
+    modalContentTranslateY.value = 4;
+    modalContentOpacity.value = withTiming(1, { duration: 220, easing: Easing.bezier(0.16, 1, 0.3, 1) });
+    modalContentTranslateY.value = withTiming(0, { duration: 220, easing: Easing.bezier(0.16, 1, 0.3, 1) });
+  }, [measurementActiveTab, modalTabLayouts]);
+
+  const modalSlidingPillStyle = useAnimatedStyle(() => ({
+    width: modalPillWidthValue.value > 0 ? modalPillWidthValue.value : '33.333%',
+    transform: [{ translateX: modalPillTranslateX.value }],
+  }));
+
+  // Measurement input fields
+  const [measChest, setMeasChest] = useState('');
+  const [measWaist, setMeasWaist] = useState('');
+  const [measHips, setMeasHips] = useState('');
+  const [measBiceps, setMeasBiceps] = useState('');
+  const [measThigh, setMeasThigh] = useState('');
+  const [measFootLength, setMeasFootLength] = useState('');
+  const [measFootWidth, setMeasFootWidth] = useState('');
+  const [measCalf, setMeasCalf] = useState('');
+  const [measShoulders, setMeasShoulders] = useState('');
+  const [measWeight, setMeasWeight] = useState('');
+  const [measNotes, setMeasNotes] = useState('');
+  const [isSavingMeasurement, setIsSavingMeasurement] = useState(false);
+
+  // Compute scientific body analysis
+  const bodyAnalysis = React.useMemo(() => {
+    return analyzeBodyMetrics({
+      height: profile?.height,
+      weight: latestMeasurement?.weight || profile?.weight,
+      gender: profile?.gender,
+      chest: latestMeasurement?.chest,
+      waist: latestMeasurement?.waist,
+      hips: latestMeasurement?.hips,
+      biceps: latestMeasurement?.biceps,
+      thigh: latestMeasurement?.thigh,
+      foot_length: latestMeasurement?.foot_length,
+      foot_width: latestMeasurement?.foot_width,
+      calf: latestMeasurement?.calf,
+      shoulders: latestMeasurement?.shoulders,
+      lang: language,
+    });
+  }, [profile?.height, profile?.weight, profile?.gender, latestMeasurement, language]);
+
+  const populateMeasurementForm = (data: BodyMeasurement | null) => {
+    if (data) {
+      setMeasChest(data.chest ? data.chest.toString() : '');
+      setMeasWaist(data.waist ? data.waist.toString() : '');
+      setMeasHips(data.hips ? data.hips.toString() : '');
+      setMeasBiceps(data.biceps ? data.biceps.toString() : '');
+      setMeasThigh(data.thigh ? data.thigh.toString() : '');
+      setMeasFootLength(data.foot_length ? data.foot_length.toString() : '');
+      setMeasFootWidth(data.foot_width ? data.foot_width.toString() : '');
+      setMeasCalf(data.calf ? data.calf.toString() : '');
+      setMeasShoulders(data.shoulders ? data.shoulders.toString() : '');
+      setMeasWeight(data.weight ? data.weight.toString() : (profile?.weight ? profile.weight.toString() : ''));
+      setMeasNotes(data.notes || '');
+    } else {
+      setMeasChest('');
+      setMeasWaist('');
+      setMeasHips('');
+      setMeasBiceps('');
+      setMeasThigh('');
+      setMeasFootLength('');
+      setMeasFootWidth('');
+      setMeasCalf('');
+      setMeasShoulders('');
+      setMeasWeight(profile?.weight ? profile.weight.toString() : '');
+      setMeasNotes('');
+    }
+  };
+
+  const handleOpenMeasurementModal = (initialTab: 'input' | 'analysis' | 'history' = 'input') => {
+    populateMeasurementForm(latestMeasurement);
+    modalPillWidthValue.value = 0;
+    setMeasurementActiveTab(initialTab);
+    setIsMeasurementModalVisible(true);
+  };
+
+  const handleSaveMeasurement = async () => {
+    try {
+      const c = parseFloat(measChest) || null;
+      const w = parseFloat(measWaist) || null;
+      const h = parseFloat(measHips) || null;
+      const b = parseFloat(measBiceps) || null;
+      const t = parseFloat(measThigh) || null;
+      const fl = parseFloat(measFootLength) || null;
+      const fw = parseFloat(measFootWidth) || null;
+      const cal = parseFloat(measCalf) || null;
+      const s = parseFloat(measShoulders) || null;
+      const wt = parseFloat(measWeight) || null;
+
+      if (!c && !w && !h && !b && !t && !fl && !fw) {
+        Alert.alert(
+          language === 'vi' ? 'Chưa có thông số' : 'No Measurements Entered',
+          language === 'vi'
+            ? 'Vui lòng nhập ít nhất một số đo (Ngực, Eo, Bắp tay, Đùi hoặc Bàn chân).'
+            : 'Please enter at least one measurement.'
+        );
+        return;
+      }
+
+      setIsSavingMeasurement(true);
+      const newEntry: Omit<BodyMeasurement, 'id'> = {
+        chest: c,
+        waist: w,
+        hips: h,
+        biceps: b,
+        thigh: t,
+        foot_length: fl,
+        foot_width: fw,
+        calf: cal,
+        shoulders: s,
+        weight: wt,
+        logged_at: new Date().toISOString(),
+        notes: measNotes.trim() || null,
+      };
+
+      await saveBodyMeasurement(newEntry);
+      if (Platform.OS !== 'web') {
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      }
+
+      // Reload measurement data
+      const latest = await getLatestBodyMeasurement();
+      setLatestMeasurement(latest);
+      const hist = await getBodyMeasurementHistory(20);
+      setMeasurementHistory(hist);
+      if (wt) {
+        setProfile((prev) => ({ ...prev, weight: wt }));
+      }
+
+      setMeasurementActiveTab('analysis');
+    } catch (e: any) {
+      Alert.alert(
+        language === 'vi' ? 'Lỗi lưu số đo' : 'Error Saving',
+        e?.message || 'Có lỗi xảy ra khi lưu số đo.'
+      );
+    } finally {
+      setIsSavingMeasurement(false);
+    }
+  };
+
+  const handleDeleteMeasurement = async (id: number) => {
+    Alert.alert(
+      language === 'vi' ? 'Xác nhận xóa' : 'Confirm Delete',
+      language === 'vi' ? 'Bạn có chắc chắn muốn xóa bản ghi số đo này?' : 'Delete this measurement entry?',
+      [
+        { text: language === 'vi' ? 'Hủy' : 'Cancel', style: 'cancel' },
+        {
+          text: language === 'vi' ? 'Xóa' : 'Delete',
+          style: 'destructive',
+          onPress: async () => {
+            await deleteBodyMeasurement(id);
+            if (Platform.OS !== 'web') {
+              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+            }
+            const latest = await getLatestBodyMeasurement();
+            setLatestMeasurement(latest);
+            const hist = await getBodyMeasurementHistory(20);
+            setMeasurementHistory(hist);
+          },
+        },
+      ]
+    );
+  };
 
   // Load profile and workout history data
   const loadProfileData = async () => {
@@ -209,6 +455,12 @@ export default function Profile() {
       // Fetch rolling consistency
       const consistencyRes = await getRollingConsistencyScore();
       setConsistencyScore(consistencyRes.score);
+
+      // Fetch body measurements
+      const latestMeas = await getLatestBodyMeasurement();
+      setLatestMeasurement(latestMeas);
+      const measHist = await getBodyMeasurementHistory(20);
+      setMeasurementHistory(measHist);
     } catch (e) {
       console.error(e);
     } finally {
@@ -219,15 +471,7 @@ export default function Profile() {
 
   useFocusEffect(
     React.useCallback(() => {
-      // Reset animations
-      contentOpacity.value = 0;
-      contentTranslateY.value = 12;
-      setDataReady(false);
-      
-      const task = InteractionManager.runAfterInteractions(() => {
-        loadProfileData();
-      });
-      return () => task.cancel();
+      loadProfileData();
     }, [language])
   );
 
@@ -596,11 +840,6 @@ export default function Profile() {
     return history.filter(w => !!w.photo_uri).slice(0, 5);
   }, [history]);
 
-
-
-  const levelProgressInfo = getLevelProgress(profile.xp);
-  const rankTitle = getRankTitle(levelProgressInfo.currentLevel);
-
   return (
     <ScreenTransition style={styles.container}>
       <SafeAreaView style={styles.container}>
@@ -609,10 +848,10 @@ export default function Profile() {
           <Text style={styles.headerTitle}>{t('profile')}</Text>
           <TouchableOpacity
             style={styles.settingsHeaderBtn}
-            onPress={() => { playSFX('beew_expand').catch(() => {}); router.push('/settings'); }}
+            onPress={() => router.push('/settings')}
             activeOpacity={0.7}
           >
-            <Settings size={20} color="#FFFFFF" />
+            <Settings size={20} color="#A1A1AA" strokeWidth={1.5} />
           </TouchableOpacity>
         </AnimatedReanimated.View>
 
@@ -626,11 +865,7 @@ export default function Profile() {
               <View style={styles.avatarRow}>
                 <TouchableOpacity style={styles.avatarCircleContainer} onPress={() => setIsAvatarModalVisible(true)} activeOpacity={0.85}>
                   <LinearGradient
-                    colors={
-                      levelProgressInfo.currentLevel >= 10
-                        ? [Colors.gold, '#F3E5AB', '#B8860B']
-                        : ['#E2E8F0', '#A0AEC0', '#4A5568']
-                    }
+                    colors={['#3A3A3C', '#242426']}
                     start={{ x: 0, y: 0 }}
                     end={{ x: 1, y: 1 }}
                     style={styles.avatarOuterRing}
@@ -643,38 +878,185 @@ export default function Profile() {
                       )}
                     </View>
                   </LinearGradient>
-                  
-                  {/* Level Badge at bottom-right */}
-                  <View style={styles.avatarLevelBadge}>
-                    <Text style={styles.avatarLevelBadgeText}>Lvl {levelProgressInfo.currentLevel}</Text>
-                  </View>
                 </TouchableOpacity>
                 
                 <View style={styles.profileDetails}>
-                  <Text style={styles.profileName} numberOfLines={1}>{profile.name}</Text>
-                  
-                  <View style={styles.chipsContainer}>
-                    <View style={styles.rankChip}>
-                      <Award size={10} color={Colors.gold} style={{ marginRight: 4 }} />
-                      <Text style={styles.rankChipText}>{rankTitle}</Text>
-                    </View>
-                    <View style={styles.goalChip}>
-                      <Text style={styles.goalChipText}>
-                        {t(`goal.${profile.goal}`)}
-                      </Text>
-                    </View>
-                  </View>
+                  <Text style={styles.profileName} numberOfLines={1}>{profile.name || 'Athlete'}</Text>
+                  <TouchableOpacity
+                    style={styles.profileRoleBadge}
+                    onPress={() => setIsTitleModalVisible(true)}
+                    activeOpacity={0.7}
+                  >
+                    <View style={styles.profileRoleDot} />
+                    <Text style={styles.profileRoleText} numberOfLines={1}>
+                      {(() => {
+                        const rawTitle = profile.athlete_title && profile.athlete_title !== 'Hybrid Athlete' ? profile.athlete_title : 'Tập Thể Hình';
+                        if (language === 'vi') return rawTitle;
+                        const match = ATHLETE_TITLES.find(item => item.id === rawTitle || item.label === rawTitle);
+                        return match?.enLabel || rawTitle;
+                      })()}
+                    </Text>
+                    <ChevronRight size={13} color="#71717A" style={{ marginLeft: 2 }} />
+                  </TouchableOpacity>
                 </View>
               </View>
 
-              <TouchableOpacity style={styles.xpBarWrapper} onPress={() => setIsLevelModalVisible(true)} activeOpacity={0.9}>
-                <XPBar 
-                  level={levelProgressInfo.currentLevel} 
-                  currentXP={levelProgressInfo.currentXPInLevel} 
-                  requiredXP={levelProgressInfo.xpNeededForNext} 
+              {/* Level & XP Progress System */}
+              <View style={{ marginTop: 12 }}>
+                <XPBar
+                  level={levelProgress.currentLevel || profile.level || 1}
+                  currentXP={levelProgress.currentXPInLevel}
+                  requiredXP={levelProgress.xpNeededForNext}
+                  language={language}
                 />
-              </TouchableOpacity>
+              </View>
 
+              {/* Body Stats Quick Bar */}
+              <View style={styles.bodyStatsQuickBar}>
+                <View style={styles.bodyStatItem}>
+                  <Text style={styles.bodyStatLabel} numberOfLines={1}>{language === 'vi' ? 'CHIỀU CAO' : 'HEIGHT'}</Text>
+                  <Text style={styles.bodyStatValue} numberOfLines={1}>{profile?.height ? `${profile.height} cm` : '--'}</Text>
+                </View>
+                <View style={styles.bodyStatDivider} />
+                <View style={styles.bodyStatItem}>
+                  <Text style={styles.bodyStatLabel} numberOfLines={1}>{language === 'vi' ? 'CÂN NẶNG' : 'WEIGHT'}</Text>
+                  <Text style={styles.bodyStatValue} numberOfLines={1}>{profile?.weight ? `${profile.weight} kg` : '--'}</Text>
+                </View>
+                <View style={styles.bodyStatDivider} />
+                <View style={styles.bodyStatItem}>
+                  <Text style={styles.bodyStatLabel} numberOfLines={1}>{language === 'vi' ? 'MỤC TIÊU' : 'GOAL'}</Text>
+                  <Text style={styles.bodyStatValue} numberOfLines={1}>{profile?.training_days_per_week || 3} {language === 'vi' ? 'buổi' : 'days'}</Text>
+                </View>
+              </View>
+            </CoreCard>
+          </AnimatedReanimated.View>
+
+          {/* 1.5. Body Anthropometrics & Proportions Card */}
+          <AnimatedReanimated.View entering={FadeInDown.duration(300).delay(130)}>
+            <CoreCard style={styles.bodyAnthropometricsCard}>
+              <View style={styles.anthropometricsHeader}>
+                <View style={styles.anthropometricsHeaderLeft}>
+                  <View style={styles.anthropometricsIconBadge}>
+                    <PencilRuler size={13} color="#38BDF8" />
+                  </View>
+                  <Text style={styles.anthropometricsTitle} numberOfLines={1}>
+                    {language === 'vi' ? 'SỐ ĐO CƠ THỂ' : 'BODY METRICS'}
+                  </Text>
+                </View>
+
+                <TouchableOpacity
+                  style={styles.anthropometricsActionBtn}
+                  onPress={() => handleOpenMeasurementModal('input')}
+                  activeOpacity={0.75}
+                >
+                  <Plus size={12} color="#38BDF8" style={{ marginRight: 4 }} />
+                  <Text style={styles.anthropometricsActionText}>
+                    {latestMeasurement ? (language === 'vi' ? 'Cập nhật' : 'Edit') : (language === 'vi' ? 'Ghi số đo' : 'Log')}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+
+              {latestMeasurement ? (
+                <TouchableOpacity
+                  activeOpacity={0.85}
+                  onPress={() => handleOpenMeasurementModal('analysis')}
+                  style={{ marginTop: 14 }}
+                >
+                  {/* Clean 3-Column Ratio Summary Bar (No nested boxes, no long text) */}
+                  {(bodyAnalysis.vTaper || bodyAnalysis.whtr || bodyAnalysis.footRatio) && (
+                    <View style={styles.anthroRatioStrip}>
+                      <View style={styles.anthroRatioCol}>
+                        <Text style={styles.anthroRatioLabel} numberOfLines={1}>
+                          {bodyAnalysis.vTaper?.formulaUsed?.toUpperCase() || 'V-TAPER'}
+                        </Text>
+                        <Text style={[styles.anthroRatioVal, { color: '#38BDF8' }]} numberOfLines={1}>
+                          {bodyAnalysis.vTaper ? bodyAnalysis.vTaper.ratio : '--'}
+                        </Text>
+                      </View>
+
+                      <View style={styles.anthroRatioDivider} />
+
+                      <View style={styles.anthroRatioCol}>
+                        <Text style={styles.anthroRatioLabel} numberOfLines={1}>
+                          {language === 'vi' ? 'EO / CAO' : 'WHtR'}
+                        </Text>
+                        <Text style={[styles.anthroRatioVal, { color: '#34C759' }]} numberOfLines={1}>
+                          {bodyAnalysis.whtr ? bodyAnalysis.whtr.value : '--'}
+                        </Text>
+                      </View>
+
+                      <View style={styles.anthroRatioDivider} />
+
+                      <View style={styles.anthroRatioCol}>
+                        <Text style={styles.anthroRatioLabel} numberOfLines={1}>
+                          {language === 'vi' ? 'CHÂN ĐẾ' : 'BASE'}
+                        </Text>
+                        <Text style={[styles.anthroRatioVal, { color: '#FF9F0A' }]} numberOfLines={1}>
+                          {bodyAnalysis.footRatio ? `${bodyAnalysis.footRatio.ratioPercent}%` : '--'}
+                        </Text>
+                      </View>
+                    </View>
+                  )}
+
+                  {/* Minimalist 3x2 Measurements Grid (No heavy inner boxes) */}
+                  <View style={styles.anthroCleanGrid}>
+                    <View style={styles.anthroCleanCell}>
+                      <Text style={styles.anthroCellLabel}>{language === 'vi' ? 'NGỰC' : 'CHEST'}</Text>
+                      <Text style={styles.anthroCellValue} numberOfLines={1}>{latestMeasurement.chest ? `${latestMeasurement.chest} cm` : '--'}</Text>
+                    </View>
+                    <View style={styles.anthroCleanCell}>
+                      <Text style={styles.anthroCellLabel}>{language === 'vi' ? 'EO' : 'WAIST'}</Text>
+                      <Text style={styles.anthroCellValue} numberOfLines={1}>{latestMeasurement.waist ? `${latestMeasurement.waist} cm` : '--'}</Text>
+                    </View>
+                    <View style={styles.anthroCleanCell}>
+                      <Text style={styles.anthroCellLabel}>{language === 'vi' ? 'MÔNG' : 'HIPS'}</Text>
+                      <Text style={styles.anthroCellValue} numberOfLines={1}>{latestMeasurement.hips ? `${latestMeasurement.hips} cm` : '--'}</Text>
+                    </View>
+                    <View style={styles.anthroCleanCell}>
+                      <Text style={styles.anthroCellLabel}>{language === 'vi' ? 'BẮP TAY' : 'BICEPS'}</Text>
+                      <Text style={styles.anthroCellValue} numberOfLines={1}>{latestMeasurement.biceps ? `${latestMeasurement.biceps} cm` : '--'}</Text>
+                    </View>
+                    <View style={styles.anthroCleanCell}>
+                      <Text style={styles.anthroCellLabel}>{language === 'vi' ? 'ĐÙI' : 'THIGH'}</Text>
+                      <Text style={styles.anthroCellValue} numberOfLines={1}>{latestMeasurement.thigh ? `${latestMeasurement.thigh} cm` : '--'}</Text>
+                    </View>
+                    <View style={styles.anthroCleanCell}>
+                      <Text style={styles.anthroCellLabel}>{language === 'vi' ? 'BÀN CHÂN' : 'FOOT'}</Text>
+                      <Text style={styles.anthroCellValue} numberOfLines={1} adjustsFontSizeToFit>
+                        {latestMeasurement.foot_length
+                          ? `${latestMeasurement.foot_length}${latestMeasurement.foot_width ? `×${latestMeasurement.foot_width}` : ''} cm`
+                          : '--'}
+                      </Text>
+                    </View>
+                  </View>
+
+                  {/* Subtle Footer Link to Analysis */}
+                  <View style={styles.anthroFooterLink}>
+                    <Text style={styles.anthroFooterText}>
+                      {language === 'vi' ? 'Xem phân tích chi tiết' : 'View detailed analysis'}
+                    </Text>
+                    <ChevronRight size={13} color="#71717A" />
+                  </View>
+                </TouchableOpacity>
+              ) : (
+                <TouchableOpacity
+                  style={styles.anthroEmptyBox}
+                  onPress={() => handleOpenMeasurementModal('input')}
+                  activeOpacity={0.8}
+                >
+                  <Text style={styles.anthroEmptyDesc}>
+                    {language === 'vi'
+                      ? 'Theo dõi vòng cơ bắp & số đo bàn chân.'
+                      : 'Track body & foot measurements.'}
+                  </Text>
+                  <View style={styles.anthroEmptyBtn}>
+                    <Plus size={14} color="#050506" />
+                    <Text style={styles.anthroEmptyBtnText}>
+                      {language === 'vi' ? 'Ghi Số Đo' : 'Log Metrics'}
+                    </Text>
+                  </View>
+                </TouchableOpacity>
+              )}
             </CoreCard>
           </AnimatedReanimated.View>
 
@@ -685,7 +1067,7 @@ export default function Profile() {
               style={styles.emptyStatsCard}
             >
               <View style={styles.emptyStatsIconContainer}>
-                <Dumbbell size={24} color={Colors.gold} />
+                <Dumbbell size={24} color="#FFFFFF" />
               </View>
               <Text style={styles.emptyStatsTitle}>
                 {t('profile.ready_to_start')}
@@ -701,7 +1083,7 @@ export default function Profile() {
                 <TouchableOpacity 
                   style={styles.perfColumn} 
                   activeOpacity={0.7}
-                  onPress={() => router.push('/progress')}
+                  onPress={() => router.navigate('/(tabs)/progress' as any)}
                 >
                   <View style={styles.perfValueRow}>
                     <CountUpText value={consistencyScore} style={[styles.perfValue, { color: '#5E92F3' }]} suffix="%" />
@@ -732,11 +1114,11 @@ export default function Profile() {
                 <TouchableOpacity 
                   style={styles.perfColumn} 
                   activeOpacity={0.7}
-                  onPress={() => router.push('/progress')}
+                  onPress={() => router.navigate('/(tabs)/progress' as any)}
                 >
                   <View style={styles.perfValueRow}>
-                    <CountUpText value={allPRs.length} style={[styles.perfValue, { color: '#D4AF37' }]} />
-                    <Trophy size={12} color="#D4AF37" style={{ marginLeft: 3 }} />
+                    <CountUpText value={allPRs.length} style={[styles.perfValue, { color: '#38BDF8' }]} />
+                    <Trophy size={12} color="#38BDF8" style={{ marginLeft: 3 }} />
                   </View>
                   <Text style={styles.perfLabel}>{t('profile.pr_records')}</Text>
                   <Text style={styles.perfSub}>{t('profile.prs_label')}</Text>
@@ -748,7 +1130,7 @@ export default function Profile() {
                 <TouchableOpacity 
                   style={styles.perfColumn} 
                   activeOpacity={0.7}
-                  onPress={() => router.push('/progress')}
+                  onPress={() => router.navigate('/(tabs)/progress' as any)}
                 >
                   <CountUpText value={totalVolumeAllTime} formatter={formatVolume} style={styles.perfValue} />
                   <Text style={styles.perfLabel}>{t('profile.total_volume')}</Text>
@@ -791,20 +1173,28 @@ export default function Profile() {
                 })}
               </ScrollView>
             ) : (
-              <AnimatedReanimated.View 
-                entering={FadeInDown.duration(300).delay(150)}
-                style={styles.emptyPhotoCard}
-              >
-                <View style={styles.emptyPhotoIconContainer}>
-                  <Camera size={24} color="#6B6B6B" />
+              <View style={styles.compactEmptyPhotoBar}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                  <Camera size={18} color="#71717A" />
+                  <Text style={{ color: '#71717A', fontSize: 13, fontWeight: '500' }}>
+                    {language === 'vi' ? 'Chưa có ảnh kỷ niệm nào' : 'No workout photos yet'}
+                  </Text>
                 </View>
-                <Text style={styles.emptyPhotoText}>
-                  {t('profile.no_photo_memories')}
-                </Text>
-                <Text style={styles.emptyPhotoSubText}>
-                  {t('profile.add_photos_sub')}
-                </Text>
-              </AnimatedReanimated.View>
+                <TouchableOpacity
+                  style={{
+                    paddingHorizontal: 12,
+                    paddingVertical: 6,
+                    borderRadius: 8,
+                    backgroundColor: 'rgba(255, 255, 255, 0.05)',
+                  }}
+                  onPress={() => router.push({ pathname: '/active-workout', params: { isEmptyWorkout: 'true' } })}
+                  activeOpacity={0.7}
+                >
+                  <Text style={{ color: '#FFFFFF', fontSize: 11, fontWeight: '700' }}>
+                    {language === 'vi' ? 'Chụp khi tập' : 'Snap in workout'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
             )}
           </AnimatedReanimated.View>
 
@@ -866,7 +1256,7 @@ export default function Profile() {
                           </Text>
                           {/* Dot indicator under day number */}
                           <View style={styles.weeklyStripDotRow}>
-                            {hasPR && <View style={[styles.indicatorDot, { backgroundColor: Colors.gold }]} />}
+                            {hasPR && <View style={[styles.indicatorDot, { backgroundColor: '#38BDF8' }]} />}
                             {hasPhoto && <View style={[styles.indicatorDot, { backgroundColor: '#FFFFFF' }]} />}
                             {hasWorkout && !hasPhoto && !hasPR && <View style={[styles.indicatorDot, { backgroundColor: '#8E8E93' }]} />}
                           </View>
@@ -968,7 +1358,7 @@ export default function Profile() {
             {monthStats.count > 0 ? (
               <CoreCard style={styles.monthReviewCard}>
                 <View style={styles.reviewHeaderRow}>
-                  <TrendingUp size={16} color={Colors.gold} style={{ marginRight: 8 }} />
+                  <TrendingUp size={16} color="#38BDF8" style={{ marginRight: 8 }} />
                   <Text style={styles.reviewHeaderTitle}>{t('profile.review_card_title')}</Text>
                 </View>
 
@@ -1029,7 +1419,7 @@ export default function Profile() {
           activeOpacity={1} 
           onPress={() => setIsDetailSheetVisible(false)}
         >
-          <AnimatedReanimated.View entering={SlideInDown.springify().damping(28).stiffness(300).mass(0.4)} style={styles.sheetContainer}>
+          <AnimatedReanimated.View entering={SlideInDown.springify().damping(32).stiffness(350).mass(0.8)} style={styles.sheetContainer}>
             <TouchableOpacity activeOpacity={1} style={styles.sheetContent}>
               <View style={styles.sheetDragHandle} />
 
@@ -1087,7 +1477,7 @@ export default function Profile() {
                     {allPRs.filter(pr => pr.date === selectedWorkout.local_date).length > 0 && (
                       <View style={styles.prBox}>
                         <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 4 }}>
-                          <Trophy size={14} color={Colors.gold} style={{ marginRight: 6 }} />
+                          <Trophy size={14} color="#38BDF8" style={{ marginRight: 6 }} />
                           <Text style={styles.prBoxTitle}>{t('workout.pr_achieved')}</Text>
                         </View>
                         {allPRs.filter(pr => pr.date === selectedWorkout.local_date).map((pr, i) => (
@@ -1147,13 +1537,108 @@ export default function Profile() {
       </Modal>
 
       {/* ============================================================ */}
+      {/* 7.5. Athlete Title Selection Sheet */}
+      {/* ============================================================ */}
+      <Modal
+        visible={isTitleModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setIsTitleModalVisible(false)}
+      >
+        <View style={styles.sheetOverlay}>
+          <Pressable 
+            style={StyleSheet.absoluteFill} 
+            onPress={() => setIsTitleModalVisible(false)} 
+          />
+          <AnimatedReanimated.View 
+            entering={SlideInDown.springify().damping(28).stiffness(320).mass(0.6)} 
+            style={[styles.sheetContainer, { maxHeight: SCREEN_HEIGHT * 0.78 }]}
+          >
+            <View style={styles.sheetDragHandle} />
+            
+            <View style={styles.sheetHeader}>
+              <View style={{ flex: 1, paddingRight: 12 }}>
+                <Text style={styles.sheetTitle}>
+                  {language === 'vi' ? 'Danh Hiệu Rèn Luyện' : 'Training Title'}
+                </Text>
+                <Text style={styles.sheetSub}>
+                  {language === 'vi' ? 'Chọn định hướng tập luyện của bạn' : 'Select your training focus'}
+                </Text>
+              </View>
+              <TouchableOpacity onPress={() => setIsTitleModalVisible(false)} style={styles.sheetCloseBtn} activeOpacity={0.7}>
+                <X size={18} color="#A1A1AA" />
+              </TouchableOpacity>
+            </View>
+
+            <ScrollView 
+              showsVerticalScrollIndicator={false} 
+              contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 30 }}
+              keyboardShouldPersistTaps="handled"
+            >
+              {/* Custom Title Input */}
+              <View style={styles.customTitleInputBox}>
+                <TextInput
+                  style={styles.customTitleInput}
+                  placeholder={language === 'vi' ? 'Hoặc nhập danh hiệu riêng của bạn...' : 'Or enter custom title...'}
+                  placeholderTextColor="rgba(255, 255, 255, 0.3)"
+                  value={customTitleInput}
+                  onChangeText={setCustomTitleInput}
+                  maxLength={30}
+                />
+                {customTitleInput.trim().length > 0 && (
+                  <TouchableOpacity 
+                    style={styles.customTitleSaveBtn}
+                    onPress={() => {
+                      handleSelectTitle(customTitleInput.trim());
+                      setCustomTitleInput('');
+                    }}
+                  >
+                    <Check size={14} color="#050505" strokeWidth={3} />
+                  </TouchableOpacity>
+                )}
+              </View>
+
+              {/* Presets */}
+              {ATHLETE_TITLES.map((item) => {
+                const currentTitle = profile.athlete_title && profile.athlete_title !== 'Hybrid Athlete' ? profile.athlete_title : 'Tập Thể Hình';
+                const isCurrent = currentTitle === item.id;
+                return (
+                  <TouchableOpacity
+                    key={item.id}
+                    style={[
+                      styles.titleOptionRow,
+                      isCurrent && styles.titleOptionRowActive,
+                    ]}
+                    onPress={() => handleSelectTitle(item.id)}
+                    activeOpacity={0.7}
+                  >
+                    <View style={{ flex: 1, paddingRight: 10 }}>
+                      <Text style={[styles.titleOptionName, isCurrent && styles.titleOptionNameActive]}>
+                        {language === 'vi' ? item.label : (item.enLabel || item.label)}
+                      </Text>
+                      <Text style={styles.titleOptionDesc}>
+                        {language === 'vi' ? item.desc : (item.enDesc || item.desc)}
+                      </Text>
+                    </View>
+                    <View style={[styles.titleRadioCircle, isCurrent && styles.titleRadioCircleActive]}>
+                      {isCurrent && <Check size={12} color="#050505" strokeWidth={3.5} />}
+                    </View>
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+          </AnimatedReanimated.View>
+        </View>
+      </Modal>
+
+      {/* ============================================================ */}
       {/* 8. Streak Info Modal */}
       {/* ============================================================ */}
       <Modal visible={isStreakModalVisible} transparent animationType="fade" onRequestClose={() => setIsStreakModalVisible(false)}>
         <View style={styles.modalOverlayCenter}>
           <View style={styles.streakModalContent}>
             <View style={styles.streakModalHeader}>
-              <Flame size={44} color={Colors.gold} fill={Colors.gold} />
+              <Flame size={44} color="#FF6820" fill="#FF6820" />
               <Text style={styles.streakModalTitle}>Hành Trình Streak</Text>
               <Text style={styles.streakModalNumber}>{profile.streak} ngày tập luyện liên tục</Text>
             </View>
@@ -1168,40 +1653,11 @@ export default function Profile() {
       </Modal>
 
       {/* ============================================================ */}
-      {/* 9. XP / Level Info Modal */}
-      {/* ============================================================ */}
-      <Modal visible={isLevelModalVisible} transparent animationType="fade" onRequestClose={() => setIsLevelModalVisible(false)}>
-        <View style={styles.modalOverlayCenter}>
-          <View style={styles.streakModalContent}>
-            <View style={styles.streakModalHeader}>
-              <Trophy size={44} color={Colors.gold} />
-              <Text style={styles.streakModalTitle}>Thành Tích Cấp Độ</Text>
-              <Text style={styles.streakModalNumber}>Cấp Độ hiện tại: {levelProgressInfo.currentLevel}</Text>
-            </View>
-            <View style={styles.levelProgressInfo}>
-              <Text style={styles.levelProgressText}>XP hiện tại: {levelProgressInfo.currentXPInLevel} / {levelProgressInfo.xpNeededForNext} XP</Text>
-              <XPBar 
-                level={levelProgressInfo.currentLevel} 
-                currentXP={levelProgressInfo.currentXPInLevel} 
-                requiredXP={levelProgressInfo.xpNeededForNext} 
-              />
-            </View>
-            <Text style={styles.streakModalText}>
-              Hoàn thành các buổi tập luyện và nhiệm vụ hàng ngày để tích lũy XP. Vượt qua cột mốc XP yêu cầu sẽ giúp bạn thăng cấp thành công!
-            </Text>
-            <TouchableOpacity style={styles.modalCloseButton} onPress={() => setIsLevelModalVisible(false)}>
-              <Text style={styles.modalCloseButtonText}>Tuyệt vời</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
-
-      {/* ============================================================ */}
       {/* 10. Avatar Update Sheet */}
       {/* ============================================================ */}
       <Modal visible={isAvatarModalVisible} transparent animationType="fade" onRequestClose={() => setIsAvatarModalVisible(false)}>
         <TouchableOpacity style={styles.sheetOverlay} activeOpacity={1} onPress={() => setIsAvatarModalVisible(false)}>
-          <AnimatedReanimated.View entering={SlideInDown.springify().damping(28).stiffness(300).mass(0.4)} style={styles.sheetContainer}>
+          <AnimatedReanimated.View entering={SlideInDown.springify().damping(32).stiffness(350).mass(0.8)} style={styles.sheetContainer}>
             <View style={styles.sheetContent}>
               <View style={styles.sheetDragHandle} />
               <View style={styles.sheetHeader}>
@@ -1231,6 +1687,581 @@ export default function Profile() {
         </TouchableOpacity>
       </Modal>
 
+      {/* ============================================================ */}
+      {/* 11. Body Measurement & Anthropometrics Bottom Sheet Modal */}
+      {/* ============================================================ */}
+      <Modal
+        visible={isMeasurementModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => {
+          Keyboard.dismiss();
+          setIsMeasurementModalVisible(false);
+        }}
+      >
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          style={styles.sheetOverlay}
+        >
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={() => {
+              Keyboard.dismiss();
+              setIsMeasurementModalVisible(false);
+            }}
+          />
+
+          <AnimatedReanimated.View
+            entering={SlideInDown.springify().damping(32).stiffness(350).mass(0.8)}
+            style={[styles.sheetContainer, { maxHeight: '92%', height: '88%' }]}
+          >
+            <View style={[styles.sheetContent, { flex: 1, paddingBottom: Platform.OS === 'ios' ? 34 : 20 }]}>
+              {/* Drag Handle */}
+              <View style={styles.sheetDragHandle} />
+
+              {/* Header Row */}
+              <View style={styles.sheetHeaderRow}>
+                <View style={{ flex: 1, paddingRight: 8 }}>
+                  <Text style={styles.sheetWorkoutName} numberOfLines={1}>
+                    {language === 'vi' ? 'Số Đo Cơ Thể' : 'Body Measurements'}
+                  </Text>
+                  <Text style={styles.sheetWorkoutDate}>
+                    {language === 'vi' ? 'Theo dõi chỉ số & tỷ lệ hình thể' : 'Track metrics & physique ratios'}
+                  </Text>
+                </View>
+
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                  <TouchableOpacity
+                    style={styles.sheetCloseIcon}
+                    onPress={() => {
+                      Keyboard.dismiss();
+                      setIsMeasurementModalVisible(false);
+                    }}
+                  >
+                    <X size={16} color="#FFFFFF" />
+                  </TouchableOpacity>
+                </View>
+              </View>
+
+              {/* Single-Tier 3-Tab Navigation with Sliding Active Pill (matching plan.tsx) */}
+              <View style={styles.modalSegmentContainer}>
+                <AnimatedReanimated.View style={[styles.modalSlidingPill, modalSlidingPillStyle]} />
+
+                <TouchableOpacity
+                  style={styles.modalSegmentBtn}
+                  onLayout={(e) => {
+                    const { x, width } = e.nativeEvent.layout;
+                    setModalTabLayouts((prev) => {
+                      if (prev[0]?.x === x && prev[0]?.width === width) return prev;
+                      const next = [...prev];
+                      next[0] = { x, width };
+                      return next;
+                    });
+                  }}
+                  onPress={() => {
+                    Keyboard.dismiss();
+                    if (Platform.OS !== 'web') {
+                      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+                    }
+                    setMeasurementActiveTab('input');
+                  }}
+                  activeOpacity={0.8}
+                >
+                  <Text
+                    style={[styles.modalSegmentBtnText, measurementActiveTab === 'input' && styles.modalSegmentBtnTextActive]}
+                    numberOfLines={1}
+                  >
+                    {language === 'vi' ? 'Cập Nhật' : 'Input'}
+                  </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={styles.modalSegmentBtn}
+                  onLayout={(e) => {
+                    const { x, width } = e.nativeEvent.layout;
+                    setModalTabLayouts((prev) => {
+                      if (prev[1]?.x === x && prev[1]?.width === width) return prev;
+                      const next = [...prev];
+                      next[1] = { x, width };
+                      return next;
+                    });
+                  }}
+                  onPress={() => {
+                    Keyboard.dismiss();
+                    if (Platform.OS !== 'web') {
+                      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+                    }
+                    setMeasurementActiveTab('analysis');
+                  }}
+                  activeOpacity={0.8}
+                >
+                  <Text
+                    style={[styles.modalSegmentBtnText, measurementActiveTab === 'analysis' && styles.modalSegmentBtnTextActive]}
+                    numberOfLines={1}
+                  >
+                    {language === 'vi' ? 'Phân Tích' : 'Analysis'}
+                  </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={styles.modalSegmentBtn}
+                  onLayout={(e) => {
+                    const { x, width } = e.nativeEvent.layout;
+                    setModalTabLayouts((prev) => {
+                      if (prev[2]?.x === x && prev[2]?.width === width) return prev;
+                      const next = [...prev];
+                      next[2] = { x, width };
+                      return next;
+                    });
+                  }}
+                  onPress={() => {
+                    Keyboard.dismiss();
+                    if (Platform.OS !== 'web') {
+                      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+                    }
+                    setMeasurementActiveTab('history');
+                  }}
+                  activeOpacity={0.8}
+                >
+                  <Text
+                    style={[styles.modalSegmentBtnText, measurementActiveTab === 'history' && styles.modalSegmentBtnTextActive]}
+                    numberOfLines={1}
+                  >
+                    {language === 'vi' ? 'Lịch Sử' : 'History'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+
+              <ScrollView
+                style={{ flex: 1 }}
+                contentContainerStyle={{ paddingBottom: 50, paddingHorizontal: 2 }}
+                showsVerticalScrollIndicator={false}
+                keyboardShouldPersistTaps="handled"
+                nestedScrollEnabled={true}
+                bounces={true}
+              >
+                <AnimatedReanimated.View style={modalAnimatedContentStyle}>
+                {/* ----------------- TAB 1: INPUT FORM ----------------- */}
+                {measurementActiveTab === 'input' && (
+                  <View style={{ gap: 14, paddingTop: 4 }}>
+                    {/* Core Measurements with Keyboard Dismiss Pill */}
+                    <View>
+                      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                        <Text style={styles.measSectionTitle}>
+                          {language === 'vi' ? 'SỐ ĐO CHÍNH (CM)' : 'CORE MEASUREMENTS (CM)'}
+                        </Text>
+                        <TouchableOpacity
+                          onPress={() => Keyboard.dismiss()}
+                          style={styles.keyboardDismissPill}
+                          activeOpacity={0.7}
+                        >
+                          <Check size={12} color="#38BDF8" style={{ marginRight: 4 }} />
+                          <Text style={styles.keyboardDismissText}>
+                            {language === 'vi' ? 'Ẩn bàn phím' : 'Hide Keypad'}
+                          </Text>
+                        </TouchableOpacity>
+                      </View>
+                      <View style={styles.measInputGrid}>
+                        <View style={styles.measInputGroup}>
+                          <Text style={styles.measInputLabel}>{language === 'vi' ? 'Vòng Ngực' : 'Chest'}</Text>
+                          <View style={styles.measInputBox}>
+                            <TextInput
+                              style={styles.measInput}
+                              value={measChest}
+                              onChangeText={setMeasChest}
+                              placeholder="0"
+                              placeholderTextColor="#52525B"
+                              keyboardType="decimal-pad"
+                            />
+                            <Text style={styles.measUnitText}>cm</Text>
+                          </View>
+                        </View>
+
+                        <View style={styles.measInputGroup}>
+                          <Text style={styles.measInputLabel}>{language === 'vi' ? 'Vòng Eo' : 'Waist'}</Text>
+                          <View style={styles.measInputBox}>
+                            <TextInput
+                              style={styles.measInput}
+                              value={measWaist}
+                              onChangeText={setMeasWaist}
+                              placeholder="0"
+                              placeholderTextColor="#52525B"
+                              keyboardType="decimal-pad"
+                            />
+                            <Text style={styles.measUnitText}>cm</Text>
+                          </View>
+                        </View>
+
+                        <View style={styles.measInputGroup}>
+                          <Text style={styles.measInputLabel}>{language === 'vi' ? 'Vòng Mông' : 'Hips'}</Text>
+                          <View style={styles.measInputBox}>
+                            <TextInput
+                              style={styles.measInput}
+                              value={measHips}
+                              onChangeText={setMeasHips}
+                              placeholder="0"
+                              placeholderTextColor="#52525B"
+                              keyboardType="decimal-pad"
+                            />
+                            <Text style={styles.measUnitText}>cm</Text>
+                          </View>
+                        </View>
+
+                        <View style={styles.measInputGroup}>
+                          <Text style={styles.measInputLabel}>{language === 'vi' ? 'Bắp Tay' : 'Biceps'}</Text>
+                          <View style={styles.measInputBox}>
+                            <TextInput
+                              style={styles.measInput}
+                              value={measBiceps}
+                              onChangeText={setMeasBiceps}
+                              placeholder="0"
+                              placeholderTextColor="#52525B"
+                              keyboardType="decimal-pad"
+                            />
+                            <Text style={styles.measUnitText}>cm</Text>
+                          </View>
+                        </View>
+
+                        <View style={styles.measInputGroup}>
+                          <Text style={styles.measInputLabel}>{language === 'vi' ? 'Vòng Đùi' : 'Thigh'}</Text>
+                          <View style={styles.measInputBox}>
+                            <TextInput
+                              style={styles.measInput}
+                              value={measThigh}
+                              onChangeText={setMeasThigh}
+                              placeholder="0"
+                              placeholderTextColor="#52525B"
+                              keyboardType="decimal-pad"
+                            />
+                            <Text style={styles.measUnitText}>cm</Text>
+                          </View>
+                        </View>
+                      </View>
+                    </View>
+
+                    {/* Secondary Measurements: Foot dimensions (Length & Width) */}
+                    <View style={{ marginTop: 8 }}>
+                      <Text style={styles.measSectionTitle}>
+                        {language === 'vi' ? 'BÀN CHÂN (CM)' : 'FOOT DIMENSIONS (CM)'}
+                      </Text>
+
+                      <View style={{ flexDirection: 'row', gap: 10, marginBottom: 4 }}>
+                        {/* Chiều dài bàn chân */}
+                        <View style={{ flex: 1 }}>
+                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, marginBottom: 5 }}>
+                            <Footprints size={12} color="#38BDF8" />
+                            <Text style={styles.measInputLabel}>
+                              {language === 'vi' ? 'Chiều Dài' : 'Length'}
+                            </Text>
+                          </View>
+                          <View style={styles.measInputBox}>
+                            <TextInput
+                              style={styles.measInput}
+                              value={measFootLength}
+                              onChangeText={setMeasFootLength}
+                              placeholder="26.0"
+                              placeholderTextColor="#52525B"
+                              keyboardType="decimal-pad"
+                            />
+                            <Text style={styles.measUnitText}>cm</Text>
+                          </View>
+                        </View>
+
+                        {/* Bề ngang bàn chân */}
+                        <View style={{ flex: 1 }}>
+                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, marginBottom: 5 }}>
+                            <Scale size={12} color="#FF9F0A" />
+                            <Text style={styles.measInputLabel}>
+                              {language === 'vi' ? 'Bề Ngang' : 'Width'}
+                            </Text>
+                          </View>
+                          <View style={styles.measInputBox}>
+                            <TextInput
+                              style={styles.measInput}
+                              value={measFootWidth}
+                              onChangeText={setMeasFootWidth}
+                              placeholder="9.8"
+                              placeholderTextColor="#52525B"
+                              keyboardType="decimal-pad"
+                            />
+                            <Text style={styles.measUnitText}>cm</Text>
+                          </View>
+                        </View>
+                      </View>
+                    </View>
+
+                    {/* Other Secondary Measurements: Calf, Shoulders, Weight */}
+                    <View style={{ marginTop: 8 }}>
+                      <Text style={styles.measSectionTitle}>
+                        {language === 'vi' ? 'CHỈ SỐ KHÁC' : 'OTHER METRICS'}
+                      </Text>
+                      <View style={styles.measInputGrid}>
+                        <View style={styles.measInputGroup}>
+                          <Text style={styles.measInputLabel}>{language === 'vi' ? 'Bắp Chuối' : 'Calf'}</Text>
+                          <View style={styles.measInputBox}>
+                            <TextInput
+                              style={styles.measInput}
+                              value={measCalf}
+                              onChangeText={setMeasCalf}
+                              placeholder="0"
+                              placeholderTextColor="#52525B"
+                              keyboardType="decimal-pad"
+                            />
+                            <Text style={styles.measUnitText}>cm</Text>
+                          </View>
+                        </View>
+
+                        <View style={styles.measInputGroup}>
+                          <Text style={styles.measInputLabel}>{language === 'vi' ? 'Chiều Rộng Vai' : 'Shoulders'}</Text>
+                          <View style={styles.measInputBox}>
+                            <TextInput
+                              style={styles.measInput}
+                              value={measShoulders}
+                              onChangeText={setMeasShoulders}
+                              placeholder="0"
+                              placeholderTextColor="#52525B"
+                              keyboardType="decimal-pad"
+                            />
+                            <Text style={styles.measUnitText}>cm</Text>
+                          </View>
+                        </View>
+
+                        <View style={styles.measInputGroup}>
+                          <Text style={styles.measInputLabel}>{language === 'vi' ? 'Cân Nặng' : 'Weight'}</Text>
+                          <View style={styles.measInputBox}>
+                            <TextInput
+                              style={styles.measInput}
+                              value={measWeight}
+                              onChangeText={setMeasWeight}
+                              placeholder="0"
+                              placeholderTextColor="#52525B"
+                              keyboardType="decimal-pad"
+                            />
+                            <Text style={styles.measUnitText}>kg</Text>
+                          </View>
+                        </View>
+                      </View>
+                    </View>
+
+                    {/* Notes */}
+                    <View style={{ marginTop: 4 }}>
+                      <Text style={styles.measInputLabel}>{language === 'vi' ? 'Ghi Chú' : 'Notes'}</Text>
+                      <View style={[styles.measInputBox, { height: 44 }]}>
+                        <TextInput
+                          style={[styles.measInput, { height: 40 }]}
+                          value={measNotes}
+                          onChangeText={setMeasNotes}
+                          placeholder={language === 'vi' ? 'Ví dụ: Đo sáng sớm bụng đói' : 'e.g. Measured fasting in morning'}
+                          placeholderTextColor="#52525B"
+                        />
+                      </View>
+                    </View>
+
+                    {/* Save Button */}
+                    <TouchableOpacity
+                      style={styles.measSaveBtn}
+                      onPress={handleSaveMeasurement}
+                      disabled={isSavingMeasurement}
+                      activeOpacity={0.85}
+                    >
+                      {isSavingMeasurement ? (
+                        <ActivityIndicator color="#050506" />
+                      ) : (
+                        <>
+                          <Check size={16} color="#050506" strokeWidth={2.5} style={{ marginRight: 6 }} />
+                          <Text style={styles.measSaveBtnText}>
+                            {language === 'vi' ? 'Lưu & Phân Tích Thể Trạng' : 'Save & Analyze Metrics'}
+                          </Text>
+                        </>
+                      )}
+                    </TouchableOpacity>
+                  </View>
+                )}
+
+                {/* ----------------- TAB 2: ANALYSIS BREAKDOWN ----------------- */}
+                {measurementActiveTab === 'analysis' && (
+                  <View style={{ gap: 10, paddingTop: 4 }}>
+                    {!bodyAnalysis.hasSufficientData ? (
+                      <View style={styles.anthroEmptyBox}>
+                        <Text style={styles.anthroEmptyDesc}>
+                          {language === 'vi'
+                            ? 'Chưa có đủ số đo để tính toán. Hãy chuyển qua tab "Cập Nhật" và nhập ít nhất vòng Ngực, Eo, hoặc Bàn chân.'
+                            : 'Please enter measurements in the Input tab to view detailed proportions.'}
+                        </Text>
+                      </View>
+                    ) : (
+                      <>
+                        {/* 1. V-Taper / Hourglass Card */}
+                        {bodyAnalysis.vTaper && (
+                          <View style={styles.anthroAnalysisCard}>
+                            <View style={styles.anthroCardHeader}>
+                              <View style={{ flex: 1, paddingRight: 8 }}>
+                                <Text style={styles.anthroCardTitle}>
+                                  {language === 'vi' ? 'TỶ LỆ V-TAPER / KHUNG THÂN' : 'V-TAPER / PHYSIQUE RATIO'}
+                                </Text>
+                                <Text style={styles.anthroCardValue}>
+                                  {bodyAnalysis.vTaper.ratio}{' '}
+                                  <Text style={{ fontSize: 12.5, color: '#71717A', fontWeight: '600' }}>
+                                    ({bodyAnalysis.vTaper.formulaUsed})
+                                  </Text>
+                                </Text>
+                              </View>
+                              <View style={styles.anthroCardBadge}>
+                                <Text style={styles.anthroCardBadgeText} numberOfLines={1}>
+                                  {bodyAnalysis.vTaper.label}
+                                </Text>
+                              </View>
+                            </View>
+                            <Text style={styles.anthroCardDesc}>{bodyAnalysis.vTaper.desc}</Text>
+                          </View>
+                        )}
+
+                        {/* 2. Waist to Height Ratio (WHtR) */}
+                        {bodyAnalysis.whtr && (
+                          <View style={styles.anthroAnalysisCard}>
+                            <View style={styles.anthroCardHeader}>
+                              <View style={{ flex: 1, paddingRight: 8 }}>
+                                <Text style={styles.anthroCardTitle}>
+                                  {language === 'vi' ? 'CHỈ SỐ EO / CHIỀU CAO (WHtR)' : 'WAIST-TO-HEIGHT RATIO'}
+                                </Text>
+                                <Text style={styles.anthroCardValue}>{bodyAnalysis.whtr.value}</Text>
+                              </View>
+                              <View style={[styles.anthroCardBadge, { backgroundColor: 'rgba(52, 199, 89, 0.15)', borderColor: 'rgba(52, 199, 89, 0.3)' }]}>
+                                <Text style={[styles.anthroCardBadgeText, { color: '#34C759' }]}>
+                                  {bodyAnalysis.whtr.label}
+                                </Text>
+                              </View>
+                            </View>
+                            <Text style={styles.anthroCardDesc}>{bodyAnalysis.whtr.desc}</Text>
+                          </View>
+                        )}
+
+                        {/* 3. Foot Proportions (Length x Width) & Base of Support */}
+                        {bodyAnalysis.footRatio && (
+                          <View style={styles.anthroAnalysisCard}>
+                            <View style={styles.anthroCardHeader}>
+                              <View style={{ flex: 1, paddingRight: 8 }}>
+                                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 2 }}>
+                                  <Footprints size={13} color="#FF9F0A" />
+                                  <Text style={styles.anthroCardTitle}>
+                                    {language === 'vi' ? 'CHỈ SỐ BÀN CHÂN & MẶT ĐẾ' : 'FOOT CONTACT BASE'}
+                                  </Text>
+                                </View>
+                                <Text style={styles.anthroCardValue}>
+                                  {bodyAnalysis.footRatio.length}
+                                  {bodyAnalysis.footRatio.width ? ` × ${bodyAnalysis.footRatio.width}` : ''} cm
+                                </Text>
+                              </View>
+                              <View style={[styles.anthroCardBadge, { backgroundColor: 'rgba(255, 159, 10, 0.15)', borderColor: 'rgba(255, 159, 10, 0.3)' }]}>
+                                <Text style={[styles.anthroCardBadgeText, { color: '#FF9F0A' }]}>
+                                  {bodyAnalysis.footRatio.label}
+                                </Text>
+                              </View>
+                            </View>
+                            <Text style={styles.anthroCardDesc}>{bodyAnalysis.footRatio.biomechanicsDesc}</Text>
+                            <View style={styles.anthroTipBox}>
+                              <Text style={styles.anthroTipText}>💡 {bodyAnalysis.footRatio.squatTip}</Text>
+                            </View>
+                          </View>
+                        )}
+
+                        {/* 4. Upper / Lower Symmetry */}
+                        {bodyAnalysis.upperLowerBalance && (
+                          <View style={styles.anthroAnalysisCard}>
+                            <View style={styles.anthroCardHeader}>
+                              <View style={{ flex: 1, paddingRight: 8 }}>
+                                <Text style={styles.anthroCardTitle}>
+                                  {language === 'vi' ? 'CÂN ĐỐI THÂN TRÊN / DƯỚI' : 'UPPER/LOWER BALANCE'}
+                                </Text>
+                                <Text style={styles.anthroCardValue}>{bodyAnalysis.upperLowerBalance.ratio}</Text>
+                              </View>
+                              <View style={styles.anthroCardBadge}>
+                                <Text style={styles.anthroCardBadgeText} numberOfLines={1}>
+                                  {bodyAnalysis.upperLowerBalance.label}
+                                </Text>
+                              </View>
+                            </View>
+                            <Text style={styles.anthroCardDesc}>{bodyAnalysis.upperLowerBalance.desc}</Text>
+                          </View>
+                        )}
+                      </>
+                    )}
+                  </View>
+                )}
+
+                {/* ----------------- TAB 3: HISTORY ----------------- */}
+                {measurementActiveTab === 'history' && (
+                  <View style={{ gap: 10, paddingTop: 4 }}>
+                    {measurementHistory.length === 0 ? (
+                      <View style={styles.anthroEmptyBox}>
+                        <Text style={styles.anthroEmptyDesc}>
+                          {language === 'vi' ? 'Chưa có nhật ký số đo nào.' : 'No measurement logs yet.'}
+                        </Text>
+                      </View>
+                    ) : (
+                      measurementHistory.map((item) => (
+                        <View key={item.id} style={styles.measHistoryRow}>
+                          <View style={styles.measHistoryHeader}>
+                            <Text style={styles.measHistoryDate}>{getFormattedDate(item.logged_at)}</Text>
+                            <TouchableOpacity
+                              onPress={() => item.id && handleDeleteMeasurement(item.id)}
+                              style={{ padding: 4 }}
+                            >
+                              <Trash2 size={15} color="#FF453A" />
+                            </TouchableOpacity>
+                          </View>
+
+                          <View style={styles.measHistoryChips}>
+                            {item.chest ? (
+                              <View style={styles.measHistoryChip}>
+                                <Text style={styles.measHistoryChipText}>Ngực: {item.chest}cm</Text>
+                              </View>
+                            ) : null}
+                            {item.waist ? (
+                              <View style={styles.measHistoryChip}>
+                                <Text style={styles.measHistoryChipText}>Eo: {item.waist}cm</Text>
+                              </View>
+                            ) : null}
+                            {item.hips ? (
+                              <View style={styles.measHistoryChip}>
+                                <Text style={styles.measHistoryChipText}>Mông: {item.hips}cm</Text>
+                              </View>
+                            ) : null}
+                            {item.biceps ? (
+                              <View style={styles.measHistoryChip}>
+                                <Text style={styles.measHistoryChipText}>Tay: {item.biceps}cm</Text>
+                              </View>
+                            ) : null}
+                            {item.thigh ? (
+                              <View style={styles.measHistoryChip}>
+                                <Text style={styles.measHistoryChipText}>Đùi: {item.thigh}cm</Text>
+                              </View>
+                            ) : null}
+                            {item.foot_length ? (
+                              <View style={[styles.measHistoryChip, { borderColor: 'rgba(255, 159, 10, 0.3)' }]}>
+                                <Text style={[styles.measHistoryChipText, { color: '#FF9F0A' }]}>
+                                  Chân: {item.foot_length}{item.foot_width ? `×${item.foot_width}` : ''}cm
+                                </Text>
+                              </View>
+                            ) : null}
+                            {item.weight ? (
+                              <View style={styles.measHistoryChip}>
+                                <Text style={styles.measHistoryChipText}>{item.weight}kg</Text>
+                              </View>
+                            ) : null}
+                          </View>
+                        </View>
+                      ))
+                    )}
+                  </View>
+                )}
+                </AnimatedReanimated.View>
+              </ScrollView>
+            </View>
+          </AnimatedReanimated.View>
+        </KeyboardAvoidingView>
+      </Modal>
+
     </ScreenTransition>
   );
 }
@@ -1238,13 +2269,13 @@ export default function Profile() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: 'transparent',
+    backgroundColor: '#050506',
   },
   loadingContainer: {
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    backgroundColor: 'transparent',
+    backgroundColor: '#050506',
   },
   header: {
     flexDirection: 'row',
@@ -1274,32 +2305,32 @@ const styles = StyleSheet.create({
 
   // Athlete Hero Card styles
   profileHeroCard: {
-    padding: Spacing.lg,
+    padding: 18,
     borderRadius: 24,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.05)',
-    backgroundColor: 'rgba(255, 255, 255, 0.01)',
+    borderColor: 'rgba(255, 255, 255, 0.06)',
+    backgroundColor: '#121215',
     marginBottom: Spacing.md,
   },
   avatarRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: Spacing.md,
+    marginBottom: 10,
   },
   avatarCircleContainer: {
     position: 'relative',
   },
   avatarOuterRing: {
-    width: 78,
-    height: 78,
-    borderRadius: 39,
+    width: 66,
+    height: 66,
+    borderRadius: 33,
     justifyContent: 'center',
     alignItems: 'center',
   },
   avatarInnerRing: {
-    width: 70,
-    height: 70,
-    borderRadius: 35,
+    width: 60,
+    height: 60,
+    borderRadius: 30,
     backgroundColor: '#18181B',
     justifyContent: 'center',
     alignItems: 'center',
@@ -1328,13 +2359,31 @@ const styles = StyleSheet.create({
     borderColor: '#050505',
   },
   profileDetails: {
-    marginLeft: Spacing.md + 2,
+    marginLeft: Spacing.md,
     flex: 1,
   },
   profileName: {
     color: '#FFFFFF',
     fontSize: 22,
     fontWeight: FontWeight.heavy,
+  },
+  profileRoleBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 4,
+  },
+  profileRoleDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: '#38BDF8',
+  },
+  profileRoleText: {
+    color: '#A1A1AA',
+    fontSize: 12,
+    fontWeight: '600',
+    letterSpacing: 0.2,
   },
   athleteIdentityText: {
     color: '#A3A3A3',
@@ -1344,14 +2393,14 @@ const styles = StyleSheet.create({
   athleteBadge: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(212, 175, 55, 0.1)',
+    backgroundColor: 'rgba(255, 255, 255, 0.1)',
     alignSelf: 'flex-start',
     paddingVertical: 4,
     paddingHorizontal: 10,
     borderRadius: 12,
     marginTop: 8,
     borderWidth: 0.8,
-    borderColor: 'rgba(212, 175, 55, 0.25)',
+    borderColor: 'rgba(255, 255, 255, 0.25)',
   },
   athleteBadgeText: {
     color: Colors.gold,
@@ -1383,9 +2432,9 @@ const styles = StyleSheet.create({
   rankChip: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(212, 175, 55, 0.08)',
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
     borderWidth: 0.8,
-    borderColor: 'rgba(212, 175, 55, 0.25)',
+    borderColor: 'rgba(255, 255, 255, 0.25)',
     borderRadius: 12,
     paddingVertical: 3,
     paddingHorizontal: 8,
@@ -1567,7 +2616,7 @@ const styles = StyleSheet.create({
     width: 54,
     height: 54,
     borderRadius: 27,
-    backgroundColor: 'rgba(212, 175, 55, 0.1)',
+    backgroundColor: 'rgba(255, 255, 255, 0.1)',
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 12,
@@ -1585,6 +2634,52 @@ const styles = StyleSheet.create({
     fontSize: 13,
     textAlign: 'center',
     lineHeight: 18,
+  },
+  bodyStatsQuickBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: '#16171B',
+    borderRadius: 14,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    marginTop: 12,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.05)',
+  },
+  bodyStatItem: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  bodyStatLabel: {
+    color: '#71717A',
+    fontSize: 10,
+    fontWeight: '700',
+    letterSpacing: 0.6,
+    textTransform: 'uppercase',
+    marginBottom: 3,
+  },
+  bodyStatValue: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '800',
+  },
+  bodyStatDivider: {
+    width: 1,
+    height: 20,
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+  },
+  compactEmptyPhotoBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: '#121215',
+    borderRadius: 16,
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.05)',
   },
 
   // Section Header
@@ -1646,7 +2741,7 @@ const styles = StyleSheet.create({
     textTransform: 'uppercase',
   },
   prBadgeMini: {
-    backgroundColor: 'rgba(212, 175, 55, 0.15)',
+    backgroundColor: 'rgba(255, 255, 255, 0.15)',
     borderWidth: 0.8,
     borderColor: Colors.gold,
     paddingHorizontal: 4,
@@ -1766,7 +2861,7 @@ const styles = StyleSheet.create({
     position: 'relative',
   },
   todayInner: {
-    borderColor: 'rgba(212, 175, 55, 0.35)', // ring gold muted
+    borderColor: 'rgba(255, 255, 255, 0.35)', // ring gold muted
   },
   todayWorkoutInner: {
     borderColor: Colors.gold, // ring gold cho today có tập
@@ -1952,7 +3047,7 @@ const styles = StyleSheet.create({
     fontWeight: FontWeight.bold,
   },
   prBadgeMiniText: {
-    backgroundColor: 'rgba(212, 175, 55, 0.15)',
+    backgroundColor: 'rgba(255, 255, 255, 0.15)',
     borderWidth: 0.8,
     borderColor: Colors.gold,
     paddingHorizontal: 4,
@@ -1997,6 +3092,7 @@ const styles = StyleSheet.create({
     borderRadius: 2,
     backgroundColor: 'rgba(255, 255, 255, 0.15)',
     alignSelf: 'center',
+    marginTop: 12,
     marginBottom: 16,
   },
   sheetHeaderRow: {
@@ -2068,9 +3164,9 @@ const styles = StyleSheet.create({
     height: '100%',
   },
   prBox: {
-    backgroundColor: 'rgba(212, 175, 55, 0.05)',
+    backgroundColor: 'rgba(255, 255, 255, 0.05)',
     borderWidth: 1,
-    borderColor: 'rgba(212, 175, 55, 0.15)',
+    borderColor: 'rgba(255, 255, 255, 0.15)',
     borderRadius: 14,
     padding: 12,
     marginBottom: Spacing.md,
@@ -2213,6 +3309,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     borderBottomWidth: 1,
     borderBottomColor: 'rgba(255, 255, 255, 0.06)',
+    paddingHorizontal: 20,
+    paddingTop: 4,
     paddingBottom: Spacing.md,
     marginBottom: Spacing.md,
   },
@@ -2220,6 +3318,88 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: FontSize.md + 1,
     fontWeight: FontWeight.bold,
+  },
+  sheetSub: {
+    color: '#8E8E93',
+    fontSize: 12,
+    fontWeight: '500',
+    marginTop: 2,
+  },
+  sheetCloseBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: 'rgba(255, 255, 255, 0.06)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  customTitleInputBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(255, 255, 255, 0.05)',
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.1)',
+    paddingHorizontal: 12,
+    height: 44,
+    marginBottom: 14,
+  },
+  customTitleInput: {
+    flex: 1,
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  customTitleSaveBtn: {
+    backgroundColor: '#00F5D4',
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  titleOptionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: 'rgba(255, 255, 255, 0.03)',
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.06)',
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    marginBottom: 8,
+  },
+  titleOptionRowActive: {
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    borderColor: 'rgba(255, 255, 255, 0.25)',
+  },
+  titleOptionName: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '700',
+    marginBottom: 2,
+  },
+  titleOptionNameActive: {
+    color: '#00F5D4',
+  },
+  titleOptionDesc: {
+    color: '#8E8E93',
+    fontSize: 11,
+    fontWeight: '500',
+  },
+  titleRadioCircle: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    borderWidth: 1.5,
+    borderColor: 'rgba(255, 255, 255, 0.25)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  titleRadioCircleActive: {
+    backgroundColor: '#00F5D4',
+    borderColor: '#00F5D4',
   },
   sheetOptionRow: {
     flexDirection: 'row',
@@ -2240,7 +3420,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
   },
   viewAllBtnText: {
-    color: '#D4AF37',
+    color: '#38BDF8',
     fontSize: FontSize.xs,
     fontWeight: FontWeight.semibold,
     marginRight: 4,
@@ -2254,7 +3434,7 @@ const styles = StyleSheet.create({
     marginBottom: 0,
   },
   previewSubTitle: {
-    color: 'rgba(212, 175, 55, 0.8)',
+    color: 'rgba(255, 255, 255, 0.8)',
     fontSize: 10,
     fontWeight: FontWeight.bold,
     letterSpacing: 1.2,
@@ -2270,9 +3450,9 @@ const styles = StyleSheet.create({
     width: 26,
     height: 26,
     borderRadius: 13,
-    backgroundColor: 'rgba(212, 175, 55, 0.1)',
+    backgroundColor: 'rgba(255, 255, 255, 0.1)',
     borderWidth: 1.2,
-    borderColor: 'rgba(212, 175, 55, 0.35)',
+    borderColor: 'rgba(255, 255, 255, 0.35)',
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: 10,
@@ -2311,12 +3491,12 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   previewXpRewardLocked: {
-    color: '#D4AF37',
+    color: '#38BDF8',
     fontSize: 10,
     fontWeight: FontWeight.bold,
-    backgroundColor: 'rgba(212, 175, 55, 0.1)',
+    backgroundColor: 'rgba(56, 189, 248, 0.1)',
     borderWidth: 1,
-    borderColor: 'rgba(212, 175, 55, 0.25)',
+    borderColor: 'rgba(56, 189, 248, 0.25)',
     paddingHorizontal: 8,
     paddingVertical: 3,
     borderRadius: Radius.chip,
@@ -2379,4 +3559,464 @@ const styles = StyleSheet.create({
     lineHeight: 20,
     fontWeight: '500',
   },
+
+  // Body Anthropometrics Card Styles
+  bodyAnthropometricsCard: {
+    backgroundColor: '#111216',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+    borderRadius: 24,
+    padding: 16,
+    marginBottom: Spacing.md,
+  },
+  anthropometricsHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  anthropometricsHeaderLeft: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginRight: 8,
+  },
+  anthropometricsIconBadge: {
+    width: 26,
+    height: 26,
+    borderRadius: 8,
+    backgroundColor: 'rgba(56, 189, 248, 0.12)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  anthropometricsTitle: {
+    color: '#A1A1AA',
+    fontSize: 11.5,
+    fontWeight: '800',
+    letterSpacing: 0.8,
+    textTransform: 'uppercase',
+  },
+  anthropometricsActionBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(56, 189, 248, 0.1)',
+    borderWidth: 1,
+    borderColor: 'rgba(56, 189, 248, 0.25)',
+    borderRadius: 14,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+  anthropometricsActionText: {
+    color: '#38BDF8',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  anthroCleanGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    paddingTop: 6,
+  },
+  anthroCleanCell: {
+    width: '33.33%',
+    paddingVertical: 8,
+    alignItems: 'center',
+  },
+  anthroFooterLink: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+    paddingTop: 10,
+    marginTop: 6,
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(255, 255, 255, 0.06)',
+  },
+  anthroFooterText: {
+    color: '#71717A',
+    fontSize: 11.5,
+    fontWeight: '700',
+  },
+  anthropometricsBadgesRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginBottom: 12,
+  },
+  anthroRatioStrip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(255, 255, 255, 0.03)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.06)',
+    borderRadius: 16,
+    paddingVertical: 10,
+    paddingHorizontal: 8,
+    marginBottom: 10,
+  },
+  anthroRatioCol: {
+    flex: 1,
+    alignItems: 'center',
+    paddingHorizontal: 4,
+  },
+  anthroRatioDivider: {
+    width: 1,
+    height: 28,
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+  },
+  anthroRatioLabel: {
+    color: '#71717A',
+    fontSize: 9.5,
+    fontWeight: '800',
+    letterSpacing: 0.5,
+    marginBottom: 2,
+  },
+  anthroRatioVal: {
+    fontSize: 16,
+    fontWeight: '900',
+  },
+  anthroRatioSub: {
+    color: '#A1A1AA',
+    fontSize: 10,
+    fontWeight: '600',
+    marginTop: 1,
+  },
+  anthroPillBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(56, 189, 248, 0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(56, 189, 248, 0.25)',
+    borderRadius: 12,
+    paddingHorizontal: 10,
+    paddingVertical: 4.5,
+  },
+  anthroPillText: {
+    color: '#38BDF8',
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  anthropometricsGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginBottom: 10,
+  },
+  anthroGridCell: {
+    flexBasis: '31%',
+    flexGrow: 1,
+    backgroundColor: 'rgba(255, 255, 255, 0.03)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.06)',
+    borderRadius: 14,
+    paddingVertical: 10,
+    paddingHorizontal: 10,
+    alignItems: 'center',
+  },
+  anthroCellLabel: {
+    color: '#71717A',
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 0.5,
+    marginBottom: 2,
+  },
+  anthroCellValue: {
+    color: '#FFFFFF',
+    fontSize: 14.5,
+    fontWeight: '900',
+  },
+  anthroInsightBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: 'rgba(56, 189, 248, 0.06)',
+    borderWidth: 1,
+    borderColor: 'rgba(56, 189, 248, 0.15)',
+    borderRadius: 14,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    marginTop: 4,
+  },
+  anthroInsightText: {
+    color: '#E4E4E7',
+    fontSize: 12,
+    lineHeight: 16,
+    fontWeight: '600',
+  },
+  anthroEmptyBox: {
+    backgroundColor: 'rgba(255, 255, 255, 0.02)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.06)',
+    borderRadius: 16,
+    padding: 16,
+    marginTop: 12,
+    alignItems: 'center',
+  },
+  anthroEmptyDesc: {
+    color: '#8E8E93',
+    fontSize: 12.5,
+    textAlign: 'center',
+    lineHeight: 18,
+    marginBottom: 12,
+  },
+  anthroEmptyBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 14,
+    paddingVertical: 9,
+    paddingHorizontal: 16,
+  },
+  anthroEmptyBtnText: {
+    color: '#050506',
+    fontSize: 12.5,
+    fontWeight: '800',
+  },
+
+  // Modal Specific Styles
+  modalSegmentContainer: {
+    flexDirection: 'row',
+    marginTop: 4,
+    marginBottom: 12,
+    backgroundColor: '#121215',
+    borderRadius: 14,
+    padding: 3,
+    position: 'relative',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.06)',
+  },
+  modalSlidingPill: {
+    position: 'absolute',
+    top: 3,
+    bottom: 3,
+    left: 0,
+    borderRadius: 11,
+    backgroundColor: '#FFFFFF',
+    overflow: 'hidden',
+  },
+  modalSegmentBtn: {
+    flex: 1,
+    paddingVertical: 9,
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 1,
+  },
+  modalSegmentBtnText: {
+    color: '#8E8E93',
+    fontSize: 12.5,
+    fontWeight: '700',
+  },
+  modalSegmentBtnTextActive: {
+    color: '#050506',
+    fontWeight: '800',
+  },
+  keyboardDismissPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(56, 189, 248, 0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(56, 189, 248, 0.25)',
+    borderRadius: 12,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+  },
+  keyboardDismissText: {
+    color: '#38BDF8',
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  tabSegmentContainer: {
+    flexDirection: 'row',
+    backgroundColor: 'rgba(255, 255, 255, 0.06)',
+    borderRadius: 12,
+    padding: 3,
+    marginBottom: 14,
+    marginTop: 4,
+  },
+  tabSegmentBtn: {
+    flex: 1,
+    paddingVertical: 8,
+    alignItems: 'center',
+    borderRadius: 9,
+  },
+  tabSegmentBtnActive: {
+    backgroundColor: '#FFFFFF',
+  },
+  tabSegmentText: {
+    color: '#A1A1AA',
+    fontSize: 12.5,
+    fontWeight: '700',
+  },
+  tabSegmentTextActive: {
+    color: '#050506',
+    fontWeight: '800',
+  },
+  measSectionTitle: {
+    color: '#71717A',
+    fontSize: 10.5,
+    fontWeight: '800',
+    letterSpacing: 0.8,
+    textTransform: 'uppercase',
+    marginBottom: 8,
+  },
+  measInputGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    rowGap: 10,
+  },
+  measInputGroup: {
+    width: '48.5%',
+  },
+  measInputLabel: {
+    color: '#D4D4D8',
+    fontSize: 12,
+    fontWeight: '700',
+    marginBottom: 5,
+  },
+  measInputBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(255, 255, 255, 0.04)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.1)',
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    height: 44,
+  },
+  measInput: {
+    flex: 1,
+    color: '#FFFFFF',
+    fontSize: 14.5,
+    fontWeight: '700',
+    padding: 0,
+  },
+  measUnitText: {
+    color: '#71717A',
+    fontSize: 12,
+    fontWeight: '700',
+    marginLeft: 4,
+  },
+  measHelperText: {
+    color: '#71717A',
+    fontSize: 11,
+    marginTop: 3,
+    lineHeight: 14,
+  },
+  measSaveBtn: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    height: 48,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 10,
+    marginBottom: 10,
+  },
+  measSaveBtnText: {
+    color: '#050506',
+    fontSize: 14.5,
+    fontWeight: '800',
+  },
+
+  // Analysis Cards in Modal
+  anthroAnalysisCard: {
+    backgroundColor: 'rgba(255, 255, 255, 0.03)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+    borderRadius: 16,
+    padding: 14,
+  },
+  anthroCardHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 8,
+  },
+  anthroCardTitle: {
+    color: '#A1A1AA',
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 0.6,
+    textTransform: 'uppercase',
+  },
+  anthroCardValue: {
+    color: '#FFFFFF',
+    fontSize: 17,
+    fontWeight: '900',
+    marginTop: 2,
+  },
+  anthroCardBadge: {
+    backgroundColor: 'rgba(56, 189, 248, 0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(56, 189, 248, 0.25)',
+    borderRadius: 10,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    alignSelf: 'center',
+  },
+  anthroCardBadgeText: {
+    color: '#38BDF8',
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  anthroCardDesc: {
+    color: '#D4D4D8',
+    fontSize: 12,
+    lineHeight: 16.5,
+  },
+  anthroTipBox: {
+    backgroundColor: 'rgba(255, 159, 10, 0.08)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 159, 10, 0.2)',
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    marginTop: 8,
+  },
+  anthroTipText: {
+    color: '#FF9F0A',
+    fontSize: 11.5,
+    lineHeight: 16,
+    fontWeight: '600',
+  },
+
+  // History Row
+  measHistoryRow: {
+    backgroundColor: 'rgba(255, 255, 255, 0.03)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.06)',
+    borderRadius: 16,
+    padding: 12,
+  },
+  measHistoryHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 8,
+  },
+  measHistoryDate: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  measHistoryChips: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  measHistoryChip: {
+    backgroundColor: 'rgba(255, 255, 255, 0.04)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+    borderRadius: 8,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+  },
+  measHistoryChipText: {
+    color: '#D4D4D8',
+    fontSize: 11,
+    fontWeight: '600',
+  },
 });
+

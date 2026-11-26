@@ -44,7 +44,6 @@ export function RestTimerProvider({ children }: { children: React.ReactNode }) {
           title: 'HẾT GIỜ NGHỈ!',
           body: 'Thời gian nghỉ giữa các hiệp đã hết. Trở lại tập luyện ngay!',
           sound: true,
-          channelId: 'default',
         },
         trigger: {
           type: 'timeInterval',

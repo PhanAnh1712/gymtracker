@@ -82,7 +82,6 @@ export async function scheduleWorkoutReminder(
           title: "Kỷ luật tập luyện",
           body: "Đã đến giờ thực hiện buổi tập. Mở CORE để ghi nhận hiệu suất hôm nay.",
           sound: true,
-          channelId: 'default',
         },
         trigger: {
           type: 'calendar',

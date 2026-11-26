@@ -485,11 +485,11 @@ export default function WorkoutDetailScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#050505',
+    backgroundColor: '#050506',
   },
   loadingContainer: {
     flex: 1,
-    backgroundColor: '#050505',
+    backgroundColor: '#050506',
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -599,9 +599,9 @@ const styles = StyleSheet.create({
     width: 56,
     height: 56,
     borderRadius: 28,
-    backgroundColor: 'rgba(214, 175, 55, 0.08)',
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
     borderWidth: 1,
-    borderColor: 'rgba(214, 175, 55, 0.25)',
+    borderColor: 'rgba(255, 255, 255, 0.25)',
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: Spacing.md,
@@ -621,9 +621,9 @@ const styles = StyleSheet.create({
   addPhotoBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(214, 175, 55, 0.06)',
+    backgroundColor: 'rgba(255, 255, 255, 0.06)',
     borderWidth: 1,
-    borderColor: 'rgba(214, 175, 55, 0.22)',
+    borderColor: 'rgba(255, 255, 255, 0.22)',
     paddingHorizontal: 16,
     paddingVertical: 9,
     borderRadius: 14,
@@ -687,9 +687,9 @@ const styles = StyleSheet.create({
   prCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(212, 175, 55, 0.04)',
+    backgroundColor: 'rgba(255, 255, 255, 0.04)',
     borderWidth: 1,
-    borderColor: 'rgba(212, 175, 55, 0.15)',
+    borderColor: 'rgba(255, 255, 255, 0.15)',
     borderRadius: 18,
     padding: 16,
     marginBottom: 10,
@@ -794,3 +794,4 @@ const styles = StyleSheet.create({
     fontWeight: FontWeight.bold,
   },
 });
+

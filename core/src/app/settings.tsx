@@ -218,8 +218,8 @@ export default function SettingsScreen() {
   const [pickerHours, setPickerHours] = useState(18);
   const [pickerMinutes, setPickerMinutes] = useState(0);
 
-  const hourScrollRef = useRef<ScrollView>(null);
-  const minScrollRef = useRef<ScrollView>(null);
+  const hourScrollRef = useRef<any>(null);
+  const minScrollRef = useRef<any>(null);
 
   const [timerAlertsEnabled, setTimerAlertsEnabled] = useState(true);
   const [weeklyReviewEnabled, setWeeklyReviewEnabled] = useState(true);
@@ -855,13 +855,6 @@ export default function SettingsScreen() {
   return (
     <ScreenTransition style={styles.container}>
       <SafeAreaView style={styles.container}>
-        <LinearGradient
-          colors={['#242428', '#080808']}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 0.8, y: 0.65 }}
-          style={StyleSheet.absoluteFillObject}
-        />
-        
         {/* Header bar */}
         <View style={styles.header}>
           <TouchableOpacity onPress={() => router.back()} style={styles.backBtn} activeOpacity={0.7}>
@@ -1010,15 +1003,15 @@ export default function SettingsScreen() {
         onRequestClose={() => setSheetVisible(false)}
       >
         <View style={StyleSheet.absoluteFill}>
-          {/* Backdrop absolute pressable */}
+          {/* [Animation Polish] Backdrop dimming overlay opacity: 0 -> 0.6 */}
           <Pressable 
-            style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0, 0, 0, 0.4)' }]} 
+            style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0, 0, 0, 0.6)' }]} 
             onPress={() => setSheetVisible(false)} 
           />
 
-          {/* Bottom Sheet Container */}
+          {/* [Animation Polish] Bottom Sheet critically damped spring */}
           <Animated.View 
-            entering={SlideInDown.springify().damping(28).stiffness(300).mass(0.4)} 
+            entering={SlideInDown.springify().damping(32).stiffness(350).mass(0.8)} 
             style={[styles.sheetContainer, { position: 'absolute', bottom: 0, left: 0, right: 0 }]}
           >
             <View style={styles.sheetContent}>
@@ -1241,7 +1234,7 @@ export default function SettingsScreen() {
                 {sheetType === 'bodyEdit' && (
                   <View style={styles.sheetForm}>
                     {/* Weight Card */}
-                    <View style={[styles.sliderCard, { backgroundColor: 'rgba(212, 175, 55, 0.03)', borderColor: 'rgba(212, 175, 55, 0.12)', width: '100%' }]}>
+                    <View style={[styles.sliderCard, { backgroundColor: 'rgba(255, 255, 255, 0.03)', borderColor: 'rgba(255, 255, 255, 0.12)', width: '100%' }]}>
                       <View style={styles.sliderHeader}>
                         <Text style={styles.sliderTitle}>{language === 'vi' ? 'CÂN NẶNG' : 'WEIGHT'}</Text>
                         <Text style={[styles.sliderValue, { color: Colors.gold }]}>
@@ -1478,7 +1471,7 @@ export default function SettingsScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: 'transparent',
+    backgroundColor: '#050506',
   },
   header: {
     flexDirection: 'row',
@@ -1631,16 +1624,16 @@ const styles = StyleSheet.create({
   // Bottom Sheet Modal styles
   sheetOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.65)',
+    backgroundColor: 'rgba(0,0,0,0.6)',
     justifyContent: 'flex-end',
   },
   sheetContainer: {
     width: '100%',
     backgroundColor: 'rgba(22, 22, 22, 0.98)',
-    borderTopLeftRadius: 32,
-    borderTopRightRadius: 32,
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
+    borderColor: 'rgba(255, 255, 255, 0.12)',
     borderBottomWidth: 0,
     overflow: 'hidden',
   },
@@ -1687,8 +1680,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
   },
   optionItemActive: {
-    backgroundColor: '#FFFFFF',
-    borderColor: '#FFFFFF',
+    backgroundColor: 'rgba(255, 255, 255, 0.10)',
+    borderColor: 'rgba(255, 255, 255, 0.28)',
   },
   optionText: {
     color: Colors.textSecondary,
@@ -1696,7 +1689,7 @@ const styles = StyleSheet.create({
     fontWeight: FontWeight.semibold,
   },
   optionTextActive: {
-    color: '#050505',
+    color: '#FFFFFF',
     fontWeight: FontWeight.bold,
   },
   multiselectTitle: {
@@ -1721,8 +1714,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 18,
   },
   chipItemActive: {
-    backgroundColor: Colors.gold,
-    borderColor: Colors.gold,
+    backgroundColor: 'rgba(255, 255, 255, 0.12)',
+    borderColor: 'rgba(255, 255, 255, 0.32)',
   },
   chipText: {
     color: Colors.textSecondary,
@@ -1730,7 +1723,7 @@ const styles = StyleSheet.create({
     fontWeight: FontWeight.semibold,
   },
   chipTextActive: {
-    color: '#050505',
+    color: '#FFFFFF',
     fontWeight: FontWeight.bold,
   },
 
@@ -1924,3 +1917,4 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
 });
+

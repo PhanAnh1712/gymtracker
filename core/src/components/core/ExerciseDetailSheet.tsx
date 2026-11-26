@@ -9,14 +9,14 @@ import {
   ActivityIndicator,
   Image,
   Dimensions,
-  InteractionManager,
 } from 'react-native';
+import { InteractionManager } from '@/utils/interaction';
 import { X, ChevronDown, ChevronUp, AlertTriangle, Dumbbell, Award, Clock } from 'lucide-react-native';
 import { Colors } from '@/constants/theme';
 import { Spacing, Radius, FontSize, FontWeight } from '@/constants/design';
 import { getDatabase, type Exercise } from '@/database/db';
 import CoreCard from './CoreCard';
-import Animated, { SlideInDown } from 'react-native-reanimated';
+import Animated, { SlideInDown, FadeIn, Easing } from 'react-native-reanimated';
 import { getExerciseImage } from '@/constants/exerciseImages';
 import { playSFX } from '@/utils/audio';
 import { getExerciseMedia } from '@/constants/exerciseMedia';
@@ -253,11 +253,20 @@ export default function ExerciseDetailSheet({
   const isTime = exercise?.measure_type === 'time';
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+    <Modal visible={visible} transparent animationType="none" onRequestClose={onClose}>
       <View style={styles.overlay}>
+        {/* [Animation Polish] Backdrop dimming overlay 0 -> 0.6 */}
+        <Animated.View 
+          entering={FadeIn.duration(280).easing(Easing.out(Easing.quad))}
+          style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0, 0, 0, 0.6)' }]} 
+        />
         <TouchableOpacity style={styles.dismissArea} activeOpacity={1} onPress={onClose} />
 
-        <View style={styles.sheetContainer}>
+        {/* [Animation Polish] Critically damped spring */}
+        <Animated.View 
+          entering={SlideInDown.springify().damping(32).stiffness(350).mass(0.8)} 
+          style={styles.sheetContainer}
+        >
           {/* Header */}
           <View style={styles.header}>
             <Text style={styles.headerTitle}>
@@ -433,7 +442,7 @@ export default function ExerciseDetailSheet({
 
             </ScrollView>
           )}
-        </View>
+        </Animated.View>
       </View>
     </Modal>
   );
@@ -442,7 +451,7 @@ export default function ExerciseDetailSheet({
 const styles = StyleSheet.create({
   overlay: {
     flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.65)',
+    backgroundColor: '#000000',
     justifyContent: 'flex-end',
   },
   dismissArea: {
@@ -451,11 +460,11 @@ const styles = StyleSheet.create({
   sheetContainer: {
     height: SCREEN_HEIGHT * 0.78,
     backgroundColor: '#0B0B0B',
-    borderTopLeftRadius: Radius.largeContainer,
-    borderTopRightRadius: Radius.largeContainer,
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
     paddingTop: Spacing.md,
     borderWidth: 1,
-    borderColor: Colors.borderMuted,
+    borderColor: 'rgba(255, 255, 255, 0.12)',
   },
   header: {
     flexDirection: 'row',

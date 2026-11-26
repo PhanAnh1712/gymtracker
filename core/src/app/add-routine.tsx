@@ -176,7 +176,9 @@ export default function AddRoutine() {
               <ArrowLeft color={Colors.text} size={24} />
             </TouchableOpacity>
             <Text style={styles.headerTitle}>
-              {language === 'vi' ? 'Thiết Kế Buổi Tập' : 'Design Routine'}
+              {dayOfWeek === '-1' || routine?.day_of_week === -1
+                ? (language === 'vi' ? 'Tạo Mẫu Buổi Tập' : 'Create Routine Template')
+                : (language === 'vi' ? 'Thiết Kế Buổi Tập' : 'Design Routine')}
             </Text>
             <View style={{ width: 32 }} />
           </View>
@@ -184,13 +186,15 @@ export default function AddRoutine() {
           {/* Routine Name Input */}
           <View style={styles.nameInputWrapper}>
             <Text style={styles.inputLabel}>
-              {language === 'vi' ? 'Tên buổi tập' : 'Routine Name'}
+              {dayOfWeek === '-1' || routine?.day_of_week === -1
+                ? (language === 'vi' ? 'Tên mẫu giáo án (Lưu vào thư viện)' : 'Template Name (Save to Library)')
+                : (language === 'vi' ? 'Tên buổi tập' : 'Routine Name')}
             </Text>
             <TextInput
               style={styles.nameInput}
               value={customName}
               onChangeText={setCustomName}
-              placeholder={language === 'vi' ? "Ví dụ: Push Day, Leg Day..." : "e.g., Push Day, Leg Day..."}
+              placeholder={language === 'vi' ? "Ví dụ: Push Day, Hypertrophy Leg Day..." : "e.g., Push Day, Leg Day..."}
               placeholderTextColor={Colors.textTertiary}
               autoCorrect={false}
             />
@@ -296,18 +300,34 @@ export default function AddRoutine() {
 
           {/* Footer Save Button */}
           <View style={styles.footer}>
-            {selectedExercises.length === 0 ? (
-              <SecondaryButton 
-                title={language === 'vi' ? "Đặt Làm Ngày Nghỉ" : "Set as Rest Day"} 
-                onPress={handleSave} 
-                loading={saving} 
-              />
+            {(dayOfWeek === '-1' || routine?.day_of_week === -1) ? (
+              selectedExercises.length === 0 ? (
+                <PrimaryButton 
+                  title={language === 'vi' ? "+ Chọn Bài Tập Cho Mẫu" : "+ Select Exercises"} 
+                  onPress={() => setAddExSheetVisible(true)} 
+                  loading={saving} 
+                />
+              ) : (
+                <PrimaryButton 
+                  title={language === 'vi' ? "Lưu Vào Thư Viện Mẫu" : "Save to Template Library"} 
+                  onPress={handleSave} 
+                  loading={saving} 
+                />
+              )
             ) : (
-              <PrimaryButton 
-                title={language === 'vi' ? "Lưu Lịch Tập" : "Save Routine"} 
-                onPress={handleSave} 
-                loading={saving} 
-              />
+              selectedExercises.length === 0 ? (
+                <SecondaryButton 
+                  title={language === 'vi' ? "Đặt Làm Ngày Nghỉ" : "Set as Rest Day"} 
+                  onPress={handleSave} 
+                  loading={saving} 
+                />
+              ) : (
+                <PrimaryButton 
+                  title={language === 'vi' ? "Lưu Lịch Tập" : "Save Routine"} 
+                  onPress={handleSave} 
+                  loading={saving} 
+                />
+              )
             )}
           </View>
         </Animated.View>

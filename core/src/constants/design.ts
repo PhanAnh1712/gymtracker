@@ -22,11 +22,11 @@ export const Radius = {
   row: 16,
   segmented: 16,
   tab: 16,
-  button: 16,
+  button: 9999,
   md: 20,
-  card: 20,
+  card: 22,
   lg: 24,
-  mainCard: 24,
+  mainCard: 26,
   xl: 28,
   largeContainer: 28,
   hero: 28,
@@ -68,7 +68,53 @@ export const BottomNav = {
 } as const;
 
 export const ButtonHeight = {
-  primary: 52,
-  secondary: 44,
+  primary: 56,
+  secondary: 46,
   small: 36,
+} as const;
+
+/**
+ * [Animation Polish] Precision UI Motion Tokens (Linear & iOS Physics)
+ */
+export const MotionTokens = {
+  // 1. Core Physics & Easing Curves
+  // Interactive & Modal Springs: critically damped (high initial velocity, rapid exponential deceleration, zero overshoot)
+  modalSpring: {
+    damping: 32,
+    stiffness: 350,
+    mass: 0.8,
+  },
+  // Non-Spring Timing Transitions: steep ease-out cubic-bezier bounded between 250ms and 350ms
+  timingBezier: [0.16, 1, 0.3, 1] as const,
+  timingDuration: 280,
+
+  // Micro-interactions & Buttons (scale: 1 -> 0.97 in 100ms, spring back to 1 with damping: 25, stiffness: 400)
+  pressDuration: 100,
+  pressScale: 0.97,
+  pressSpring: {
+    damping: 25,
+    stiffness: 400,
+  },
+  releaseDuration: 260,
+  releaseBezier: [0.16, 1, 0.3, 1] as const,
+
+  // Tab Transitions & Content Crossfade
+  tabDuration: 250,
+  tabBezier: [0.16, 1, 0.3, 1] as const,
+  tabLift: 8,
+  tabScaleStart: 0.99,
+
+  // Staggered Entrance & Content Reveal (index * 40ms, 300ms, opacity: 0 -> 1, translateY: 8 -> 0)
+  staggerInterval: 40,
+  staggerDuration: 300,
+  staggerLift: 8,
+  staggerBezier: [0.16, 1, 0.3, 1] as const,
+  staggerMaxItems: 10,
+
+  // Active Tab Indicator & Nav Spring (damping: 32, stiffness: 350, mass: 0.8)
+  navSpring: {
+    damping: 32,
+    stiffness: 350,
+    mass: 0.8,
+  },
 } as const;

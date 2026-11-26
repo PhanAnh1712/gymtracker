@@ -1,7 +1,8 @@
 import React from 'react';
-import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { StyleSheet, Text, TouchableOpacity, View, Platform } from 'react-native';
 import { Moon, ChevronsRight } from 'lucide-react-native';
 import Animated, { FadeInDown, FadeOutDown } from 'react-native-reanimated';
+import { BlurView } from 'expo-blur';
 import { useRestTimer } from '@/context/RestTimerContext';
 import { useLanguage } from '@/context/LanguageContext';
 import { Colors } from '@/constants/theme';
@@ -26,50 +27,52 @@ export default function RestTimerWidget() {
       exiting={FadeOutDown.duration(200)}
       style={styles.floatingContainer}
     >
-      {/* Left section: Icon + Label + Timer */}
-      <View style={styles.timerSection}>
-        <View style={styles.labelRow}>
-          <Moon size={14} color="#3B82F6" style={{ marginRight: 6 }} />
-          <Text style={styles.label}>{language === 'vi' ? 'Nghỉ ngơi' : 'Rest'}</Text>
+      <BlurView intensity={Platform.OS === 'ios' ? 45 : 20} tint="dark" style={styles.blurBackdrop}>
+        {/* Left section: Icon + Label + Timer */}
+        <View style={styles.timerSection}>
+          <View style={styles.labelRow}>
+            <Moon size={14} color="#E2E8F0" style={{ marginRight: 6 }} />
+            <Text style={styles.label}>{language === 'vi' ? 'Nghỉ ngơi' : 'Rest'}</Text>
+          </View>
+          <Text style={styles.timerText}>{formatTime(timeLeft)}</Text>
         </View>
-        <Text style={styles.timerText}>{formatTime(timeLeft)}</Text>
-      </View>
 
-      {/* Right section: Control buttons */}
-      <View style={styles.controlsRow}>
-        <TouchableOpacity
-          style={styles.adjustBtn}
-          onPress={() => {
-            playSFX('bop_high').catch(() => {});
-            addTime(-15);
-          }}
-          activeOpacity={0.7}
-        >
-          <Text style={styles.adjustBtnText}>-15s</Text>
-        </TouchableOpacity>
+        {/* Right section: Control buttons */}
+        <View style={styles.controlsRow}>
+          <TouchableOpacity
+            style={styles.adjustBtn}
+            onPress={() => {
+              playSFX('bop_high').catch(() => {});
+              addTime(-15);
+            }}
+            activeOpacity={0.7}
+          >
+            <Text style={styles.adjustBtnText}>-15s</Text>
+          </TouchableOpacity>
 
-        <TouchableOpacity
-          style={styles.adjustBtn}
-          onPress={() => {
-            playSFX('bop_high').catch(() => {});
-            addTime(15);
-          }}
-          activeOpacity={0.7}
-        >
-          <Text style={styles.adjustBtnText}>+15s</Text>
-        </TouchableOpacity>
+          <TouchableOpacity
+            style={styles.adjustBtn}
+            onPress={() => {
+              playSFX('bop_high').catch(() => {});
+              addTime(15);
+            }}
+            activeOpacity={0.7}
+          >
+            <Text style={styles.adjustBtnText}>+15s</Text>
+          </TouchableOpacity>
 
-        <TouchableOpacity
-          style={styles.skipBtn}
-          onPress={() => {
-            playSFX('dingdoo_skip').catch(() => {});
-            stopTimer();
-          }}
-          activeOpacity={0.7}
-        >
-          <ChevronsRight size={22} color="#050505" strokeWidth={2.5} />
-        </TouchableOpacity>
-      </View>
+          <TouchableOpacity
+            style={styles.skipBtn}
+            onPress={() => {
+              playSFX('dingdoo_skip').catch(() => {});
+              stopTimer();
+            }}
+            activeOpacity={0.7}
+          >
+            <ChevronsRight size={18} color="#050506" strokeWidth={2.8} />
+          </TouchableOpacity>
+        </View>
+      </BlurView>
     </Animated.View>
   );
 }
@@ -81,25 +84,30 @@ const styles = StyleSheet.create({
     left: '5%',
     right: '5%',
     width: '90%',
-    height: 78,
-    borderRadius: 39, // Capsule shape
-    backgroundColor: 'rgba(11, 11, 11, 0.95)',
+    height: 72,
+    borderRadius: 36, // Capsule shape
+    overflow: 'hidden',
+    backgroundColor: 'rgba(18, 20, 26, 0.92)',
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.06)',
+    borderColor: 'rgba(255, 255, 255, 0.1)',
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: 16 },
+    shadowOpacity: 0.65,
+    shadowRadius: 32,
+    elevation: 16,
+    zIndex: 999,
+  },
+  blurBackdrop: {
+    ...StyleSheet.absoluteFill,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 22,
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.45,
-    shadowRadius: 16,
-    elevation: 8,
-    zIndex: 999, // Ensure it floats on top of everything
+    paddingHorizontal: 20,
   },
   timerSection: {
     flexDirection: 'column',
     justifyContent: 'center',
+    paddingVertical: 2,
   },
   labelRow: {
     flexDirection: 'row',
@@ -114,41 +122,43 @@ const styles = StyleSheet.create({
   },
   timerText: {
     color: '#FFFFFF',
-    fontSize: 26,
+    fontSize: 24,
+    lineHeight: 28,
     fontWeight: FontWeight.heavy,
+    fontVariant: ['tabular-nums'],
   },
   controlsRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 8,
   },
   adjustBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 42,
+    height: 42,
+    borderRadius: 21,
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.12)',
-    backgroundColor: 'rgba(255, 255, 255, 0.04)',
+    backgroundColor: 'rgba(255, 255, 255, 0.06)',
     alignItems: 'center',
     justifyContent: 'center',
   },
   adjustBtnText: {
     color: '#FFFFFF',
-    fontSize: 10,
+    fontSize: 12,
     fontWeight: FontWeight.bold,
+    fontVariant: ['tabular-nums'],
   },
   skipBtn: {
-    width: 46,
-    height: 46,
-    borderRadius: 23,
+    width: 42,
+    height: 42,
+    borderRadius: 21,
     backgroundColor: '#FFFFFF',
     alignItems: 'center',
     justifyContent: 'center',
-    marginLeft: 4,
-    shadowColor: '#000000',
+    shadowColor: '#FFFFFF',
     shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.2,
-    shadowRadius: 4,
-    elevation: 2,
+    shadowOpacity: 0.25,
+    shadowRadius: 8,
+    elevation: 4,
   },
 });

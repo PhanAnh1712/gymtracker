@@ -1,17 +1,40 @@
 import { useEffect, useState } from 'react';
-import { View, StyleSheet, StatusBar, ActivityIndicator, Image, Text } from 'react-native';
+import { View, StyleSheet, ActivityIndicator, Image, Text, Platform, Appearance } from 'react-native';
+import { StatusBar } from 'expo-status-bar';
 import { Stack, router, usePathname, Redirect } from 'expo-router';
-import { ThemeProvider, DarkTheme } from '@react-navigation/native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import * as SystemUI from 'expo-system-ui';
 import { Colors } from '@/constants/theme';
 import { RestTimerProvider } from '@/context/RestTimerContext';
 import { LanguageProvider } from '@/context/LanguageContext';
-import { SystemQuestProvider } from '@/context/SystemQuestContext';
 import { getDatabase, getUserProfile } from '@/database/db';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { initAudio, playSFX } from '@/utils/audio';
+import { CoreLogo } from '@/components/core';
+import { DarkTheme, ThemeProvider } from '@react-navigation/native';
 import '@/utils/notifications';
+
+Appearance.setColorScheme('dark');
+SystemUI.setBackgroundColorAsync('#050506').catch(() => {});
+
+const CoreDarkTheme = {
+  ...DarkTheme,
+  dark: true,
+  colors: {
+    ...DarkTheme.colors,
+    background: '#050506',
+    card: '#050506',
+    text: '#FFFFFF',
+    border: '#181A20',
+    primary: '#FFFFFF',
+    notification: '#050506',
+  },
+};
+
+export const unstable_settings = {
+  anchor: '(tabs)',
+  initialRouteName: '(tabs)',
+};
 
 export default function RootLayout() {
   const [isReady, setIsReady] = useState(false);
@@ -21,13 +44,13 @@ export default function RootLayout() {
 
   // Khởi tạo DB
   useEffect(() => {
+    Appearance.setColorScheme('dark');
+    SystemUI.setBackgroundColorAsync('#050506').catch(() => {});
     const init = async () => {
       try {
         const db = await getDatabase(); // Khởi tạo DB
         await AsyncStorage.setItem('app_language', 'vi');
         await db.runAsync("UPDATE user_profile SET language = 'vi' WHERE id = 1");
-        await initAudio();
-        playSFX('badum_welcome').catch(() => {});
 
         const profile = await getUserProfile();
         const completed = profile?.onboarding_completed === 1;
@@ -76,66 +99,63 @@ export default function RootLayout() {
 
   if (!isReady) {
     return (
-      <View style={{ flex: 1, backgroundColor: '#000000', justifyContent: 'center', alignItems: 'center' }}>
-        <StatusBar barStyle="light-content" backgroundColor="transparent" translucent />
-        <Image
-          source={require('../../assets/images/splash-icon.png')}
-          style={{ width: 120, height: 120 }}
-          resizeMode="contain"
-        />
+      <View style={{ flex: 1, backgroundColor: '#050506', justifyContent: 'center', alignItems: 'center' }}>
+        <StatusBar style="light" />
+        <CoreLogo size={110} color="#FFFFFF" backgroundColor="#050506" />
       </View>
     );
   }
 
   return (
-    <GestureHandlerRootView style={{ flex: 1 }}>
-      <ThemeProvider value={DarkTheme}>
+    <GestureHandlerRootView style={{ flex: 1, backgroundColor: '#050506' }}>
+      <ThemeProvider value={CoreDarkTheme}>
         <LanguageProvider>
-          <SystemQuestProvider>
-            <RestTimerProvider>
-              <View style={styles.container}>
-          <LinearGradient
-            colors={['#1A1A1A', '#050505']}
-            start={{ x: 0.1, y: 0 }}
-            end={{ x: 0.9, y: 0.45 }}
-            style={StyleSheet.absoluteFillObject}
-          />
-          <StatusBar barStyle="light-content" backgroundColor="transparent" translucent />
-          
-          <Stack
-            screenOptions={{
-              headerShown: false,
-              contentStyle: { backgroundColor: 'transparent' },
-              animation: 'fade',
-            }}
-          >
-            {isOnboardingCompleted === false ? (
-              <>
-                <Stack.Screen 
-                  name="onboarding" 
-                  options={{
-                    gestureEnabled: false,
-                    animation: 'none'
-                  }}
-                />
-                <Stack.Screen name="(tabs)" />
-              </>
-            ) : (
-              <>
-                <Stack.Screen name="(tabs)" />
-                <Stack.Screen 
-                  name="onboarding" 
-                  options={{
-                    gestureEnabled: false,
-                  }}
-                />
-              </>
-            )}
+          <RestTimerProvider>
+            <View style={styles.container}>
+            <LinearGradient
+              colors={['#0D0E12', '#050506']}
+              start={{ x: 0.1, y: 0 }}
+              end={{ x: 0.9, y: 0.45 }}
+              style={StyleSheet.absoluteFill}
+            />
+            <StatusBar style="light" />
+            
+            <Stack
+              {...({
+                unstable_nativeProps: {
+                  style: { backgroundColor: '#050506', flex: 1 },
+                  nativeContainerStyle: { backgroundColor: '#050506' },
+                },
+              } as any)}
+              screenOptions={{
+                headerShown: false,
+                contentStyle: { backgroundColor: '#050506' },
+                animation: 'simple_push',
+                gestureEnabled: true,
+                fullScreenGestureShadowEnabled: true,
+              }}
+            >
+            <Stack.Screen 
+              name="(tabs)" 
+              options={{ 
+                gestureEnabled: false,
+                contentStyle: { backgroundColor: '#050506' } 
+              }} 
+            />
+            <Stack.Screen 
+              name="onboarding" 
+              options={{
+                gestureEnabled: false,
+                animation: 'fade',
+                contentStyle: { backgroundColor: '#050506' },
+              }}
+            />
             <Stack.Screen
               name="active-workout"
               options={{
-                animation: 'fade',
+                animation: 'simple_push',
                 gestureEnabled: false,
+                contentStyle: { backgroundColor: '#050506' },
               }}
             />
             <Stack.Screen
@@ -148,19 +168,33 @@ export default function RootLayout() {
             <Stack.Screen
               name="add-routine"
               options={{
-                animation: 'fade',
+                animation: 'simple_push',
+                gestureEnabled: true,
+                contentStyle: { backgroundColor: '#050506' },
               }}
             />
             <Stack.Screen
               name="settings"
               options={{
-                animation: 'fade',
+                animation: 'simple_push',
+                gestureEnabled: true,
+                contentStyle: { backgroundColor: '#050506' },
+              }}
+            />
+            <Stack.Screen
+              name="workout-detail"
+              options={{
+                animation: 'simple_push',
+                gestureEnabled: true,
+                contentStyle: { backgroundColor: '#050506' },
               }}
             />
             <Stack.Screen
               name="new-plan"
               options={{
-                animation: 'fade',
+                animation: 'simple_push',
+                gestureEnabled: true,
+                contentStyle: { backgroundColor: '#050506' },
               }}
             />
 
@@ -170,26 +204,21 @@ export default function RootLayout() {
           {isNavigatingToOnboarding && (
             <View 
               style={[
-                StyleSheet.absoluteFillObject, 
+                StyleSheet.absoluteFill, 
                 { 
-                  backgroundColor: '#000000', 
+                  backgroundColor: '#050506', 
                   justifyContent: 'center', 
                   alignItems: 'center',
                   zIndex: 99999
                 }
               ]}
             >
-              <StatusBar barStyle="light-content" backgroundColor="transparent" translucent />
-              <Image
-                source={require('../../assets/images/splash-icon.png')}
-                style={{ width: 120, height: 120 }}
-                resizeMode="contain"
-              />
+              <StatusBar style="light" />
+              <CoreLogo size={110} color="#FFFFFF" backgroundColor="#050506" />
             </View>
           )}
         </View>
             </RestTimerProvider>
-          </SystemQuestProvider>
         </LanguageProvider>
       </ThemeProvider>
     </GestureHandlerRootView>
@@ -199,13 +228,13 @@ export default function RootLayout() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#000000',
+    backgroundColor: '#050506',
   },
   splashContainer: {
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    backgroundColor: '#000000',
+    backgroundColor: '#050506',
   },
   splashContent: {
     alignItems: 'center',

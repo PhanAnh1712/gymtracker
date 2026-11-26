@@ -11,6 +11,7 @@ import {
 } from 'react-native';
 import { X, Play, Plus, Dumbbell, ChevronDown, ChevronUp, Calendar } from 'lucide-react-native';
 import { router } from 'expo-router';
+import Animated, { SlideInDown, FadeIn, Easing } from 'react-native-reanimated';
 import { Colors } from '@/constants/theme';
 import { Spacing, Radius, FontSize, FontWeight } from '@/constants/design';
 import { getDatabase, type Routine } from '@/database/db';
@@ -58,21 +59,19 @@ export default function RoutineSelectModal({
       );
       setCustomTemplates(templates);
 
-      // Count exercises for all routines
-      const allRoutines = [...weekly, ...templates];
+      // Count exercises for all routines via a single fast query
+      const allExRows = await db.getAllAsync<{ routine_id: number; name: string }>(
+        `SELECT re.routine_id, e.name FROM routine_exercises re 
+         JOIN exercises e ON re.exercise_id = e.id 
+         ORDER BY re.order_index ASC`
+      );
       const counts: Record<number, number> = {};
       const exercisesMap: Record<number, string[]> = {};
 
-      for (const r of allRoutines) {
-        const exs = await db.getAllAsync<{ name: string }>(
-          `SELECT e.name FROM routine_exercises re 
-           JOIN exercises e ON re.exercise_id = e.id 
-           WHERE re.routine_id = ? 
-           ORDER BY re.order_index ASC`,
-          [r.id!]
-        );
-        counts[r.id!] = exs.length;
-        exercisesMap[r.id!] = exs.map(e => e.name);
+      for (const row of allExRows) {
+        counts[row.routine_id] = (counts[row.routine_id] || 0) + 1;
+        if (!exercisesMap[row.routine_id]) exercisesMap[row.routine_id] = [];
+        exercisesMap[row.routine_id].push(row.name);
       }
 
       setExerciseCounts(counts);
@@ -110,11 +109,19 @@ export default function RoutineSelectModal({
   };
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+    <Modal visible={visible} transparent animationType="none" onRequestClose={onClose}>
       <View style={styles.overlay}>
-        <TouchableOpacity style={styles.dismissArea} activeOpacity={1} onPress={onClose} />
+        <Animated.View
+          entering={FadeIn.duration(280).easing(Easing.out(Easing.quad))}
+          style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0, 0, 0, 0.6)' }]}
+        >
+          <TouchableOpacity style={styles.dismissArea} activeOpacity={1} onPress={onClose} />
+        </Animated.View>
         
-        <View style={styles.sheetContainer}>
+        <Animated.View
+          entering={SlideInDown.springify().damping(32).stiffness(350).mass(0.8)}
+          style={styles.sheetContainer}
+        >
           {/* Header */}
           <View style={styles.header}>
             <Text style={styles.title}>
@@ -298,7 +305,7 @@ export default function RoutineSelectModal({
 
             </ScrollView>
           )}
-        </View>
+        </Animated.View>
       </View>
     </Modal>
   );
@@ -307,7 +314,7 @@ export default function RoutineSelectModal({
 const styles = StyleSheet.create({
   overlay: {
     flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.65)',
+    backgroundColor: 'transparent',
     justifyContent: 'flex-end',
   },
   dismissArea: {
@@ -316,11 +323,11 @@ const styles = StyleSheet.create({
   sheetContainer: {
     height: SCREEN_HEIGHT * 0.8,
     backgroundColor: Colors.panel,
-    borderTopLeftRadius: Radius.largeContainer,
-    borderTopRightRadius: Radius.largeContainer,
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
     paddingTop: Spacing.md,
     borderWidth: 1,
-    borderColor: Colors.borderMuted,
+    borderColor: 'rgba(255, 255, 255, 0.12)',
   },
   header: {
     flexDirection: 'row',

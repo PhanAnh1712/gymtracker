@@ -4,17 +4,23 @@
     "slug": "core",
     "version": "1.0.0",
     "orientation": "portrait",
+    "backgroundColor": "#050506",
     "icon": "./assets/images/icon.png",
     "scheme": "core",
     "userInterfaceStyle": "dark",
     "ios": {
       "icon": "./assets/images/icon.png",
+      "backgroundColor": "#050506",
+      "userInterfaceStyle": "dark",
       "bundleIdentifier": "com.core.gymtracker",
       "infoPlist": {
-        "ITSAppUsesNonExemptEncryption": false
+        "ITSAppUsesNonExemptEncryption": false,
+        "UIUserInterfaceStyle": "Dark",
+        "RCTRootViewBackgroundColor": 4278519046
       }
     },
     "android": {
+      "backgroundColor": "#050506",
       "package": "com.core.gymtracker",
       "adaptiveIcon": {
         "backgroundColor": "#050505",
@@ -35,12 +41,18 @@
     "plugins": [
       "expo-router",
       [
+        "expo-system-ui",
+        {
+          "backgroundColor": "#050506"
+        }
+      ],
+      [
         "expo-splash-screen",
         {
           "backgroundColor": "#050505",
           "android": {
             "image": "./assets/images/splash-icon.png",
-            "imageWidth": 76
+            "imageWidth": 120
           }
         }
       ],
@@ -55,7 +67,10 @@
           "microphonePermission": false
         }
       ],
-      "expo-audio"
+      "expo-audio",
+      "expo-image",
+      "expo-sharing",
+      "expo-status-bar"
     ],
     "experiments": {
       "typedRoutes": true,
