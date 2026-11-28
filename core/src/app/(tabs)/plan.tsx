@@ -46,6 +46,7 @@ import { CoreCard, PrimaryButton, ScreenTransition, SwipeableRow, SwapExerciseSh
 import { useLanguage } from '@/context/LanguageContext';
 import { Image as ExpoImage } from 'expo-image';
 import { getExerciseMedia } from '@/constants/exerciseMedia';
+import { detectRoutineCategory, getHeroImageByCategory } from '@/constants/heroMedia';
 
 const translateExerciseName = (name: string, lang: string) => {
   return name || '';
@@ -192,6 +193,7 @@ let globalSelectedDay = -1;
 
 export default function Plan() {
   const { t, language } = useLanguage();
+  const [heroSeed] = useState(() => Math.floor(Math.random() * 100));
   const [dataReady, setDataReady] = useState(false);
   const [loading, setLoading] = useState(false);
   const [routines, setRoutines] = useState<Routine[]>([]);
@@ -1383,7 +1385,11 @@ export default function Plan() {
                           >
                             {/* Background Image matching homepage */}
                             <ExpoImage
-                              source={hero.bgImage}
+                              source={getHeroImageByCategory(
+                                detectRoutineCategory(hero.nameEn, hero.focusEn, false),
+                                idx,
+                                heroSeed
+                              )}
                               style={[StyleSheet.absoluteFill, { opacity: 0.9 }]}
                               contentFit="cover"
                             />

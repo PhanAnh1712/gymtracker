@@ -37,6 +37,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Colors } from '@/constants/theme';
 import { Spacing, Radius, FontSize, FontWeight } from '@/constants/design';
 import { playSFX } from '@/utils/audio';
+import { getHeroImageForRoutine } from '@/constants/heroMedia';
 import {
   getUserProfile,
   getTodayRoutine,
@@ -235,6 +236,7 @@ const CountUpText = ({
 export default function Home() {
   const { t, language } = useLanguage();
   const SCREEN_WIDTH = Dimensions.get('window').width;
+  const [heroSeed] = useState(() => Math.floor(Math.random() * 100));
   const [dataReady, setDataReady] = useState(false);
   const [profile, setProfile] = useState<UserProfile>(DEFAULT_PROFILE);
   const [todayRoutine, setTodayRoutine] = useState<Routine | null>(null);
@@ -1670,19 +1672,13 @@ export default function Home() {
                     >
                       {/* Background Image */}
                       <ExpoImage
-                        source={isRest 
-                          ? (idx % 2 === 0 
-                            ? require('../../../assets/images/rest_day_bg_1.jpg') 
-                            : require('../../../assets/images/rest_day_bg_2.jpg'))
-                          : (idx % 5 === 0 
-                            ? require('../../../assets/images/workout_day_bg_1.jpg') 
-                            : idx % 5 === 1 
-                            ? require('../../../assets/images/workout_day_bg_2.jpg') 
-                            : idx % 5 === 2 
-                            ? require('../../../assets/images/workout_day_bg_3.jpg') 
-                            : idx % 5 === 3 
-                            ? require('../../../assets/images/workout_day_bg_4.jpg') 
-                            : require('../../../assets/images/workout_day_bg_5.jpg'))}
+                        source={getHeroImageForRoutine(
+                          item.routine?.name || '',
+                          item.routine?.description || '',
+                          isRest,
+                          idx,
+                          heroSeed
+                        )}
                         style={[StyleSheet.absoluteFill, { opacity: 0.9 }]}
                         contentFit="cover"
                       />
