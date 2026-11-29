@@ -27,6 +27,8 @@ import {
   Trophy, 
   ChevronRight, 
   ChevronLeft, 
+  ChevronDown,
+  ChevronUp,
   Settings, 
   X, 
   Calendar as CalendarIcon, 
@@ -291,8 +293,8 @@ export default function Profile() {
   const [measFootWidth, setMeasFootWidth] = useState('');
   const [measCalf, setMeasCalf] = useState('');
   const [measShoulders, setMeasShoulders] = useState('');
-  const [measWeight, setMeasWeight] = useState('');
   const [measNotes, setMeasNotes] = useState('');
+  const [showSecondaryMeas, setShowSecondaryMeas] = useState(false);
   const [isSavingMeasurement, setIsSavingMeasurement] = useState(false);
 
   // Compute scientific body analysis
@@ -325,7 +327,6 @@ export default function Profile() {
       setMeasFootWidth(data.foot_width ? data.foot_width.toString() : '');
       setMeasCalf(data.calf ? data.calf.toString() : '');
       setMeasShoulders(data.shoulders ? data.shoulders.toString() : '');
-      setMeasWeight(data.weight ? data.weight.toString() : (profile?.weight ? profile.weight.toString() : ''));
       setMeasNotes(data.notes || '');
     } else {
       setMeasChest('');
@@ -337,7 +338,6 @@ export default function Profile() {
       setMeasFootWidth('');
       setMeasCalf('');
       setMeasShoulders('');
-      setMeasWeight(profile?.weight ? profile.weight.toString() : '');
       setMeasNotes('');
     }
   };
@@ -345,6 +345,7 @@ export default function Profile() {
   const handleOpenMeasurementModal = (initialTab: 'input' | 'analysis' | 'history' = 'input') => {
     populateMeasurementForm(latestMeasurement);
     modalPillWidthValue.value = 0;
+    setShowSecondaryMeas(false);
     setMeasurementActiveTab(initialTab);
     setIsMeasurementModalVisible(true);
   };
@@ -360,13 +361,12 @@ export default function Profile() {
       const fw = parseFloat(measFootWidth) || null;
       const cal = parseFloat(measCalf) || null;
       const s = parseFloat(measShoulders) || null;
-      const wt = parseFloat(measWeight) || null;
 
-      if (!c && !w && !h && !b && !t && !fl && !fw) {
+      if (!s && !c && !w && !h && !b && !t && !cal && !fl && !fw) {
         Alert.alert(
           language === 'vi' ? 'Chưa có thông số' : 'No Measurements Entered',
           language === 'vi'
-            ? 'Vui lòng nhập ít nhất một số đo (Ngực, Eo, Bắp tay, Đùi hoặc Bàn chân).'
+            ? 'Vui lòng nhập ít nhất một số đo cơ thể.'
             : 'Please enter at least one measurement.'
         );
         return;
@@ -383,7 +383,7 @@ export default function Profile() {
         foot_width: fw,
         calf: cal,
         shoulders: s,
-        weight: wt,
+        weight: profile?.weight || null,
         logged_at: new Date().toISOString(),
         notes: measNotes.trim() || null,
       };
@@ -398,9 +398,6 @@ export default function Profile() {
       setLatestMeasurement(latest);
       const hist = await getBodyMeasurementHistory(20);
       setMeasurementHistory(hist);
-      if (wt) {
-        setProfile((prev) => ({ ...prev, weight: wt }));
-      }
 
       setMeasurementActiveTab('analysis');
     } catch (e: any) {
@@ -945,25 +942,25 @@ export default function Profile() {
                 </View>
 
                 <TouchableOpacity
-                  style={styles.anthropometricsActionBtn}
+                  style={latestMeasurement ? styles.anthropometricsActionBtn : styles.anthroSingleLogBtn}
                   onPress={() => handleOpenMeasurementModal('input')}
                   activeOpacity={0.75}
                 >
-                  <Plus size={12} color="#38BDF8" style={{ marginRight: 4 }} />
-                  <Text style={styles.anthropometricsActionText}>
+                  <Plus size={13} color={latestMeasurement ? '#38BDF8' : '#050506'} style={{ marginRight: 4 }} />
+                  <Text style={latestMeasurement ? styles.anthropometricsActionText : styles.anthroSingleLogBtnText}>
                     {latestMeasurement ? (language === 'vi' ? 'Cập nhật' : 'Edit') : (language === 'vi' ? 'Ghi số đo' : 'Log')}
                   </Text>
                 </TouchableOpacity>
               </View>
 
-              {latestMeasurement ? (
+              {latestMeasurement && (
                 <TouchableOpacity
                   activeOpacity={0.85}
                   onPress={() => handleOpenMeasurementModal('analysis')}
-                  style={{ marginTop: 14 }}
+                  style={{ marginTop: 12 }}
                 >
-                  {/* Clean 3-Column Ratio Summary Bar (No nested boxes, no long text) */}
-                  {(bodyAnalysis.vTaper || bodyAnalysis.whtr || bodyAnalysis.footRatio) && (
+                  {/* Clean 2-Column Physique Ratio Summary Bar */}
+                  {(bodyAnalysis.vTaper || bodyAnalysis.whtr) && (
                     <View style={styles.anthroRatioStrip}>
                       <View style={styles.anthroRatioCol}>
                         <Text style={styles.anthroRatioLabel} numberOfLines={1}>
@@ -984,22 +981,15 @@ export default function Profile() {
                           {bodyAnalysis.whtr ? bodyAnalysis.whtr.value : '--'}
                         </Text>
                       </View>
-
-                      <View style={styles.anthroRatioDivider} />
-
-                      <View style={styles.anthroRatioCol}>
-                        <Text style={styles.anthroRatioLabel} numberOfLines={1}>
-                          {language === 'vi' ? 'CHÂN ĐẾ' : 'BASE'}
-                        </Text>
-                        <Text style={[styles.anthroRatioVal, { color: '#FF9F0A' }]} numberOfLines={1}>
-                          {bodyAnalysis.footRatio ? `${bodyAnalysis.footRatio.ratioPercent}%` : '--'}
-                        </Text>
-                      </View>
                     </View>
                   )}
 
-                  {/* Minimalist 3x2 Measurements Grid (No heavy inner boxes) */}
+                  {/* Minimalist 3x2 Core Measurements Grid */}
                   <View style={styles.anthroCleanGrid}>
+                    <View style={styles.anthroCleanCell}>
+                      <Text style={styles.anthroCellLabel}>{language === 'vi' ? 'VAI' : 'SHOULDERS'}</Text>
+                      <Text style={styles.anthroCellValue} numberOfLines={1}>{latestMeasurement.shoulders ? `${latestMeasurement.shoulders} cm` : '--'}</Text>
+                    </View>
                     <View style={styles.anthroCleanCell}>
                       <Text style={styles.anthroCellLabel}>{language === 'vi' ? 'NGỰC' : 'CHEST'}</Text>
                       <Text style={styles.anthroCellValue} numberOfLines={1}>{latestMeasurement.chest ? `${latestMeasurement.chest} cm` : '--'}</Text>
@@ -1020,14 +1010,6 @@ export default function Profile() {
                       <Text style={styles.anthroCellLabel}>{language === 'vi' ? 'ĐÙI' : 'THIGH'}</Text>
                       <Text style={styles.anthroCellValue} numberOfLines={1}>{latestMeasurement.thigh ? `${latestMeasurement.thigh} cm` : '--'}</Text>
                     </View>
-                    <View style={styles.anthroCleanCell}>
-                      <Text style={styles.anthroCellLabel}>{language === 'vi' ? 'BÀN CHÂN' : 'FOOT'}</Text>
-                      <Text style={styles.anthroCellValue} numberOfLines={1} adjustsFontSizeToFit>
-                        {latestMeasurement.foot_length
-                          ? `${latestMeasurement.foot_length}${latestMeasurement.foot_width ? `×${latestMeasurement.foot_width}` : ''} cm`
-                          : '--'}
-                      </Text>
-                    </View>
                   </View>
 
                   {/* Subtle Footer Link to Analysis */}
@@ -1036,24 +1018,6 @@ export default function Profile() {
                       {language === 'vi' ? 'Xem phân tích chi tiết' : 'View detailed analysis'}
                     </Text>
                     <ChevronRight size={13} color="#71717A" />
-                  </View>
-                </TouchableOpacity>
-              ) : (
-                <TouchableOpacity
-                  style={styles.anthroEmptyBox}
-                  onPress={() => handleOpenMeasurementModal('input')}
-                  activeOpacity={0.8}
-                >
-                  <Text style={styles.anthroEmptyDesc}>
-                    {language === 'vi'
-                      ? 'Theo dõi vòng cơ bắp & số đo bàn chân.'
-                      : 'Track body & foot measurements.'}
-                  </Text>
-                  <View style={styles.anthroEmptyBtn}>
-                    <Plus size={14} color="#050506" />
-                    <Text style={styles.anthroEmptyBtnText}>
-                      {language === 'vi' ? 'Ghi Số Đo' : 'Log Metrics'}
-                    </Text>
                   </View>
                 </TouchableOpacity>
               )}
@@ -1844,24 +1808,27 @@ export default function Profile() {
                 {/* ----------------- TAB 1: INPUT FORM ----------------- */}
                 {measurementActiveTab === 'input' && (
                   <View style={{ gap: 14, paddingTop: 4 }}>
-                    {/* Core Measurements with Keyboard Dismiss Pill */}
+                    {/* Core Measurements */}
                     <View>
-                      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-                        <Text style={styles.measSectionTitle}>
-                          {language === 'vi' ? 'SỐ ĐO CHÍNH (CM)' : 'CORE MEASUREMENTS (CM)'}
-                        </Text>
-                        <TouchableOpacity
-                          onPress={() => Keyboard.dismiss()}
-                          style={styles.keyboardDismissPill}
-                          activeOpacity={0.7}
-                        >
-                          <Check size={12} color="#38BDF8" style={{ marginRight: 4 }} />
-                          <Text style={styles.keyboardDismissText}>
-                            {language === 'vi' ? 'Ẩn bàn phím' : 'Hide Keypad'}
-                          </Text>
-                        </TouchableOpacity>
-                      </View>
+                      <Text style={styles.measSectionTitle}>
+                        {language === 'vi' ? 'SỐ ĐO CHÍNH (CM)' : 'CORE MEASUREMENTS (CM)'}
+                      </Text>
                       <View style={styles.measInputGrid}>
+                        <View style={styles.measInputGroup}>
+                          <Text style={styles.measInputLabel}>{language === 'vi' ? 'Chiều Rộng Vai' : 'Shoulders'}</Text>
+                          <View style={styles.measInputBox}>
+                            <TextInput
+                              style={styles.measInput}
+                              value={measShoulders}
+                              onChangeText={setMeasShoulders}
+                              placeholder="0"
+                              placeholderTextColor="#52525B"
+                              keyboardType="decimal-pad"
+                            />
+                            <Text style={styles.measUnitText}>cm</Text>
+                          </View>
+                        </View>
+
                         <View style={styles.measInputGroup}>
                           <Text style={styles.measInputLabel}>{language === 'vi' ? 'Vòng Ngực' : 'Chest'}</Text>
                           <View style={styles.measInputBox}>
@@ -1939,108 +1906,89 @@ export default function Profile() {
                       </View>
                     </View>
 
-                    {/* Secondary Measurements: Foot dimensions (Length & Width) */}
-                    <View style={{ marginTop: 8 }}>
-                      <Text style={styles.measSectionTitle}>
-                        {language === 'vi' ? 'BÀN CHÂN (CM)' : 'FOOT DIMENSIONS (CM)'}
-                      </Text>
+                    {/* Collapsible Secondary Measurements: Calf & Foot dimensions */}
+                    <View style={{ marginTop: 6 }}>
+                      <TouchableOpacity
+                        onPress={() => {
+                          if (Platform.OS !== 'web') {
+                            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+                          }
+                          setShowSecondaryMeas((prev) => !prev);
+                        }}
+                        activeOpacity={0.75}
+                        style={{
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          backgroundColor: '#121318',
+                          borderWidth: 1,
+                          borderColor: 'rgba(255, 255, 255, 0.08)',
+                          borderRadius: 12,
+                          paddingHorizontal: 14,
+                          paddingVertical: 11,
+                        }}
+                      >
+                        <Text style={{ color: '#D4D4D8', fontSize: 12, fontWeight: '700', letterSpacing: 0.4 }}>
+                          {language === 'vi' ? 'Số đo phụ' : 'Secondary Metrics'}
+                        </Text>
+                        {showSecondaryMeas ? (
+                          <ChevronUp size={16} color="#A1A1AA" />
+                        ) : (
+                          <ChevronDown size={16} color="#A1A1AA" />
+                        )}
+                      </TouchableOpacity>
 
-                      <View style={{ flexDirection: 'row', gap: 10, marginBottom: 4 }}>
-                        {/* Chiều dài bàn chân */}
-                        <View style={{ flex: 1 }}>
-                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, marginBottom: 5 }}>
-                            <Footprints size={12} color="#38BDF8" />
-                            <Text style={styles.measInputLabel}>
-                              {language === 'vi' ? 'Chiều Dài' : 'Length'}
-                            </Text>
+                      {showSecondaryMeas && (
+                        <AnimatedReanimated.View
+                          entering={FadeIn.duration(180)}
+                          style={[styles.measInputGrid, { marginTop: 12 }]}
+                        >
+                          <View style={styles.measInputGroup}>
+                            <Text style={styles.measInputLabel}>{language === 'vi' ? 'Bắp Chuối' : 'Calf'}</Text>
+                            <View style={styles.measInputBox}>
+                              <TextInput
+                                style={styles.measInput}
+                                value={measCalf}
+                                onChangeText={setMeasCalf}
+                                placeholder="0"
+                                placeholderTextColor="#52525B"
+                                keyboardType="decimal-pad"
+                              />
+                              <Text style={styles.measUnitText}>cm</Text>
+                            </View>
                           </View>
-                          <View style={styles.measInputBox}>
-                            <TextInput
-                              style={styles.measInput}
-                              value={measFootLength}
-                              onChangeText={setMeasFootLength}
-                              placeholder="26.0"
-                              placeholderTextColor="#52525B"
-                              keyboardType="decimal-pad"
-                            />
-                            <Text style={styles.measUnitText}>cm</Text>
-                          </View>
-                        </View>
 
-                        {/* Bề ngang bàn chân */}
-                        <View style={{ flex: 1 }}>
-                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, marginBottom: 5 }}>
-                            <Scale size={12} color="#FF9F0A" />
-                            <Text style={styles.measInputLabel}>
-                              {language === 'vi' ? 'Bề Ngang' : 'Width'}
-                            </Text>
+                          <View style={styles.measInputGroup}>
+                            <Text style={styles.measInputLabel}>{language === 'vi' ? 'Dài Bàn Chân' : 'Foot Length'}</Text>
+                            <View style={styles.measInputBox}>
+                              <TextInput
+                                style={styles.measInput}
+                                value={measFootLength}
+                                onChangeText={setMeasFootLength}
+                                placeholder="26.0"
+                                placeholderTextColor="#52525B"
+                                keyboardType="decimal-pad"
+                              />
+                              <Text style={styles.measUnitText}>cm</Text>
+                            </View>
                           </View>
-                          <View style={styles.measInputBox}>
-                            <TextInput
-                              style={styles.measInput}
-                              value={measFootWidth}
-                              onChangeText={setMeasFootWidth}
-                              placeholder="9.8"
-                              placeholderTextColor="#52525B"
-                              keyboardType="decimal-pad"
-                            />
-                            <Text style={styles.measUnitText}>cm</Text>
-                          </View>
-                        </View>
-                      </View>
-                    </View>
 
-                    {/* Other Secondary Measurements: Calf, Shoulders, Weight */}
-                    <View style={{ marginTop: 8 }}>
-                      <Text style={styles.measSectionTitle}>
-                        {language === 'vi' ? 'CHỈ SỐ KHÁC' : 'OTHER METRICS'}
-                      </Text>
-                      <View style={styles.measInputGrid}>
-                        <View style={styles.measInputGroup}>
-                          <Text style={styles.measInputLabel}>{language === 'vi' ? 'Bắp Chuối' : 'Calf'}</Text>
-                          <View style={styles.measInputBox}>
-                            <TextInput
-                              style={styles.measInput}
-                              value={measCalf}
-                              onChangeText={setMeasCalf}
-                              placeholder="0"
-                              placeholderTextColor="#52525B"
-                              keyboardType="decimal-pad"
-                            />
-                            <Text style={styles.measUnitText}>cm</Text>
+                          <View style={styles.measInputGroup}>
+                            <Text style={styles.measInputLabel}>{language === 'vi' ? 'Rộng Bàn Chân' : 'Foot Width'}</Text>
+                            <View style={styles.measInputBox}>
+                              <TextInput
+                                style={styles.measInput}
+                                value={measFootWidth}
+                                onChangeText={setMeasFootWidth}
+                                placeholder="9.8"
+                                placeholderTextColor="#52525B"
+                                keyboardType="decimal-pad"
+                              />
+                              <Text style={styles.measUnitText}>cm</Text>
+                            </View>
                           </View>
-                        </View>
-
-                        <View style={styles.measInputGroup}>
-                          <Text style={styles.measInputLabel}>{language === 'vi' ? 'Chiều Rộng Vai' : 'Shoulders'}</Text>
-                          <View style={styles.measInputBox}>
-                            <TextInput
-                              style={styles.measInput}
-                              value={measShoulders}
-                              onChangeText={setMeasShoulders}
-                              placeholder="0"
-                              placeholderTextColor="#52525B"
-                              keyboardType="decimal-pad"
-                            />
-                            <Text style={styles.measUnitText}>cm</Text>
-                          </View>
-                        </View>
-
-                        <View style={styles.measInputGroup}>
-                          <Text style={styles.measInputLabel}>{language === 'vi' ? 'Cân Nặng' : 'Weight'}</Text>
-                          <View style={styles.measInputBox}>
-                            <TextInput
-                              style={styles.measInput}
-                              value={measWeight}
-                              onChangeText={setMeasWeight}
-                              placeholder="0"
-                              placeholderTextColor="#52525B"
-                              keyboardType="decimal-pad"
-                            />
-                            <Text style={styles.measUnitText}>kg</Text>
-                          </View>
-                        </View>
-                      </View>
+                        </AnimatedReanimated.View>
+                      )}
                     </View>
 
                     {/* Notes */}
@@ -2085,7 +2033,7 @@ export default function Profile() {
                       <View style={styles.anthroEmptyBox}>
                         <Text style={styles.anthroEmptyDesc}>
                           {language === 'vi'
-                            ? 'Chưa có đủ số đo để tính toán. Hãy chuyển qua tab "Cập Nhật" và nhập ít nhất vòng Ngực, Eo, hoặc Bàn chân.'
+                            ? 'Chưa có đủ số đo để tính toán. Hãy nhập ít nhất vòng Vai, Ngực hoặc Eo.'
                             : 'Please enter measurements in the Input tab to view detailed proportions.'}
                         </Text>
                       </View>
@@ -2136,36 +2084,7 @@ export default function Profile() {
                           </View>
                         )}
 
-                        {/* 3. Foot Proportions (Length x Width) & Base of Support */}
-                        {bodyAnalysis.footRatio && (
-                          <View style={styles.anthroAnalysisCard}>
-                            <View style={styles.anthroCardHeader}>
-                              <View style={{ flex: 1, paddingRight: 8 }}>
-                                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 2 }}>
-                                  <Footprints size={13} color="#FF9F0A" />
-                                  <Text style={styles.anthroCardTitle}>
-                                    {language === 'vi' ? 'CHỈ SỐ BÀN CHÂN & MẶT ĐẾ' : 'FOOT CONTACT BASE'}
-                                  </Text>
-                                </View>
-                                <Text style={styles.anthroCardValue}>
-                                  {bodyAnalysis.footRatio.length}
-                                  {bodyAnalysis.footRatio.width ? ` × ${bodyAnalysis.footRatio.width}` : ''} cm
-                                </Text>
-                              </View>
-                              <View style={[styles.anthroCardBadge, { backgroundColor: 'rgba(255, 159, 10, 0.15)', borderColor: 'rgba(255, 159, 10, 0.3)' }]}>
-                                <Text style={[styles.anthroCardBadgeText, { color: '#FF9F0A' }]}>
-                                  {bodyAnalysis.footRatio.label}
-                                </Text>
-                              </View>
-                            </View>
-                            <Text style={styles.anthroCardDesc}>{bodyAnalysis.footRatio.biomechanicsDesc}</Text>
-                            <View style={styles.anthroTipBox}>
-                              <Text style={styles.anthroTipText}>💡 {bodyAnalysis.footRatio.squatTip}</Text>
-                            </View>
-                          </View>
-                        )}
-
-                        {/* 4. Upper / Lower Symmetry */}
+                        {/* 3. Upper / Lower Symmetry */}
                         {bodyAnalysis.upperLowerBalance && (
                           <View style={styles.anthroAnalysisCard}>
                             <View style={styles.anthroCardHeader}>
@@ -3599,27 +3518,45 @@ const styles = StyleSheet.create({
   anthropometricsActionBtn: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
     backgroundColor: 'rgba(56, 189, 248, 0.1)',
     borderWidth: 1,
     borderColor: 'rgba(56, 189, 248, 0.25)',
-    borderRadius: 14,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
+    borderRadius: 12,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
   },
   anthropometricsActionText: {
     color: '#38BDF8',
     fontSize: 12,
     fontWeight: '700',
+    textAlign: 'center',
+  },
+  anthroSingleLogBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+  },
+  anthroSingleLogBtnText: {
+    color: '#050506',
+    fontSize: 12,
+    fontWeight: '800',
+    textAlign: 'center',
   },
   anthroCleanGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    paddingTop: 6,
+    paddingTop: 4,
   },
   anthroCleanCell: {
     width: '33.33%',
-    paddingVertical: 8,
+    paddingVertical: 6,
     alignItems: 'center',
+    justifyContent: 'center',
   },
   anthroFooterLink: {
     flexDirection: 'row',
@@ -3645,22 +3582,24 @@ const styles = StyleSheet.create({
   anthroRatioStrip: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
     backgroundColor: 'rgba(255, 255, 255, 0.03)',
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.06)',
-    borderRadius: 16,
-    paddingVertical: 10,
+    borderRadius: 14,
+    paddingVertical: 8,
     paddingHorizontal: 8,
-    marginBottom: 10,
+    marginBottom: 8,
   },
   anthroRatioCol: {
     flex: 1,
     alignItems: 'center',
+    justifyContent: 'center',
     paddingHorizontal: 4,
   },
   anthroRatioDivider: {
     width: 1,
-    height: 28,
+    height: 24,
     backgroundColor: 'rgba(255, 255, 255, 0.08)',
   },
   anthroRatioLabel: {
@@ -3669,10 +3608,12 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     letterSpacing: 0.5,
     marginBottom: 2,
+    textAlign: 'center',
   },
   anthroRatioVal: {
-    fontSize: 16,
+    fontSize: 15.5,
     fontWeight: '900',
+    textAlign: 'center',
   },
   anthroRatioSub: {
     color: '#A1A1AA',
@@ -3718,11 +3659,13 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     letterSpacing: 0.5,
     marginBottom: 2,
+    textAlign: 'center',
   },
   anthroCellValue: {
     color: '#FFFFFF',
-    fontSize: 14.5,
+    fontSize: 14,
     fontWeight: '900',
+    textAlign: 'center',
   },
   anthroInsightBanner: {
     flexDirection: 'row',
@@ -3746,17 +3689,19 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255, 255, 255, 0.02)',
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.06)',
-    borderRadius: 16,
-    padding: 16,
-    marginTop: 12,
+    borderRadius: 14,
+    paddingVertical: 14,
+    paddingHorizontal: 16,
+    marginTop: 8,
     alignItems: 'center',
+    justifyContent: 'center',
   },
   anthroEmptyDesc: {
     color: '#8E8E93',
     fontSize: 12.5,
     textAlign: 'center',
     lineHeight: 18,
-    marginBottom: 12,
+    marginBottom: 0,
   },
   anthroEmptyBtn: {
     flexDirection: 'row',
@@ -3877,19 +3822,21 @@ const styles = StyleSheet.create({
   measInputBox: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
     backgroundColor: 'rgba(255, 255, 255, 0.04)',
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.1)',
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    height: 44,
+    borderRadius: 11,
+    paddingHorizontal: 10,
+    height: 40,
   },
   measInput: {
     flex: 1,
     color: '#FFFFFF',
-    fontSize: 14.5,
+    fontSize: 14,
     fontWeight: '700',
     padding: 0,
+    textAlign: 'center',
   },
   measUnitText: {
     color: '#71717A',

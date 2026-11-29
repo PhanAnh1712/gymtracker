@@ -50,6 +50,7 @@ jobs:
           cd "core"
           node node_modules/expo-widgets/scripts/build-bundle.mjs .
           node node_modules/expo-widgets/scripts/build-layout-registry.mjs . ios
+          node scripts/embed-live-activity-layout.mjs
 
       - name: Install CocoaPods
         run: |

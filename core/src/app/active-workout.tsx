@@ -1168,7 +1168,7 @@ export default function ActiveWorkout() {
 
   // Sync live workout state to Global Live Activity / Dynamic Island
   useEffect(() => {
-    if (!sessionId || exercises.length === 0) return;
+    if (!sessionId || exercises.length === 0 || isFinishing || isFinished) return;
 
     let activeExIdx = exercises.findIndex((ex) => ex.sets.some((s) => !s.completed));
     if (activeExIdx === -1) activeExIdx = exercises.length - 1;

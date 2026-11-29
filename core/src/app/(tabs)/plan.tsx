@@ -112,7 +112,8 @@ const DAYS_OF_WEEK = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 const HERO_CARD_WIDTH = Math.round(SCREEN_WIDTH * 0.82);
-const HERO_CARD_HEIGHT = Math.round(HERO_CARD_WIDTH * 1.25);
+const HERO_IMAGE_HEIGHT = Math.round(HERO_CARD_WIDTH * 1.25);
+const HERO_CARD_HEIGHT = Math.round(HERO_CARD_WIDTH * 1.44);
 const HERO_CARD_GAP = 16;
 const HERO_CARD_SPACER = Math.round((SCREEN_WIDTH - HERO_CARD_WIDTH) / 2);
 
@@ -1370,7 +1371,7 @@ export default function Plan() {
                               width: HERO_CARD_WIDTH,
                               height: HERO_CARD_HEIGHT,
                               borderRadius: 28,
-                              backgroundColor: '#0F1014',
+                              backgroundColor: '#0B0B0C',
                               borderWidth: 1,
                               borderColor: isSelected ? 'rgba(255, 255, 255, 0.22)' : 'rgba(255, 255, 255, 0.08)',
                               padding: 24,
@@ -1383,21 +1384,28 @@ export default function Plan() {
                               elevation: 8,
                             }}
                           >
-                            {/* Background Image matching homepage */}
+                            {/* Background Image - Native 4:5 anchored at top so character stays clear above bottom text */}
                             <ExpoImage
                               source={getHeroImageByCategory(
                                 detectRoutineCategory(hero.nameEn, hero.focusEn, false),
                                 idx,
                                 heroSeed
                               )}
-                              style={[StyleSheet.absoluteFill, { opacity: 0.9 }]}
+                              style={{
+                                position: 'absolute',
+                                top: 0,
+                                left: 0,
+                                right: 0,
+                                height: HERO_IMAGE_HEIGHT,
+                              }}
                               contentFit="cover"
+                              contentPosition="top"
                             />
 
-                            {/* Dark Overlay matching homepage - Fades up from solid black at bottom */}
+                            {/* Seamless Dark Gradient - Blends 4:5 image bottom edge into solid #0B0B0C text zone */}
                             <LinearGradient
-                              colors={['rgba(0, 0, 0, 0.05)', 'rgba(0, 0, 0, 0.4)', 'rgba(0, 0, 0, 0.88)', '#0B0B0C']}
-                              locations={[0, 0.35, 0.7, 1.0]}
+                              colors={['transparent', 'transparent', 'rgba(11, 11, 12, 0.55)', 'rgba(11, 11, 12, 0.96)', '#0B0B0C']}
+                              locations={[0, 0.52, 0.72, 0.85, 1.0]}
                               style={StyleSheet.absoluteFill}
                             />
 

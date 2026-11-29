@@ -1655,9 +1655,9 @@ export default function Home() {
                           }}
                           style={{
                             width: CARD_WIDTH,
-                        height: CARD_WIDTH * 1.25,
+                        height: CARD_WIDTH * 1.44,
                         borderRadius: 28,
-                        backgroundColor: '#0F1014',
+                        backgroundColor: '#0B0B0C',
                         borderWidth: 1,
                         borderColor: 'rgba(255, 255, 255, 0.08)',
                         padding: 24,
@@ -1670,7 +1670,7 @@ export default function Home() {
                         elevation: 8,
                       }}
                     >
-                      {/* Background Image */}
+                      {/* Background Image - Native 4:5 anchored at top so character stays clear above bottom text */}
                       <ExpoImage
                         source={getHeroImageForRoutine(
                           item.routine?.name || '',
@@ -1679,14 +1679,21 @@ export default function Home() {
                           idx,
                           heroSeed
                         )}
-                        style={[StyleSheet.absoluteFill, { opacity: 0.9 }]}
+                        style={{
+                          position: 'absolute',
+                          top: 0,
+                          left: 0,
+                          right: 0,
+                          height: CARD_WIDTH * 1.25,
+                        }}
                         contentFit="cover"
+                        contentPosition="top"
                       />
 
-                      {/* Dark Overlay matching image 2 - Fades up from solid black at bottom */}
+                      {/* Seamless Dark Gradient - Blends 4:5 image bottom edge into solid #0B0B0C text zone */}
                       <LinearGradient
-                        colors={['rgba(0, 0, 0, 0.05)', 'rgba(0, 0, 0, 0.4)', 'rgba(0, 0, 0, 0.85)', '#0B0B0C']}
-                        locations={[0, 0.35, 0.7, 1.0]}
+                        colors={['transparent', 'transparent', 'rgba(11, 11, 12, 0.55)', 'rgba(11, 11, 12, 0.96)', '#0B0B0C']}
+                        locations={[0, 0.52, 0.72, 0.85, 1.0]}
                         style={StyleSheet.absoluteFill}
                       />
 

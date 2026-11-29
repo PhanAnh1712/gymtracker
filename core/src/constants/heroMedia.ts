@@ -1,44 +1,37 @@
 /**
- * Curated Anime/Manga Hero Background Media
+ * Curated 3D Anatomical Mannequin Hero Background Media
  * Categorized by training style (Push, Pull, Legs, Upper/Full, Rest)
  * for context-aware + randomized hero card illustrations.
  */
 
 export const REST_IMAGES = [
-  require('../../assets/images/anime_bg/1.png'), // Vinland Saga - Sitting calmly by the sea
-  require('../../assets/images/anime_bg/14.png'), // Looking out at peaceful mountain valley
-  require('../../assets/images/rest_day_bg_1.jpg'),
-  require('../../assets/images/rest_day_bg_2.jpg'),
+  require('../../assets/images/hero_3d/rest_1.jpg'),
+  require('../../assets/images/hero_3d/rest_2.jpg'),
+  require('../../assets/images/hero_3d/rest_3.jpg'),
 ];
 
 export const PUSH_IMAGES = [
-  require('../../assets/images/anime_bg/17.png'), // One-arm push-up intense chest/delts/triceps
-  require('../../assets/images/anime_bg/8.png'),  // One-arm handstand push-up
-  require('../../assets/images/anime_bg/16.png'), // Handstand push-up outdoors
-  require('../../assets/images/anime_bg/10.png'), // Shredded chest & abs
-  require('../../assets/images/workout_day_bg_1.jpg'),
+  require('../../assets/images/hero_3d/push_1.jpg'),
+  require('../../assets/images/hero_3d/push_2.jpg'),
+  require('../../assets/images/hero_3d/push_3.jpg'),
 ];
 
 export const PULL_IMAGES = [
-  require('../../assets/images/anime_bg/13.png'), // Garou back & lats shredded
-  require('../../assets/images/anime_bg/6.png'),  // Metal Bat back view facing giant threat
-  require('../../assets/images/anime_bg/9.png'),  // Post-workout towel, upper back/arms
-  require('../../assets/images/workout_day_bg_2.jpg'),
+  require('../../assets/images/hero_3d/pull_1.jpg'),
+  require('../../assets/images/hero_3d/pull_2.jpg'),
+  require('../../assets/images/hero_3d/pull_3.jpg'),
 ];
 
 export const LEGS_IMAGES = [
-  require('../../assets/images/anime_bg/11.png'), // Rock Lee pure leg drive & grit
-  require('../../assets/images/anime_bg/15.png'), // Sprinting forward conditioning
-  require('../../assets/images/anime_bg/5.png'),  // Vagabond wide-stance leg drive
-  require('../../assets/images/workout_day_bg_3.jpg'),
+  require('../../assets/images/hero_3d/legs_1.jpg'),
+  require('../../assets/images/hero_3d/legs_2.jpg'),
+  require('../../assets/images/hero_3d/legs_3.jpg'),
 ];
 
 export const UPPER_FULL_IMAGES = [
-  require('../../assets/images/anime_bg/4.png'),  // Vagabond Musashi stoic upper stance
-  require('../../assets/images/anime_bg/7.png'),  // Saitama serious intensity
-  require('../../assets/images/anime_bg/12.png'), // Deku fist raised determination
-  require('../../assets/images/workout_day_bg_4.jpg'),
-  require('../../assets/images/workout_day_bg_5.jpg'),
+  require('../../assets/images/hero_3d/upper_1.jpg'),
+  require('../../assets/images/hero_3d/upper_2.jpg'),
+  require('../../assets/images/hero_3d/upper_3.jpg'),
 ];
 
 export type HeroCategory = 'rest' | 'push' | 'pull' | 'legs' | 'upper_full';
@@ -50,10 +43,23 @@ export function detectRoutineCategory(
 ): HeroCategory {
   if (isRest) return 'rest';
 
+  const title = name.toLowerCase();
   const text = `${name} ${desc}`.toLowerCase();
 
-  if (/(rest|nghỉ|phục hồi|recovery)/.test(text)) {
+  if (/(rest|nghỉ|phục hồi|recovery)/.test(title) || /(rest|nghỉ|phục hồi|recovery)/.test(text)) {
     return 'rest';
+  }
+  if (/(upper|thân trên|full body|toàn thân)/.test(title)) {
+    return 'upper_full';
+  }
+  if (/(lower|thân dưới|leg|chân|đùi|mông|squat)/.test(title)) {
+    return 'legs';
+  }
+  if (/(push|đẩy|ngực|chest|vai|shoulder|tay sau|tricep|bench)/.test(title)) {
+    return 'push';
+  }
+  if (/(pull|kéo|lưng|xô|back|lat|tay trước|bicep|row|deadlift)/.test(title)) {
+    return 'pull';
   }
   if (/(push|đẩy|ngực|chest|vai|shoulder|tay sau|tricep|bench)/.test(text)) {
     return 'push';

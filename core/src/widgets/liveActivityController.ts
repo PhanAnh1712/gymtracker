@@ -8,6 +8,7 @@ const DEEP_LINK_URL = 'core://active-workout';
 
 let cachedFactory: LiveActivityFactory<WorkoutLiveActivityProps> | null = null;
 let currentActivity: LiveActivity<WorkoutLiveActivityProps> | null = null;
+let activitySessionGeneration = 0;
 
 /**
  * Returns true ONLY on iOS standalone / development builds that embed the
@@ -50,28 +51,30 @@ export async function startOrUpdateNativeLiveActivity(
   const factory = getFactory();
   if (!factory) return false;
 
+  const gen = activitySessionGeneration;
   try {
     if (!currentActivity) {
       const existing = factory.getInstances();
       if (existing.length > 0) {
         currentActivity = existing[0];
-        // Clean up any stray duplicate instances
         for (let i = 1; i < existing.length; i++) {
           existing[i].end('immediate').catch(() => {});
         }
       }
     }
 
+    if (gen !== activitySessionGeneration) return false;
+
     if (currentActivity) {
       try {
         await currentActivity.update(props);
         return true;
       } catch {
-        // Activity may have been dismissed by the user on Lock Screen; recreate it
         currentActivity = null;
       }
     }
 
+    if (gen !== activitySessionGeneration) return false;
     currentActivity = factory.start(props, DEEP_LINK_URL);
     return true;
   } catch (err) {
@@ -84,16 +87,18 @@ export async function startOrUpdateNativeLiveActivity(
  * Immediately ends all active Core workout Live Activities on iOS Lock Screen & Dynamic Island.
  */
 export async function endNativeLiveActivity(): Promise<void> {
+  activitySessionGeneration += 1;
   const factory = getFactory();
   if (!factory) return;
 
   try {
-    if (currentActivity) {
-      await currentActivity.end('immediate').catch(() => {});
-      currentActivity = null;
+    const inst = currentActivity;
+    currentActivity = null;
+    if (inst) {
+      await inst.end('immediate').catch(() => {});
     }
     const remaining = factory.getInstances();
-    await Promise.all(remaining.map((inst) => inst.end('immediate').catch(() => {})));
+    await Promise.all(remaining.map((item) => item.end('immediate').catch(() => {})));
   } catch (err) {
     console.warn('[LiveActivity] Failed to end native Live Activity:', err);
   }

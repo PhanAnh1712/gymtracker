@@ -16,9 +16,12 @@ import {
   font,
   foregroundStyle,
   frame,
+  labelsHidden,
   lineLimit,
+  minimumScaleFactor,
   monospacedDigit,
   padding,
+  progressViewStyle,
   tint,
 } from '@expo/ui/swift-ui/modifiers';
 
@@ -137,7 +140,11 @@ const workoutLiveActivityLayout: LiveActivityComponent<WorkoutLiveActivityProps>
             <ProgressView
               timerInterval={restRange}
               countsDown={true}
-              modifiers={[tint('#38BDF8')]}
+              modifiers={[
+                progressViewStyle('linear'),
+                labelsHidden(),
+                tint('#38BDF8'),
+              ]}
             />
 
             <HStack alignment="center" spacing={8}>
@@ -210,7 +217,11 @@ const workoutLiveActivityLayout: LiveActivityComponent<WorkoutLiveActivityProps>
 
             <ProgressView
               value={progressValue}
-              modifiers={[tint(hasPR ? '#FBBF24' : '#FFFFFF')]}
+              modifiers={[
+                progressViewStyle('linear'),
+                labelsHidden(),
+                tint(hasPR ? '#FBBF24' : '#FFFFFF'),
+              ]}
             />
 
             <HStack alignment="center" spacing={8}>
@@ -315,7 +326,9 @@ const workoutLiveActivityLayout: LiveActivityComponent<WorkoutLiveActivityProps>
           font({ size: 13, weight: 'bold', design: 'rounded' }),
           monospacedDigit(),
           foregroundStyle('#38BDF8'),
-          frame({ width: 46, alignment: 'trailing' }),
+          lineLimit(1),
+          minimumScaleFactor(0.75),
+          frame({ width: 50, alignment: 'trailing' }),
         ]}
       />
     ) : (
@@ -326,7 +339,9 @@ const workoutLiveActivityLayout: LiveActivityComponent<WorkoutLiveActivityProps>
           font({ size: 12, weight: 'bold', design: 'rounded' }),
           monospacedDigit(),
           foregroundStyle(hasPR ? '#FBBF24' : '#E5E7EB'),
-          frame({ width: 48, alignment: 'trailing' }),
+          lineLimit(1),
+          minimumScaleFactor(0.75),
+          frame({ width: 52, alignment: 'trailing' }),
         ]}
       />
     ),
@@ -409,12 +424,20 @@ const workoutLiveActivityLayout: LiveActivityComponent<WorkoutLiveActivityProps>
           <ProgressView
             timerInterval={restRange}
             countsDown={true}
-            modifiers={[tint('#38BDF8')]}
+            modifiers={[
+              progressViewStyle('linear'),
+              labelsHidden(),
+              tint('#38BDF8'),
+            ]}
           />
         ) : (
           <ProgressView
             value={progressValue}
-            modifiers={[tint(hasPR ? '#FBBF24' : '#FFFFFF')]}
+            modifiers={[
+              progressViewStyle('linear'),
+              labelsHidden(),
+              tint(hasPR ? '#FBBF24' : '#FFFFFF'),
+            ]}
           />
         )}
 
