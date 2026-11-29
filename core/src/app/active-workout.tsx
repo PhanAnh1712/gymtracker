@@ -71,6 +71,7 @@ import {
   Lock,
 } from 'lucide-react-native';
 import { useRestTimer } from '@/context/RestTimerContext';
+import { useLiveActivity } from '@/context/LiveActivityContext';
 import { SetInputRow, RestTimerWidget, PrimaryButton, SwapExerciseSheet, AddExerciseSheet, ScreenTransition, ActiveWorkoutSkeleton, ExerciseDetailSheet } from '@/components/core';
 import { useLanguage } from '@/context/LanguageContext';
 import { getExerciseImage } from '@/constants/exerciseImages';
@@ -550,6 +551,7 @@ export default function ActiveWorkout() {
   const { t, language } = useLanguage();
   const { routineId, sessionId: paramSessionId, isEmptyWorkout } = useLocalSearchParams<{ routineId?: string; sessionId?: string; isEmptyWorkout?: string }>();
   const { startTimer, stopTimer, isActive: isRestActive } = useRestTimer();
+  const { syncWorkoutSnapshot, stopLiveActivity, triggerPRFlash } = useLiveActivity();
 
   // Add Exercise state
   const [addExerciseModalVisible, setAddExerciseModalVisible] = useState(false);
@@ -561,6 +563,7 @@ export default function ActiveWorkout() {
   const [sessionId, setSessionId] = useState<number | null>(null);
   const [routineName, setRoutineName] = useState('');
   const [exercises, setExercises] = useState<WorkoutExercise[]>([]);
+  const sessionStartTimeRef = useRef<string>(new Date().toISOString());
 
   // Active Exercise Timer States
   const [activeTimerExIdx, setActiveTimerExIdx] = useState<number | null>(null);
@@ -1065,6 +1068,7 @@ export default function ActiveWorkout() {
 
         setSessionId(sId);
         setRoutineName(name);
+        sessionStartTimeRef.current = startTime;
 
         // 3. Load Routine Exercises
         let routineExs: any[] = [];
@@ -1159,9 +1163,67 @@ export default function ActiveWorkout() {
 
     return () => {
       if (durationIntervalRef.current) clearInterval(durationIntervalRef.current);
-      stopTimer();
     };
   }, [routineId, paramSessionId]);
+
+  // Sync live workout state to Global Live Activity / Dynamic Island
+  useEffect(() => {
+    if (!sessionId || exercises.length === 0) return;
+
+    let activeExIdx = exercises.findIndex((ex) => ex.sets.some((s) => !s.completed));
+    if (activeExIdx === -1) activeExIdx = exercises.length - 1;
+    const activeEx = exercises[activeExIdx];
+
+    let activeSetIdx = activeEx.sets.findIndex((s) => !s.completed);
+    if (activeSetIdx === -1) activeSetIdx = activeEx.sets.length - 1;
+    const activeSet = activeEx.sets[activeSetIdx];
+
+    const completedSetsTotal = exercises.reduce(
+      (sum, ex) => sum + ex.sets.filter((s) => s.completed).length,
+      0
+    );
+    const totalSetsTotal = exercises.reduce((sum, ex) => sum + ex.sets.length, 0);
+
+    const journeyNodes = exercises.map((ex, idx) => {
+      const doneSets = ex.sets.filter((s) => s.completed).length;
+      return {
+        id: ex.exercise_id,
+        name: ex.exercise_name,
+        completedSets: doneSets,
+        totalSets: ex.sets.length,
+        status: (doneSets === ex.sets.length
+          ? 'done'
+          : idx === activeExIdx
+          ? 'active'
+          : 'pending') as 'done' | 'active' | 'pending',
+      };
+    });
+
+    syncWorkoutSnapshot(
+      {
+        sessionId,
+        routineName: routineName || 'Buổi tập',
+        startTimeIso: sessionStartTimeRef.current,
+        currentExIdx: activeExIdx,
+        currentSetIdx: activeSetIdx,
+        currentExerciseName: activeEx.exercise_name,
+        currentSetNumber: activeSetIdx + 1,
+        totalSetsInExercise: activeEx.sets.length,
+        targetWeight: activeSet?.weight || '0',
+        targetReps: activeSet?.reps || String(activeEx.reps_target || 10),
+        measureType: activeEx.measure_type || 'reps',
+        restSecondsTarget: activeEx.rest_seconds || 90,
+        completedSetsTotal,
+        totalSetsTotal,
+        journeyNodes,
+      },
+      () => {
+        if (!activeEx.sets[activeSetIdx]?.completed) {
+          handleToggleSetComplete(activeExIdx, activeSetIdx, true);
+        }
+      }
+    );
+  }, [sessionId, routineName, exercises]);
 
   const handleCancel = () => {
     Alert.alert(
@@ -1173,6 +1235,8 @@ export default function ActiveWorkout() {
           text: t('cancel_workout', { default: 'Hủy Buổi Tập' }),
           style: 'destructive',
           onPress: async () => {
+            stopTimer();
+            stopLiveActivity();
             if (sessionId) {
               const db = await getDatabase();
               await db.runAsync(
@@ -1319,9 +1383,19 @@ export default function ActiveWorkout() {
     updated[exIdx].sets[setIndex].completed = newCompletedState;
     setExercises(updated);
 
-    // 3. Instant Timer start/stop (Sync)
+    // 3. Instant Timer start/stop (Sync) + PR celebration flash
     if (newCompletedState) {
       startTimer(currentEx.rest_seconds);
+      const wNum = parseFloat(currentSet.weight) || 0;
+      const rNum = parseInt(currentSet.reps, 10) || 0;
+      const prevW = parseFloat(currentSet.previousWeight || '0') || 0;
+      if (prevW > 0 && wNum > prevW && rNum > 0) {
+        triggerPRFlash({
+          exerciseName: currentEx.exercise_name,
+          weight: wNum,
+          reps: rNum,
+        });
+      }
     } else {
       stopTimer();
     }
@@ -1494,6 +1568,7 @@ export default function ActiveWorkout() {
     try {
       if (durationIntervalRef.current) clearInterval(durationIntervalRef.current);
       stopTimer();
+      stopLiveActivity();
 
       // Calculate stats (Sync)
       let vol = 0;
@@ -2793,26 +2868,24 @@ const styles = StyleSheet.create({
   },
   header: {
     flexDirection: 'row',
-    justifyContent: 'center',
+    justifyContent: 'space-between',
     alignItems: 'center',
     paddingHorizontal: Spacing.lg,
     height: 64,
     borderBottomWidth: 1,
     borderBottomColor: 'rgba(255, 255, 255, 0.05)',
-    position: 'relative',
   },
   closeBtn: {
-    position: 'absolute',
-    left: Spacing.lg,
     width: 40,
     height: 40,
     alignItems: 'center',
     justifyContent: 'center',
   },
   headerTitleContainer: {
+    flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    maxWidth: '70%',
+    paddingHorizontal: 8,
   },
   routineTitle: {
     color: Colors.textSecondary,
@@ -2829,8 +2902,6 @@ const styles = StyleSheet.create({
     fontVariant: ['tabular-nums'],
   },
   finishHeaderBtn: {
-    position: 'absolute',
-    right: Spacing.lg,
     width: 40,
     height: 40,
     alignItems: 'center',

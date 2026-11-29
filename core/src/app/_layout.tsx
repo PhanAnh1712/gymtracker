@@ -7,6 +7,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import * as SystemUI from 'expo-system-ui';
 import { Colors } from '@/constants/theme';
 import { RestTimerProvider } from '@/context/RestTimerContext';
+import { LiveActivityProvider } from '@/context/LiveActivityContext';
 import { LanguageProvider } from '@/context/LanguageContext';
 import { getDatabase, getUserProfile } from '@/database/db';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -111,6 +112,7 @@ export default function RootLayout() {
       <ThemeProvider value={CoreDarkTheme}>
         <LanguageProvider>
           <RestTimerProvider>
+            <LiveActivityProvider>
             <View style={styles.container}>
             <LinearGradient
               colors={['#0D0E12', '#050506']}
@@ -218,6 +220,7 @@ export default function RootLayout() {
             </View>
           )}
         </View>
+            </LiveActivityProvider>
             </RestTimerProvider>
         </LanguageProvider>
       </ThemeProvider>

@@ -9,6 +9,7 @@
     "scheme": "core",
     "userInterfaceStyle": "dark",
     "ios": {
+      "deploymentTarget": "16.4",
       "icon": "./assets/images/icon.png",
       "backgroundColor": "#050506",
       "userInterfaceStyle": "dark",
@@ -71,7 +72,15 @@
       "expo-image",
       "expo-sharing",
       "expo-status-bar",
-      "expo-asset"
+      "expo-asset",
+      [
+        "expo-widgets",
+        {
+          "bundleIdentifier": "com.core.gymtracker.ExpoWidgetsTarget",
+          "groupIdentifier": "group.com.core.gymtracker",
+          "frequentUpdates": true
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,

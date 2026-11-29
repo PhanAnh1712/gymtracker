@@ -22,7 +22,6 @@ import {
   User, 
   Dumbbell, 
   Bell, 
-  Sparkles, 
   Database, 
   Lock,
   X,
@@ -1030,7 +1029,6 @@ export default function SettingsScreen() {
                 }
               }}
             />
-
           </View>
 
           {/* 5. SECTION: DATA */}

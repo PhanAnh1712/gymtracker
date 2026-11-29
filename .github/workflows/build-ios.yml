@@ -6,7 +6,7 @@ on:
 jobs:
   build:
     name: Build iOS App
-    runs-on: macos-15
+    runs-on: macos-26
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -14,9 +14,14 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
           cache-dependency-path: core/package-lock.json
+
+      - name: Check Xcode & Swift Version
+        run: |
+          xcodebuild -version
+          swift --version
 
       - name: Configure Git for Swift Package Manager
         run: |
@@ -38,6 +43,13 @@ jobs:
         run: |
           cd "core"
           npx expo prebuild --platform ios --no-install
+          echo "export NODE_BINARY=$(command -v node)" > ios/.xcode.env.local
+
+      - name: Prebuild ExpoWidgets Bundle & Registry
+        run: |
+          cd "core"
+          node node_modules/expo-widgets/scripts/build-bundle.mjs .
+          node node_modules/expo-widgets/scripts/build-layout-registry.mjs . ios
 
       - name: Install CocoaPods
         run: |
@@ -52,7 +64,13 @@ jobs:
       - name: Build with Xcode (Unsigned)
         run: |
           cd "core"
-          xcodebuild -workspace ios/Core.xcworkspace -scheme Core -configuration Release -sdk iphoneos -destination "generic/platform=iOS" -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGNING_IDENTITY="" PROVISIONING_PROFILE_SPECIFIER="" clean build > xcodebuild.log 2>&1 || (tail -n 60 xcodebuild.log; exit 1)
+          xcodebuild -workspace ios/Core.xcworkspace -scheme Core -configuration Release -sdk iphoneos -destination "generic/platform=iOS" -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGNING_IDENTITY="" PROVISIONING_PROFILE_SPECIFIER="" ENABLE_USER_SCRIPT_SANDBOXING=NO build > xcodebuild.log 2>&1 || {
+            echo "=== DETECTED BUILD ERRORS ==="
+            grep -iE -C 3 "error:|fatal error:|\[ExpoModulesJSI\]|\[ExpoWidgets\]" xcodebuild.log | tail -n 100 || true
+            echo "=== LAST 40 LINES ==="
+            tail -n 40 xcodebuild.log
+            exit 1
+          }
 
       - name: Upload Xcode Log on Failure
         if: failure()

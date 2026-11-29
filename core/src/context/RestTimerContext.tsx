@@ -7,6 +7,8 @@ interface RestTimerContextType {
   isActive: boolean;
   timeLeft: number;
   duration: number;
+  restStartMs: number;
+  restEndMs: number;
   startTimer: (seconds: number) => void;
   pauseTimer: () => void;
   resumeTimer: () => void;
@@ -20,6 +22,8 @@ export function RestTimerProvider({ children }: { children: React.ReactNode }) {
   const [isActive, setIsActive] = useState(false);
   const [timeLeft, setTimeLeft] = useState(0);
   const [duration, setDuration] = useState(0);
+  const [restStartMs, setRestStartMs] = useState(0);
+  const [restEndMs, setRestEndMs] = useState(0);
   const [resetTrigger, setResetTrigger] = useState(0);
   
   const intervalRef = useRef<any>(null);
@@ -65,6 +69,8 @@ export function RestTimerProvider({ children }: { children: React.ReactNode }) {
         setTimeLeft((prev) => {
           if (prev <= 1) {
             setIsActive(false);
+            setRestStartMs(0);
+            setRestEndMs(0);
             if (intervalRef.current) clearInterval(intervalRef.current);
             intervalRef.current = null;
             playSFX('dingdong_timer_end').catch(() => {});
@@ -103,6 +109,8 @@ export function RestTimerProvider({ children }: { children: React.ReactNode }) {
           setIsActive(false);
           setTimeLeft(0);
           setDuration(0);
+          setRestStartMs(0);
+          setRestEndMs(0);
           playSFX('dingdong_timer_end').catch(() => {});
           cancelScheduledRestNotification().catch(() => {});
         } else {
@@ -117,8 +125,11 @@ export function RestTimerProvider({ children }: { children: React.ReactNode }) {
 
   const startTimer = (seconds: number) => {
     const secs = Number(seconds) || 90;
-    const endAt = Date.now() + secs * 1000;
+    const now = Date.now();
+    const endAt = now + secs * 1000;
     endTimeRef.current = endAt;
+    setRestStartMs(now);
+    setRestEndMs(endAt);
     setDuration(secs);
     setTimeLeft(secs);
     setIsActive(true);
@@ -129,13 +140,18 @@ export function RestTimerProvider({ children }: { children: React.ReactNode }) {
   const pauseTimer = () => {
     setIsActive(false);
     endTimeRef.current = null;
+    setRestStartMs(0);
+    setRestEndMs(0);
     cancelScheduledRestNotification().catch(() => {});
   };
 
   const resumeTimer = () => {
     if (timeLeft > 0) {
-      const endAt = Date.now() + timeLeft * 1000;
+      const now = Date.now();
+      const endAt = now + timeLeft * 1000;
       endTimeRef.current = endAt;
+      setRestStartMs(now);
+      setRestEndMs(endAt);
       setIsActive(true);
       setResetTrigger((prev) => prev + 1);
       scheduleRestNotification(timeLeft).catch(() => {});
@@ -146,6 +162,8 @@ export function RestTimerProvider({ children }: { children: React.ReactNode }) {
     setIsActive(false);
     setTimeLeft(0);
     setDuration(0);
+    setRestStartMs(0);
+    setRestEndMs(0);
     endTimeRef.current = null;
     cancelScheduledRestNotification().catch(() => {});
   };
@@ -158,8 +176,11 @@ export function RestTimerProvider({ children }: { children: React.ReactNode }) {
       setDuration((prev) => Math.max(0, prev + seconds));
       if (remaining <= 0) {
         setIsActive(false);
+        setRestStartMs(0);
+        setRestEndMs(0);
         cancelScheduledRestNotification().catch(() => {});
       } else {
+        setRestEndMs(endTimeRef.current);
         setIsActive(true);
         setResetTrigger((prev) => prev + 1);
         scheduleRestNotification(remaining).catch(() => {});
@@ -169,9 +190,15 @@ export function RestTimerProvider({ children }: { children: React.ReactNode }) {
         const newVal = prev + seconds;
         if (newVal <= 0) {
           setIsActive(false);
+          setRestStartMs(0);
+          setRestEndMs(0);
           cancelScheduledRestNotification().catch(() => {});
           return 0;
         }
+        const now = Date.now();
+        endTimeRef.current = now + newVal * 1000;
+        setRestStartMs(now);
+        setRestEndMs(endTimeRef.current);
         scheduleRestNotification(newVal).catch(() => {});
         return newVal;
       });
@@ -186,6 +213,8 @@ export function RestTimerProvider({ children }: { children: React.ReactNode }) {
         isActive,
         timeLeft,
         duration,
+        restStartMs,
+        restEndMs,
         startTimer,
         pauseTimer,
         resumeTimer,

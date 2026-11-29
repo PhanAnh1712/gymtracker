@@ -6,7 +6,6 @@
 
 export const REST_IMAGES = [
   require('../../assets/images/anime_bg/1.png'), // Vinland Saga - Sitting calmly by the sea
-  require('../../assets/images/anime_bg/2.png'), // Vinland Saga - Resting in open grass
   require('../../assets/images/anime_bg/14.png'), // Looking out at peaceful mountain valley
   require('../../assets/images/rest_day_bg_1.jpg'),
   require('../../assets/images/rest_day_bg_2.jpg'),
@@ -35,7 +34,6 @@ export const LEGS_IMAGES = [
 ];
 
 export const UPPER_FULL_IMAGES = [
-  require('../../assets/images/anime_bg/3.png'),  // Berserk Guts heavy strength aura
   require('../../assets/images/anime_bg/4.png'),  // Vagabond Musashi stoic upper stance
   require('../../assets/images/anime_bg/7.png'),  // Saitama serious intensity
   require('../../assets/images/anime_bg/12.png'), // Deku fist raised determination
