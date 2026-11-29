@@ -18,6 +18,12 @@ jobs:
           cache: npm
           cache-dependency-path: core/package-lock.json
 
+      - name: Configure Git for Swift Package Manager
+        run: |
+          git config --global http.postBuffer 524288000
+          git config --global http.lowSpeedLimit 1000
+          git config --global http.lowSpeedTime 60
+
       - name: Install dependencies
         run: |
           cd "core"
@@ -38,10 +44,15 @@ jobs:
           cd "core/ios"
           pod install
 
+      - name: Resolve Swift Package Dependencies
+        run: |
+          cd "core"
+          xcodebuild -resolvePackageDependencies -workspace ios/Core.xcworkspace -scheme Core -derivedDataPath build
+
       - name: Build with Xcode (Unsigned)
         run: |
           cd "core"
-          xcodebuild -workspace ios/Core.xcworkspace -scheme Core -configuration Release -sdk iphoneos -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGNING_IDENTITY="" PROVISIONING_PROFILE_SPECIFIER="" clean build > xcodebuild.log 2>&1 || (grep -iE "error:|fatal error:" xcodebuild.log | tail -n 40; exit 1)
+          xcodebuild -workspace ios/Core.xcworkspace -scheme Core -configuration Release -sdk iphoneos -destination "generic/platform=iOS" -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGNING_IDENTITY="" PROVISIONING_PROFILE_SPECIFIER="" clean build > xcodebuild.log 2>&1 || (tail -n 60 xcodebuild.log; exit 1)
 
       - name: Upload Xcode Log on Failure
         if: failure()
