@@ -19,6 +19,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { X, Plus, ChevronLeft, ChevronRight, CheckCircle, Minus, Timer, Camera, Trophy, Sparkles, Clock, Activity, Award, Zap, Dumbbell, Check, MoreHorizontal, Play, ChevronDown, ChevronUp, Square, Pause } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
 import * as Notifications from 'expo-notifications';
+import { refreshStreakGuardNotification } from '@/utils/notifications';
 import * as ImagePicker from 'expo-image-picker';
 import { playWorkoutComplete, playSFX } from '@/utils/audio';
 import Animated, {
@@ -1558,6 +1559,7 @@ export default function ActiveWorkout() {
       }
 
       const res = await completeWorkout(sessionId!);
+      refreshStreakGuardNotification().catch(() => {});
       setXpEarned(res.xpEarned);
       setLeveledUp(res.leveledUp);
       setNewLevel(res.newLevel);

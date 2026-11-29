@@ -31,6 +31,8 @@ import {
   Clock,
   ShieldAlert,
   Globe,
+  Flame,
+  Droplets,
 } from 'lucide-react-native';
 import Animated, { 
   FadeIn, 
@@ -49,7 +51,14 @@ import {
   updateUserProfile,
 } from '@/database/db';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { scheduleWorkoutReminder, cancelAllReminders } from '@/utils/notifications';
+import {
+  scheduleWorkoutReminder,
+  cancelWorkoutReminders,
+  scheduleWeeklyReviewNotification,
+  refreshStreakGuardNotification,
+  scheduleHydrationNotifications,
+  scheduleMeasurementReminder,
+} from '@/utils/notifications';
 import { useLanguage } from '@/context/LanguageContext';
 import { ScreenTransition, RulerPicker } from '@/components/core';
 import PrimaryButton from '@/components/core/PrimaryButton';
@@ -223,6 +232,9 @@ export default function SettingsScreen() {
 
   const [timerAlertsEnabled, setTimerAlertsEnabled] = useState(true);
   const [weeklyReviewEnabled, setWeeklyReviewEnabled] = useState(true);
+  const [streakAlertsEnabled, setStreakAlertsEnabled] = useState(true);
+  const [hydrationAlertsEnabled, setHydrationAlertsEnabled] = useState(false);
+  const [measurementAlertsEnabled, setMeasurementAlertsEnabled] = useState(false);
 
   // Bottom Sheet States
   const [sheetType, setSheetType] = useState<
@@ -497,6 +509,9 @@ export default function SettingsScreen() {
       const savedReminderTime = await AsyncStorage.getItem('reminder_time');
       const savedTimerAlertsEnabled = await AsyncStorage.getItem('timer_alerts_enabled');
       const savedWeeklyReviewEnabled = await AsyncStorage.getItem('weekly_review_enabled');
+      const savedStreakAlertsEnabled = await AsyncStorage.getItem('streak_alerts_enabled');
+      const savedHydrationAlertsEnabled = await AsyncStorage.getItem('hydration_alerts_enabled');
+      const savedMeasurementAlertsEnabled = await AsyncStorage.getItem('measurement_alerts_enabled');
 
       if (savedRemindersEnabled !== null) {
         setRemindersEnabled(savedRemindersEnabled === 'true');
@@ -510,6 +525,15 @@ export default function SettingsScreen() {
       if (savedWeeklyReviewEnabled !== null) {
         setWeeklyReviewEnabled(savedWeeklyReviewEnabled === 'true');
       }
+      if (savedStreakAlertsEnabled !== null) {
+        setStreakAlertsEnabled(savedStreakAlertsEnabled === 'true');
+      }
+      if (savedHydrationAlertsEnabled !== null) {
+        setHydrationAlertsEnabled(savedHydrationAlertsEnabled === 'true');
+      }
+      if (savedMeasurementAlertsEnabled !== null) {
+        setMeasurementAlertsEnabled(savedMeasurementAlertsEnabled === 'true');
+      }
     } catch (e) {
       console.error(e);
     } finally {
@@ -520,23 +544,16 @@ export default function SettingsScreen() {
   const rescheduleReminders = async (enabled: boolean, timeStr: string) => {
     try {
       if (!enabled) {
-        await cancelAllReminders();
+        await cancelWorkoutReminders();
         return;
       }
-      
+
       const parts = timeStr.split(':');
       const h = parseInt(parts[0], 10) || 18;
       const m = parseInt(parts[1], 10) || 0;
-      
-      const db = await getDatabase();
-      const routines = await db.getAllAsync<{ day_of_week: number }>(
-        "SELECT day_of_week FROM routines WHERE day_of_week >= 0 AND day_of_week <= 6 AND (is_rest IS NULL OR is_rest != 1)"
-      );
-      
-      const workoutDays = routines.map(r => r.day_of_week);
-      
-      const daysToSchedule = workoutDays.length > 0 ? workoutDays : [0, 1, 2, 3, 4, 5, 6];
-      await scheduleWorkoutReminder(h, m, daysToSchedule);
+
+      // Schedule across all 7 days: workout days get routine-specific copy, rest days get recovery nudges
+      await scheduleWorkoutReminder(h, m, [0, 1, 2, 3, 4, 5, 6], language);
     } catch (e) {
       console.warn('Failed to reschedule reminders:', e);
     }
@@ -661,19 +678,36 @@ export default function SettingsScreen() {
     }
   };
 
-  const triggerTestNotification = async (type: 'reminders' | 'timer' | 'weekly') => {
+  const triggerTestNotification = async (
+    type: 'reminders' | 'timer' | 'weekly' | 'streak' | 'hydration' | 'measurement'
+  ) => {
     let title = '';
     let body = '';
     if (type === 'reminders') {
-      title = language === 'vi' ? 'Kỷ luật tập luyện' : 'Training Protocol';
-      body = language === 'vi' 
-        ? 'Đã đến giờ thực hiện buổi tập. Mở CORE để ghi nhận hiệu suất hôm nay.' 
-        : 'Time for your workout. Open CORE to log your performance.';
+      title = language === 'vi' ? 'Đã bật nhắc lịch tập thông minh' : 'Smart Workout Reminders Active';
+      body = language === 'vi'
+        ? 'CORE sẽ tự động nhắc đúng tên buổi tập hôm đó và gợi ý phục hồi vào ngày nghỉ nhé.'
+        : 'CORE will remind you with your exact daily split and rest-day recovery tips.';
     } else if (type === 'timer') {
-      title = language === 'vi' ? 'Khởi động hiệp mới' : 'Rest Completed';
-      body = language === 'vi' 
-        ? 'Thời gian nghỉ đã kết thúc. Hãy thực hiện ngay hiệp tiếp theo.' 
-        : 'Rest period is over. Start your next set immediately.';
+      title = language === 'vi' ? 'Hết giờ nghỉ rồi!' : 'Rest Complete!';
+      body = language === 'vi'
+        ? 'Cơ bắp đã hồi sức — vào set tiếp theo thật tập trung nhé.'
+        : 'Time to crush your next working set.';
+    } else if (type === 'streak') {
+      title = language === 'vi' ? 'Đã bật bảo vệ chuỗi tập' : 'Streak Protection Active';
+      body = language === 'vi'
+        ? 'Nếu lỡ bận quá 2 ngày chưa tập, CORE sẽ nhắc nhẹ để bạn không bị mất chuỗi nhé.'
+        : 'CORE will gently nudge you after 48h of rest so your streak stays safe.';
+    } else if (type === 'hydration') {
+      title = language === 'vi' ? 'Đã bật nhắc nước & dinh dưỡng' : 'Hydration & Protein Active';
+      body = language === 'vi'
+        ? 'Mỗi ngày 10:00 và 15:30 sẽ có lời nhắc nhẹ để bạn uống đủ nước và nạp đủ đạm.'
+        : 'Daily nudges at 10:00 AM and 3:30 PM to keep hydration & protein on track.';
+    } else if (type === 'measurement') {
+      title = language === 'vi' ? 'Đã bật nhắc đo cơ thể' : 'Body Check-in Active';
+      body = language === 'vi'
+        ? 'Sáng Chủ Nhật lúc 08:30, CORE sẽ nhắc bạn cân và cập nhật số đo lúc bụng đói.'
+        : 'Every Sunday at 8:30 AM, CORE will remind you to log your body metrics.';
     } else if (type === 'weekly') {
       title = language === 'vi' ? 'Báo cáo hiệu suất' : 'Performance Review';
       try {
@@ -948,8 +982,51 @@ export default function SettingsScreen() {
               onSwitchChange={async (val) => {
                 setWeeklyReviewEnabled(val);
                 await AsyncStorage.setItem('weekly_review_enabled', val ? 'true' : 'false');
+                await scheduleWeeklyReviewNotification(val, language);
                 if (val) {
                   await triggerTestNotification('weekly');
+                }
+              }}
+            />
+            <SettingsRow
+              icon={Flame}
+              title={language === 'vi' ? 'Nhắc giữ chuỗi tập' : 'Streak Protection'}
+              hasSwitch
+              switchValue={streakAlertsEnabled}
+              onSwitchChange={async (val) => {
+                setStreakAlertsEnabled(val);
+                await AsyncStorage.setItem('streak_alerts_enabled', val ? 'true' : 'false');
+                await refreshStreakGuardNotification(val, undefined, language);
+                if (val) {
+                  await triggerTestNotification('streak');
+                }
+              }}
+            />
+            <SettingsRow
+              icon={Droplets}
+              title={language === 'vi' ? 'Nhắc uống nước & Đạm' : 'Hydration & Protein'}
+              hasSwitch
+              switchValue={hydrationAlertsEnabled}
+              onSwitchChange={async (val) => {
+                setHydrationAlertsEnabled(val);
+                await AsyncStorage.setItem('hydration_alerts_enabled', val ? 'true' : 'false');
+                await scheduleHydrationNotifications(val, language);
+                if (val) {
+                  await triggerTestNotification('hydration');
+                }
+              }}
+            />
+            <SettingsRow
+              icon={Scale}
+              title={language === 'vi' ? 'Nhắc đo cơ thể cuối tuần' : 'Weekly Body Check-in'}
+              hasSwitch
+              switchValue={measurementAlertsEnabled}
+              onSwitchChange={async (val) => {
+                setMeasurementAlertsEnabled(val);
+                await AsyncStorage.setItem('measurement_alerts_enabled', val ? 'true' : 'false');
+                await scheduleMeasurementReminder(val, language);
+                if (val) {
+                  await triggerTestNotification('measurement');
                 }
               }}
             />
