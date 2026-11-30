@@ -1430,11 +1430,82 @@ export default function Profile() {
                       </View>
                     </View>
 
-                    {/* Photo Preview if exists - Fade In after 100ms */}
-                    {selectedWorkout.photo_uri && (
+                    {/* Photo Preview or Quick Add from Library if user forgot to snap */}
+                    {selectedWorkout.photo_uri ? (
                       <AnimatedReanimated.View entering={FadeIn.delay(100).duration(300)} style={styles.sheetPhotoWrapper}>
                         <Image source={{ uri: selectedWorkout.photo_uri }} style={styles.sheetPhoto} />
                       </AnimatedReanimated.View>
+                    ) : (
+                      <TouchableOpacity
+                        activeOpacity={0.78}
+                        onPress={async () => {
+                          if (!selectedWorkout?.id) return;
+                          try {
+                            if (Platform.OS !== 'web') {
+                              let perm = await ImagePicker.getMediaLibraryPermissionsAsync();
+                              if (!perm.granted) {
+                                perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+                              }
+                              if (!perm.granted) {
+                                Alert.alert(
+                                  language === 'vi' ? 'Quyền truy cập thư viện' : 'Library Permission',
+                                  language === 'vi'
+                                    ? 'Vui lòng cấp quyền truy cập thư viện ảnh trong Cài đặt thiết bị.'
+                                    : 'Please enable photo library access in device settings.',
+                                  [
+                                    { text: language === 'vi' ? 'Hủy' : 'Cancel', style: 'cancel' },
+                                    { text: language === 'vi' ? 'Mở Cài đặt' : 'Open Settings', onPress: () => Linking.openSettings() },
+                                  ]
+                                );
+                                return;
+                              }
+                            }
+                            const result = await ImagePicker.launchImageLibraryAsync({
+                              mediaTypes: ['images'],
+                              allowsEditing: true,
+                              quality: 0.8,
+                            });
+                            if (!result.canceled && result.assets && result.assets.length > 0) {
+                              const uri = result.assets[0].uri;
+                              const db = await getDatabase();
+                              await db.runAsync('UPDATE workout_sessions SET photo_uri = ? WHERE id = ?', [
+                                uri,
+                                selectedWorkout.id,
+                              ]);
+                              setSelectedWorkout((prev: any) => (prev ? { ...prev, photo_uri: uri } : prev));
+                              setHistory((prev) =>
+                                prev.map((w) => (w.id === selectedWorkout.id ? { ...w, photo_uri: uri } : w))
+                              );
+                              if (Platform.OS !== 'web') {
+                                Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+                              }
+                            }
+                          } catch (err: any) {
+                            Alert.alert(
+                              language === 'vi' ? 'Lỗi thêm ảnh' : 'Photo Error',
+                              err?.message || 'Không thể mở thư viện ảnh.'
+                            );
+                          }
+                        }}
+                        style={{
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          gap: 8,
+                          backgroundColor: 'rgba(255, 255, 255, 0.04)',
+                          borderWidth: 1,
+                          borderColor: 'rgba(255, 255, 255, 0.1)',
+                          borderStyle: 'dashed',
+                          borderRadius: 14,
+                          paddingVertical: 12,
+                          marginBottom: 14,
+                        }}
+                      >
+                        <ImageIcon size={15} color="#38BDF8" />
+                        <Text style={{ color: '#E4E4E7', fontSize: 12.5, fontWeight: '700' }}>
+                          {language === 'vi' ? 'Thêm ảnh buổi tập từ thư viện' : 'Add workout photo from library'}
+                        </Text>
+                      </TouchableOpacity>
                     )}
 
                     {/* PR highlights in this day */}

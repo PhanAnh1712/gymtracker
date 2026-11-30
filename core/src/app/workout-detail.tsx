@@ -182,7 +182,7 @@ export default function WorkoutDetailScreen() {
     }));
   };
 
-  const handleAddPhoto = async () => {
+  const launchWorkoutPhotoFromLibrary = async () => {
     try {
       if (Platform.OS !== 'web') {
         let permission = await ImagePicker.getMediaLibraryPermissionsAsync();
@@ -205,7 +205,7 @@ export default function WorkoutDetailScreen() {
       }
 
       const result = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ImagePicker.MediaTypeOptions.Images,
+        mediaTypes: ['images'],
         allowsEditing: true,
         quality: 0.8,
       });
@@ -221,12 +221,77 @@ export default function WorkoutDetailScreen() {
         if (Platform.OS !== 'web') Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       }
     } catch (error: any) {
-      console.error('Failed to add photo:', error);
+      console.error('Failed to add photo from library:', error);
       Alert.alert(
         language === 'vi' ? 'Lỗi thêm ảnh' : 'Photo Error',
         language === 'vi' ? 'Không thể mở thư viện ảnh: ' + error.message : 'Could not open photo library: ' + error.message
       );
     }
+  };
+
+  const launchWorkoutPhotoFromCamera = async () => {
+    try {
+      if (Platform.OS !== 'web') {
+        let permission = await ImagePicker.getCameraPermissionsAsync();
+        if (!permission.granted) {
+          permission = await ImagePicker.requestCameraPermissionsAsync();
+        }
+        if (!permission.granted) {
+          Alert.alert(
+            language === 'vi' ? 'Quyền truy cập máy ảnh' : 'Camera Permission',
+            language === 'vi' 
+              ? 'Vui lòng cấp quyền truy cập máy ảnh trong Cài đặt thiết bị để chụp ảnh.' 
+              : 'Please enable camera access in device settings to take photos.',
+            [
+              { text: language === 'vi' ? 'Hủy' : 'Cancel', style: 'cancel' },
+              { text: language === 'vi' ? 'Mở Cài đặt' : 'Open Settings', onPress: () => Linking.openSettings() }
+            ]
+          );
+          return;
+        }
+      }
+
+      const result = await ImagePicker.launchCameraAsync({
+        mediaTypes: ['images'],
+        allowsEditing: true,
+        quality: 0.8,
+      });
+
+      if (!result.canceled && result.assets && result.assets.length > 0) {
+        const uri = result.assets[0].uri;
+        const db = await getDatabase();
+        await db.runAsync(
+          'UPDATE workout_sessions SET photo_uri = ? WHERE id = ?',
+          [uri, sessionId]
+        );
+        setSession((prev: any) => ({ ...prev, photo_uri: uri }));
+        if (Platform.OS !== 'web') Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      }
+    } catch (error: any) {
+      console.error('Failed to capture workout photo:', error);
+      Alert.alert(
+        language === 'vi' ? 'Lỗi máy ảnh' : 'Camera Error',
+        language === 'vi' ? 'Không thể mở máy ảnh: ' + error.message : 'Could not open camera: ' + error.message
+      );
+    }
+  };
+
+  const handleAddPhoto = () => {
+    Alert.alert(
+      language === 'vi' ? 'Ảnh kỷ niệm buổi tập' : 'Workout Memory Photo',
+      language === 'vi' ? 'Chọn nguồn ảnh để lưu vào buổi tập này' : 'Choose a source for this workout photo',
+      [
+        {
+          text: language === 'vi' ? 'Chọn từ thư viện' : 'Choose from Library',
+          onPress: launchWorkoutPhotoFromLibrary,
+        },
+        {
+          text: language === 'vi' ? 'Chụp ảnh mới' : 'Take Photo',
+          onPress: launchWorkoutPhotoFromCamera,
+        },
+        { text: language === 'vi' ? 'Hủy' : 'Cancel', style: 'cancel' },
+      ]
+    );
   };
 
   const handleDeleteWorkout = () => {

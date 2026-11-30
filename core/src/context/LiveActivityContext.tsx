@@ -37,6 +37,15 @@ export interface LiveWorkoutSnapshot {
   journeyNodes: ExerciseJourneyNode[];
 }
 
+export interface TimedSetSnapshot {
+  exerciseName: string;
+  setNumber: number;
+  totalSetsInExercise: number;
+  targetSeconds: number;
+  startMs: number;
+  endMs: number;
+}
+
 export interface PRFlashPayload {
   exerciseName: string;
   weight: number;
@@ -52,6 +61,10 @@ interface LiveActivityContextType {
     data: LiveWorkoutSnapshot,
     onCompleteSetFromWidget?: () => void
   ) => void;
+  syncTimedExerciseState: (
+    timed: TimedSetSnapshot | null,
+    onCompleteTimedFromWidget?: () => void
+  ) => void;
   triggerPRFlash: (pr: PRFlashPayload) => void;
   completeCurrentSetAction: () => Promise<void>;
   stopLiveActivity: () => void;
@@ -61,12 +74,12 @@ const LiveActivityContext = createContext<LiveActivityContextType | undefined>(u
 
 function translateRoutineDisplay(name: string): string {
   const lower = (name || '').toLowerCase();
-  if (lower === 'push') return 'Đẩy (Push)';
-  if (lower === 'pull') return 'Kéo (Pull)';
-  if (lower === 'legs') return 'Chân (Legs)';
-  if (lower === 'upper body') return 'Thân trên';
-  if (lower === 'lower body') return 'Thân dưới';
-  return name || 'Buổi tập';
+  if (lower === 'push') return 'PUSH';
+  if (lower === 'pull') return 'PULL';
+  if (lower === 'legs') return 'LEGS';
+  if (lower === 'upper body') return 'UPPER';
+  if (lower === 'lower body') return 'LOWER';
+  return (name || 'BUỔI TẬP').toUpperCase();
 }
 
 export function LiveActivityProvider({ children }: { children: React.ReactNode }) {
@@ -81,9 +94,11 @@ export function LiveActivityProvider({ children }: { children: React.ReactNode }
 
   const [isLiveActive, setIsLiveActive] = useState(false);
   const [snapshot, setSnapshot] = useState<LiveWorkoutSnapshot | null>(null);
+  const [timedSet, setTimedSet] = useState<TimedSetSnapshot | null>(null);
   const [prFlash, setPrFlash] = useState<PRFlashPayload | null>(null);
 
   const completeCallbackRef = useRef<(() => void) | null>(null);
+  const completeTimedCallbackRef = useRef<(() => void) | null>(null);
   const prTimeoutRef = useRef<any>(null);
   const isNativeSupported = isNativeLiveActivitySupported();
 
@@ -198,33 +213,57 @@ export function LiveActivityProvider({ children }: { children: React.ReactNode }
     const workoutStartParsed = new Date(snapshot.startTimeIso).getTime();
     const workoutStartMs = Number.isFinite(workoutStartParsed) ? workoutStartParsed : Date.now();
 
-    const targetLabel =
-      snapshot.measureType === 'time'
-        ? `${snapshot.targetReps || '45'} giây`
-        : Number(snapshot.targetWeight) > 0
-        ? `${snapshot.targetWeight}kg × ${snapshot.targetReps}`
-        : `${snapshot.targetReps} lần`;
+    const now = Date.now();
+    const isTimedNow = Boolean(timedSet && timedSet.endMs > now);
+    const isRestingNow = !isTimedNow && isRestActive && restEndMs > now;
+    const isAllSetsComplete =
+      !isTimedNow &&
+      !isRestingNow &&
+      snapshot.totalSetsTotal > 0 &&
+      snapshot.completedSetsTotal >= snapshot.totalSetsTotal;
+
+    const mode: 'active' | 'rest' | 'timed' | 'complete' = isTimedNow
+      ? 'timed'
+      : isRestingNow
+      ? 'rest'
+      : isAllSetsComplete
+      ? 'complete'
+      : 'active';
+
+    const exerciseName = isTimedNow
+      ? timedSet!.exerciseName
+      : snapshot.currentExerciseName || 'Bài tập';
+
+    const setNum = isTimedNow ? timedSet!.setNumber : snapshot.currentSetNumber;
+    const setTotal = isTimedNow ? timedSet!.totalSetsInExercise : snapshot.totalSetsInExercise;
+
+    const targetLabel = isTimedNow
+      ? `${timedSet!.targetSeconds}s`
+      : snapshot.measureType === 'time'
+      ? `${snapshot.targetReps || '45'}s`
+      : Number(snapshot.targetWeight) > 0
+      ? `${snapshot.targetWeight}kg × ${snapshot.targetReps}`
+      : `${snapshot.targetReps} reps`;
 
     const prBadge = prFlash
-      ? `🏆 KỶ LỤC MỚI: ${prFlash.weight}kg × ${prFlash.reps}`
+      ? `KỶ LỤC MỚI · ${prFlash.weight}kg × ${prFlash.reps}`
       : '';
 
-    const isRestingNow = isRestActive && restEndMs > Date.now();
-
     startOrUpdateNativeLiveActivity({
-      mode: isRestingNow ? 'rest' : 'active',
+      mode,
       routineName: translateRoutineDisplay(snapshot.routineName),
-      exerciseName: snapshot.currentExerciseName || 'Bài tập hiện tại',
-      setLabel: `Hiệp ${snapshot.currentSetNumber}/${snapshot.totalSetsInExercise}`,
+      exerciseName,
+      setLabel: `Hiệp ${setNum}/${setTotal}`,
+      compactSetLabel: `${setNum}/${setTotal}`,
       targetLabel,
       completedSets: snapshot.completedSetsTotal,
       totalSets: snapshot.totalSetsTotal,
       workoutStartMs,
-      restStartMs: isRestingNow ? restStartMs : 0,
-      restEndMs: isRestingNow ? restEndMs : 0,
+      timerStartMs: isTimedNow ? timedSet!.startMs : isRestingNow ? restStartMs : 0,
+      timerEndMs: isTimedNow ? timedSet!.endMs : isRestingNow ? restEndMs : 0,
       prBadge,
     }).catch(() => {});
-  }, [isLiveActive, snapshot, isRestActive, restStartMs, restEndMs, prFlash]);
+  }, [isLiveActive, snapshot, timedSet, isRestActive, restStartMs, restEndMs, prFlash]);
 
   const completeCurrentSetAction = useCallback(async () => {
     if (Platform.OS !== 'web') {
@@ -263,7 +302,6 @@ export function LiveActivityProvider({ children }: { children: React.ReactNode }
     }
   }, [snapshot, startTimer]);
 
-  // Keep latest handlers in refs for native Lock Screen / Dynamic Island button intents
   const actionsRef = useRef({
     addTime,
     stopTimer,
@@ -286,6 +324,13 @@ export function LiveActivityProvider({ children }: { children: React.ReactNode }
           Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
         }
         actionsRef.current.stopTimer();
+      } else if (target === 'complete_timed_set') {
+        if (completeTimedCallbackRef.current) {
+          completeTimedCallbackRef.current();
+        } else {
+          setTimedSet(null);
+          actionsRef.current.completeCurrentSetAction();
+        }
       } else if (target === 'complete_set') {
         actionsRef.current.completeCurrentSetAction();
       }
@@ -305,6 +350,14 @@ export function LiveActivityProvider({ children }: { children: React.ReactNode }
     []
   );
 
+  const syncTimedExerciseState = useCallback(
+    (timed: TimedSetSnapshot | null, onCompleteTimedFromWidget?: () => void) => {
+      setTimedSet(timed);
+      completeTimedCallbackRef.current = onCompleteTimedFromWidget || null;
+    },
+    []
+  );
+
   const triggerPRFlash = useCallback((pr: PRFlashPayload) => {
     setPrFlash(pr);
     if (prTimeoutRef.current) clearTimeout(prTimeoutRef.current);
@@ -316,8 +369,10 @@ export function LiveActivityProvider({ children }: { children: React.ReactNode }
   const stopLiveActivity = useCallback(() => {
     setIsLiveActive(false);
     setSnapshot(null);
+    setTimedSet(null);
     setPrFlash(null);
     completeCallbackRef.current = null;
+    completeTimedCallbackRef.current = null;
     endNativeLiveActivity().catch(() => {});
   }, []);
 
@@ -329,6 +384,7 @@ export function LiveActivityProvider({ children }: { children: React.ReactNode }
         snapshot,
         prFlash,
         syncWorkoutSnapshot,
+        syncTimedExerciseState,
         triggerPRFlash,
         completeCurrentSetAction,
         stopLiveActivity,

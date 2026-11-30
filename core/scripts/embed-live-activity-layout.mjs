@@ -95,15 +95,50 @@ if (fs.existsSync(bundleFile)) {
       label: 'rest',
       props: {
         mode: 'rest',
-        routineName: 'Đẩy (Push)',
+        routineName: 'PUSH',
         exerciseName: 'Bench Press',
         setLabel: 'Hiệp 2/4',
+        compactSetLabel: '2/4',
         targetLabel: '80kg × 8',
         completedSets: 5,
         totalSets: 16,
         workoutStartMs: Date.now() - 600000,
-        restStartMs: Date.now(),
-        restEndMs: Date.now() + 90000,
+        timerStartMs: Date.now(),
+        timerEndMs: Date.now() + 90000,
+        prBadge: '',
+      },
+    },
+    {
+      label: 'timed',
+      props: {
+        mode: 'timed',
+        routineName: 'CORE',
+        exerciseName: 'Plank',
+        setLabel: 'Hiệp 2/3',
+        compactSetLabel: '2/3',
+        targetLabel: '60s',
+        completedSets: 10,
+        totalSets: 16,
+        workoutStartMs: Date.now() - 900000,
+        timerStartMs: Date.now(),
+        timerEndMs: Date.now() + 60000,
+        prBadge: '',
+      },
+    },
+    {
+      label: 'complete',
+      props: {
+        mode: 'complete',
+        routineName: 'PUSH',
+        exerciseName: 'Rope Pushdown',
+        setLabel: 'Hiệp 4/4',
+        compactSetLabel: '4/4',
+        targetLabel: '25kg × 12',
+        completedSets: 16,
+        totalSets: 16,
+        workoutStartMs: Date.now() - 2400000,
+        timerStartMs: 0,
+        timerEndMs: 0,
         prBadge: '',
       },
     },
@@ -111,16 +146,17 @@ if (fs.existsSync(bundleFile)) {
       label: 'active+PR',
       props: {
         mode: 'active',
-        routineName: 'Đẩy (Push)',
+        routineName: 'PUSH',
         exerciseName: 'Bench Press',
         setLabel: 'Hiệp 3/4',
+        compactSetLabel: '3/4',
         targetLabel: '85kg × 8',
         completedSets: 6,
         totalSets: 16,
         workoutStartMs: Date.now() - 660000,
-        restStartMs: 0,
-        restEndMs: 0,
-        prBadge: '🏆 KỶ LỤC MỚI: 85kg × 8',
+        timerStartMs: 0,
+        timerEndMs: 0,
+        prBadge: 'KỶ LỤC MỚI · 85kg × 8',
       },
     },
   ];
@@ -131,7 +167,7 @@ if (fs.existsSync(bundleFile)) {
     }
   }
   console.log(
-    `[embed-live-activity] Verified "${capturedName}" (${capturedLayout.length} bytes, modes: rest & active+PR)`
+    `[embed-live-activity] Verified "${capturedName}" (${capturedLayout.length} bytes, modes: ${testCases.map((t) => t.label).join(', ')})`
   );
 }
 

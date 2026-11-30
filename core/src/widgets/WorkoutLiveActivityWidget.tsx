@@ -26,38 +26,57 @@ import {
 } from '@expo/ui/swift-ui/modifiers';
 
 export type WorkoutLiveActivityProps = {
-  mode: 'active' | 'rest';
+  mode: 'active' | 'rest' | 'timed' | 'complete';
   routineName: string;
   exerciseName: string;
   setLabel: string;
+  compactSetLabel: string;
   targetLabel: string;
   completedSets: number;
   totalSets: number;
   workoutStartMs: number;
-  restStartMs: number;
-  restEndMs: number;
+  timerStartMs: number;
+  timerEndMs: number;
   prBadge: string;
 };
 
 const workoutLiveActivityLayout: LiveActivityComponent<WorkoutLiveActivityProps> = (props) => {
   'widget';
 
-  const isRest = props.mode === 'rest' && props.restEndMs > props.restStartMs;
+  const hasValidTimer = props.timerEndMs > props.timerStartMs;
+  const isRest = props.mode === 'rest' && hasValidTimer;
+  const isTimed = props.mode === 'timed' && hasValidTimer;
+  const isComplete = props.mode === 'complete';
   const hasPR = Boolean(props.prBadge && props.prBadge.length > 0);
+
   const safeTotal = props.totalSets > 0 ? props.totalSets : 1;
   const safeCompleted = Math.min(safeTotal, Math.max(0, props.completedSets || 0));
-  const progressValue = safeCompleted / safeTotal;
+  const progressValue = isComplete ? 1 : safeCompleted / safeTotal;
   const progressPct = Math.round(progressValue * 100);
 
   const workoutStart = new Date(props.workoutStartMs || Date.now());
-  const restRange = {
-    lower: new Date(props.restStartMs || Date.now()),
-    upper: new Date(
-      props.restEndMs > props.restStartMs ? props.restEndMs : Date.now() + 60000
-    ),
+  const timerRange = {
+    lower: new Date(props.timerStartMs || Date.now()),
+    upper: new Date(hasValidTimer ? props.timerEndMs : Date.now() + 60000),
   };
 
-  const accentColor = isRest ? '#38BDF8' : hasPR ? '#FBBF24' : '#FFFFFF';
+  const accentColor = isRest
+    ? '#38BDF8'
+    : isTimed || isComplete
+    ? '#34C759'
+    : hasPR
+    ? '#FBBF24'
+    : '#FFFFFF';
+
+  const headerIcon = isRest
+    ? 'timer'
+    : isTimed
+    ? 'stopwatch.fill'
+    : isComplete
+    ? 'checkmark.circle.fill'
+    : hasPR
+    ? 'trophy.fill'
+    : 'dumbbell.fill';
 
   return {
     banner: (
@@ -66,18 +85,15 @@ const workoutLiveActivityLayout: LiveActivityComponent<WorkoutLiveActivityProps>
         spacing={10}
         modifiers={[
           padding({ horizontal: 16, vertical: 14 }),
-          activityBackgroundTint('#090A0F'),
+          activityBackgroundTint('#08090D'),
         ]}
       >
+        {/* Minimal Micro-Header */}
         <HStack spacing={6} alignment="center">
-          <Image
-            systemName={isRest ? 'timer' : hasPR ? 'trophy.fill' : 'dumbbell.fill'}
-            color={accentColor}
-            size={13}
-          />
+          <Image systemName={headerIcon} color={accentColor} size={12} />
           <Text
             modifiers={[
-              font({ size: 12, weight: 'heavy', design: 'rounded' }),
+              font({ size: 11, weight: 'black', design: 'rounded' }),
               foregroundStyle('#FFFFFF'),
             ]}
           >
@@ -85,60 +101,62 @@ const workoutLiveActivityLayout: LiveActivityComponent<WorkoutLiveActivityProps>
           </Text>
           <Text
             modifiers={[
-              font({ size: 12, weight: 'medium' }),
-              foregroundStyle('#9CA3AF'),
+              font({ size: 11, weight: 'semibold' }),
+              foregroundStyle('#71717A'),
               lineLimit(1),
             ]}
           >
-            {`| ${props.routineName}`}
+            {`· ${props.routineName}`}
           </Text>
           <Spacer />
           <Text
             date={workoutStart}
             dateStyle="timer"
             modifiers={[
-              font({ size: 12, weight: 'semibold', design: 'rounded' }),
+              font({ size: 12, weight: 'bold', design: 'rounded' }),
               monospacedDigit(),
-              foregroundStyle('#9CA3AF'),
+              foregroundStyle('#A1A1AA'),
             ]}
           />
         </HStack>
 
         {isRest ? (
-          <VStack alignment="leading" spacing={6}>
-            <HStack alignment="lastTextBaseline" spacing={8}>
+          <VStack alignment="leading" spacing={8}>
+            <HStack alignment="center" spacing={10}>
               <Text
-                timerInterval={restRange}
+                timerInterval={timerRange}
                 countsDown={true}
                 modifiers={[
-                  font({ size: 28, weight: 'black', design: 'rounded' }),
+                  font({ size: 34, weight: 'black', design: 'rounded' }),
                   monospacedDigit(),
                   foregroundStyle('#FFFFFF'),
                 ]}
               />
-              <Text
-                modifiers={[
-                  font({ size: 12, weight: 'bold' }),
-                  foregroundStyle('#38BDF8'),
-                ]}
-              >
-                Đang nghỉ phục hồi
-              </Text>
               <Spacer />
+              <VStack alignment="trailing" spacing={2}>
+                <Text
+                  modifiers={[
+                    font({ size: 13.5, weight: 'bold' }),
+                    foregroundStyle('#FFFFFF'),
+                    lineLimit(1),
+                  ]}
+                >
+                  {props.exerciseName}
+                </Text>
+                <Text
+                  modifiers={[
+                    font({ size: 12, weight: 'bold' }),
+                    foregroundStyle('#38BDF8'),
+                    lineLimit(1),
+                  ]}
+                >
+                  {`${props.setLabel} · ${props.targetLabel}`}
+                </Text>
+              </VStack>
             </HStack>
 
-            <Text
-              modifiers={[
-                font({ size: 13, weight: 'medium' }),
-                foregroundStyle('#D1D5DB'),
-                lineLimit(1),
-              ]}
-            >
-              {`Tiếp theo: ${props.exerciseName} • ${props.setLabel} (${props.targetLabel})`}
-            </Text>
-
             <ProgressView
-              timerInterval={restRange}
+              timerInterval={timerRange}
               countsDown={true}
               modifiers={[
                 progressViewStyle('linear'),
@@ -150,11 +168,12 @@ const workoutLiveActivityLayout: LiveActivityComponent<WorkoutLiveActivityProps>
             <HStack alignment="center" spacing={8}>
               <Text
                 modifiers={[
-                  font({ size: 11, weight: 'semibold' }),
-                  foregroundStyle('#9CA3AF'),
+                  font({ size: 11.5, weight: 'bold', design: 'rounded' }),
+                  monospacedDigit(),
+                  foregroundStyle('#71717A'),
                 ]}
               >
-                {`${safeCompleted}/${safeTotal} hiệp (${progressPct}%)`}
+                {`${safeCompleted}/${safeTotal} hiệp`}
               </Text>
               <Spacer />
               <Button
@@ -169,7 +188,7 @@ const workoutLiveActivityLayout: LiveActivityComponent<WorkoutLiveActivityProps>
               />
               <Button
                 target="rest_skip"
-                label="Tập tiếp"
+                label="Bỏ qua"
                 systemImage="forward.fill"
                 modifiers={[
                   buttonStyle('borderedProminent'),
@@ -181,23 +200,137 @@ const workoutLiveActivityLayout: LiveActivityComponent<WorkoutLiveActivityProps>
               />
             </HStack>
           </VStack>
+        ) : isTimed ? (
+          <VStack alignment="leading" spacing={8}>
+            <HStack alignment="center" spacing={10}>
+              <Text
+                timerInterval={timerRange}
+                countsDown={true}
+                modifiers={[
+                  font({ size: 34, weight: 'black', design: 'rounded' }),
+                  monospacedDigit(),
+                  foregroundStyle('#34C759'),
+                ]}
+              />
+              <Spacer />
+              <VStack alignment="trailing" spacing={2}>
+                <Text
+                  modifiers={[
+                    font({ size: 14, weight: 'heavy' }),
+                    foregroundStyle('#FFFFFF'),
+                    lineLimit(1),
+                  ]}
+                >
+                  {props.exerciseName}
+                </Text>
+                <Text
+                  modifiers={[
+                    font({ size: 12, weight: 'bold' }),
+                    foregroundStyle('#34C759'),
+                    lineLimit(1),
+                  ]}
+                >
+                  {`${props.setLabel} · ${props.targetLabel}`}
+                </Text>
+              </VStack>
+            </HStack>
+
+            <ProgressView
+              timerInterval={timerRange}
+              countsDown={true}
+              modifiers={[
+                progressViewStyle('linear'),
+                labelsHidden(),
+                tint('#34C759'),
+              ]}
+            />
+
+            <HStack alignment="center" spacing={8}>
+              <Text
+                modifiers={[
+                  font({ size: 11.5, weight: 'bold', design: 'rounded' }),
+                  monospacedDigit(),
+                  foregroundStyle('#71717A'),
+                ]}
+              >
+                {`${safeCompleted}/${safeTotal} hiệp`}
+              </Text>
+              <Spacer />
+              <Button
+                target="complete_timed_set"
+                label="Hoàn tất"
+                systemImage="checkmark"
+                modifiers={[
+                  buttonStyle('borderedProminent'),
+                  buttonBorderShape('capsule'),
+                  controlSize('small'),
+                  tint('#34C759'),
+                  foregroundStyle('#050506'),
+                ]}
+              />
+            </HStack>
+          </VStack>
+        ) : isComplete ? (
+          <VStack alignment="leading" spacing={8}>
+            <HStack alignment="center" spacing={10}>
+              <VStack alignment="leading" spacing={2}>
+                <Text
+                  modifiers={[
+                    font({ size: 18, weight: 'heavy' }),
+                    foregroundStyle('#FFFFFF'),
+                    lineLimit(1),
+                  ]}
+                >
+                  {`Hoàn tất ${safeTotal}/${safeTotal} hiệp`}
+                </Text>
+                <Text
+                  modifiers={[
+                    font({ size: 12, weight: 'semibold' }),
+                    foregroundStyle('#34C759'),
+                    lineLimit(1),
+                  ]}
+                >
+                  Chạm để lưu kết quả buổi tập
+                </Text>
+              </VStack>
+              <Spacer />
+              <Text
+                modifiers={[
+                  font({ size: 22, weight: 'black', design: 'rounded' }),
+                  monospacedDigit(),
+                  foregroundStyle('#34C759'),
+                ]}
+              >
+                100%
+              </Text>
+            </HStack>
+
+            <ProgressView
+              value={1}
+              modifiers={[
+                progressViewStyle('linear'),
+                labelsHidden(),
+                tint('#34C759'),
+              ]}
+            />
+          </VStack>
         ) : (
-          <VStack alignment="leading" spacing={6}>
+          <VStack alignment="leading" spacing={7}>
             {hasPR ? (
               <Text
                 modifiers={[
-                  font({ size: 12, weight: 'bold' }),
+                  font({ size: 11.5, weight: 'heavy' }),
                   foregroundStyle('#FBBF24'),
                   lineLimit(1),
                 ]}
               >
-                {props.prBadge}
+                {`🏆 ${props.prBadge}`}
               </Text>
             ) : null}
 
             <Text
               modifiers={[
-                font({ size: 19, weight: 'heavy' }),
+                font({ size: 18.5, weight: 'heavy' }),
                 foregroundStyle('#FFFFFF'),
                 lineLimit(1),
               ]}
@@ -205,15 +338,36 @@ const workoutLiveActivityLayout: LiveActivityComponent<WorkoutLiveActivityProps>
               {props.exerciseName}
             </Text>
 
-            <Text
-              modifiers={[
-                font({ size: 13, weight: 'medium' }),
-                foregroundStyle('#D1D5DB'),
-                lineLimit(1),
-              ]}
-            >
-              {`${props.setLabel}  •  Mục tiêu: ${props.targetLabel}`}
-            </Text>
+            <HStack alignment="firstTextBaseline" spacing={6}>
+              <Text
+                modifiers={[
+                  font({ size: 15, weight: 'heavy', design: 'rounded' }),
+                  foregroundStyle('#FFFFFF'),
+                  lineLimit(1),
+                ]}
+              >
+                {props.targetLabel}
+              </Text>
+              <Text
+                modifiers={[
+                  font({ size: 12.5, weight: 'bold' }),
+                  foregroundStyle('#9CA3AF'),
+                  lineLimit(1),
+                ]}
+              >
+                {`· ${props.setLabel}`}
+              </Text>
+              <Spacer />
+              <Text
+                modifiers={[
+                  font({ size: 12, weight: 'bold', design: 'rounded' }),
+                  monospacedDigit(),
+                  foregroundStyle('#71717A'),
+                ]}
+              >
+                {`${safeCompleted}/${safeTotal}`}
+              </Text>
+            </HStack>
 
             <ProgressView
               value={progressValue}
@@ -227,17 +381,18 @@ const workoutLiveActivityLayout: LiveActivityComponent<WorkoutLiveActivityProps>
             <HStack alignment="center" spacing={8}>
               <Text
                 modifiers={[
-                  font({ size: 11, weight: 'semibold' }),
-                  foregroundStyle('#9CA3AF'),
+                  font({ size: 11.5, weight: 'bold', design: 'rounded' }),
+                  monospacedDigit(),
+                  foregroundStyle('#71717A'),
                 ]}
               >
-                {`Tiến độ: ${safeCompleted}/${safeTotal} hiệp (${progressPct}%)`}
+                {`${progressPct}%`}
               </Text>
               <Spacer />
               <Button
                 target="complete_set"
                 label="Xong hiệp"
-                systemImage="checkmark.circle.fill"
+                systemImage="checkmark"
                 modifiers={[
                   buttonStyle('borderedProminent'),
                   buttonBorderShape('capsule'),
@@ -261,76 +416,81 @@ const workoutLiveActivityLayout: LiveActivityComponent<WorkoutLiveActivityProps>
             lineLimit(1),
           ]}
         >
-          {props.exerciseName}
+          {isComplete ? 'Hoàn tất buổi tập' : props.exerciseName}
         </Text>
-        {isRest ? (
+        {isRest || isTimed ? (
           <Text
-            timerInterval={restRange}
+            timerInterval={timerRange}
             countsDown={true}
             modifiers={[
-              font({ size: 14, weight: 'black', design: 'rounded' }),
+              font({ size: 15, weight: 'black', design: 'rounded' }),
               monospacedDigit(),
-              foregroundStyle('#38BDF8'),
+              foregroundStyle(isTimed ? '#34C759' : '#38BDF8'),
             ]}
           />
         ) : (
           <Text
             modifiers={[
-              font({ size: 11, weight: 'semibold' }),
-              foregroundStyle('#9CA3AF'),
+              font({ size: 11, weight: 'bold' }),
+              foregroundStyle(isComplete ? '#34C759' : '#9CA3AF'),
               lineLimit(1),
             ]}
           >
-            {`${props.setLabel} • ${props.targetLabel}`}
+            {isComplete ? `${safeTotal}/${safeTotal} hiệp` : `${props.compactSetLabel} · ${props.targetLabel}`}
           </Text>
         )}
       </VStack>
     ),
 
     compactLeading: isRest ? (
-      <HStack spacing={4} alignment="center">
-        <Image systemName="timer" color="#38BDF8" size={13} />
-        <Text
-          modifiers={[
-            font({ size: 12, weight: 'bold' }),
-            foregroundStyle('#38BDF8'),
-          ]}
-        >
-          Nghỉ
-        </Text>
-      </HStack>
+      <Image systemName="timer" color="#38BDF8" size={14} />
+    ) : isTimed ? (
+      <Image systemName="stopwatch.fill" color="#34C759" size={14} />
+    ) : isComplete ? (
+      <Image systemName="checkmark.circle.fill" color="#34C759" size={14} />
     ) : (
       <HStack spacing={4} alignment="center">
         <Image
           systemName={hasPR ? 'trophy.fill' : 'dumbbell.fill'}
           color={hasPR ? '#FBBF24' : '#FFFFFF'}
-          size={13}
+          size={12}
         />
         <Text
           modifiers={[
-            font({ size: 12, weight: 'bold' }),
+            font({ size: 12, weight: 'bold', design: 'rounded' }),
+            monospacedDigit(),
             foregroundStyle('#FFFFFF'),
             lineLimit(1),
           ]}
         >
-          {props.setLabel}
+          {props.compactSetLabel}
         </Text>
       </HStack>
     ),
 
-    compactTrailing: isRest ? (
+    compactTrailing: isRest || isTimed ? (
       <Text
-        timerInterval={restRange}
+        timerInterval={timerRange}
         countsDown={true}
         modifiers={[
           font({ size: 13, weight: 'bold', design: 'rounded' }),
           monospacedDigit(),
-          foregroundStyle('#38BDF8'),
+          foregroundStyle(isTimed ? '#34C759' : '#38BDF8'),
           lineLimit(1),
           minimumScaleFactor(0.75),
           frame({ width: 50, alignment: 'trailing' }),
         ]}
       />
+    ) : isComplete ? (
+      <Text
+        modifiers={[
+          font({ size: 12, weight: 'heavy', design: 'rounded' }),
+          foregroundStyle('#34C759'),
+          lineLimit(1),
+        ]}
+      >
+        100%
+      </Text>
     ) : (
       <Text
         date={workoutStart}
@@ -346,24 +506,14 @@ const workoutLiveActivityLayout: LiveActivityComponent<WorkoutLiveActivityProps>
       />
     ),
 
-    minimal: (
-      <Image
-        systemName={isRest ? 'timer' : hasPR ? 'trophy.fill' : 'dumbbell.fill'}
-        color={accentColor}
-        size={14}
-      />
-    ),
+    minimal: <Image systemName={headerIcon} color={accentColor} size={14} />,
 
     expandedLeading: (
       <HStack spacing={5} alignment="center">
-        <Image
-          systemName={isRest ? 'timer' : hasPR ? 'trophy.fill' : 'dumbbell.fill'}
-          color={accentColor}
-          size={14}
-        />
+        <Image systemName={headerIcon} color={accentColor} size={13} />
         <Text
           modifiers={[
-            font({ size: 12, weight: 'heavy', design: 'rounded' }),
+            font({ size: 11.5, weight: 'black', design: 'rounded' }),
             foregroundStyle('#FFFFFF'),
           ]}
         >
@@ -372,16 +522,25 @@ const workoutLiveActivityLayout: LiveActivityComponent<WorkoutLiveActivityProps>
       </HStack>
     ),
 
-    expandedTrailing: isRest ? (
+    expandedTrailing: isRest || isTimed ? (
       <Text
-        timerInterval={restRange}
+        timerInterval={timerRange}
         countsDown={true}
         modifiers={[
           font({ size: 16, weight: 'black', design: 'rounded' }),
           monospacedDigit(),
-          foregroundStyle('#38BDF8'),
+          foregroundStyle(isTimed ? '#34C759' : '#38BDF8'),
         ]}
       />
+    ) : isComplete ? (
+      <Text
+        modifiers={[
+          font({ size: 13, weight: 'black', design: 'rounded' }),
+          foregroundStyle('#34C759'),
+        ]}
+      >
+        100%
+      </Text>
     ) : (
       <Text
         date={workoutStart}
@@ -402,32 +561,42 @@ const workoutLiveActivityLayout: LiveActivityComponent<WorkoutLiveActivityProps>
           lineLimit(1),
         ]}
       >
-        {hasPR ? props.prBadge : props.exerciseName}
+        {isComplete ? `Hoàn tất ${safeTotal}/${safeTotal} hiệp` : hasPR ? props.prBadge : props.exerciseName}
       </Text>
     ),
 
     expandedBottom: (
       <VStack alignment="leading" spacing={8} modifiers={[padding({ top: 4 })]}>
-        <Text
-          modifiers={[
-            font({ size: 12, weight: 'medium' }),
-            foregroundStyle('#D1D5DB'),
-            lineLimit(1),
-          ]}
-        >
-          {isRest
-            ? `Chuẩn bị: ${props.exerciseName} • ${props.setLabel} (${props.targetLabel})`
-            : `${props.setLabel} • Mục tiêu: ${props.targetLabel}`}
-        </Text>
+        {!isComplete ? (
+          <Text
+            modifiers={[
+              font({ size: 12, weight: 'semibold' }),
+              foregroundStyle(isRest ? '#38BDF8' : isTimed ? '#34C759' : '#D1D5DB'),
+              lineLimit(1),
+            ]}
+          >
+            {`${props.setLabel} · ${props.targetLabel}`}
+          </Text>
+        ) : (
+          <Text
+            modifiers={[
+              font({ size: 12, weight: 'semibold' }),
+              foregroundStyle('#34C759'),
+              lineLimit(1),
+            ]}
+          >
+            Chạm để lưu kết quả buổi tập
+          </Text>
+        )}
 
-        {isRest ? (
+        {isRest || isTimed ? (
           <ProgressView
-            timerInterval={restRange}
+            timerInterval={timerRange}
             countsDown={true}
             modifiers={[
               progressViewStyle('linear'),
               labelsHidden(),
-              tint('#38BDF8'),
+              tint(isTimed ? '#34C759' : '#38BDF8'),
             ]}
           />
         ) : (
@@ -436,7 +605,7 @@ const workoutLiveActivityLayout: LiveActivityComponent<WorkoutLiveActivityProps>
             modifiers={[
               progressViewStyle('linear'),
               labelsHidden(),
-              tint(hasPR ? '#FBBF24' : '#FFFFFF'),
+              tint(isComplete ? '#34C759' : hasPR ? '#FBBF24' : '#FFFFFF'),
             ]}
           />
         )}
@@ -444,8 +613,9 @@ const workoutLiveActivityLayout: LiveActivityComponent<WorkoutLiveActivityProps>
         <HStack alignment="center" spacing={8}>
           <Text
             modifiers={[
-              font({ size: 11, weight: 'semibold' }),
-              foregroundStyle('#9CA3AF'),
+              font({ size: 11, weight: 'bold', design: 'rounded' }),
+              monospacedDigit(),
+              foregroundStyle('#71717A'),
             ]}
           >
             {`${safeCompleted}/${safeTotal} hiệp`}
@@ -465,7 +635,7 @@ const workoutLiveActivityLayout: LiveActivityComponent<WorkoutLiveActivityProps>
               />
               <Button
                 target="rest_skip"
-                label="Tập tiếp"
+                label="Bỏ qua"
                 modifiers={[
                   buttonStyle('borderedProminent'),
                   buttonBorderShape('capsule'),
@@ -475,11 +645,24 @@ const workoutLiveActivityLayout: LiveActivityComponent<WorkoutLiveActivityProps>
                 ]}
               />
             </HStack>
-          ) : (
+          ) : isTimed ? (
+            <Button
+              target="complete_timed_set"
+              label="Hoàn tất"
+              systemImage="checkmark"
+              modifiers={[
+                buttonStyle('borderedProminent'),
+                buttonBorderShape('capsule'),
+                controlSize('small'),
+                tint('#34C759'),
+                foregroundStyle('#050506'),
+              ]}
+            />
+          ) : isComplete ? null : (
             <Button
               target="complete_set"
               label="Xong hiệp"
-              systemImage="checkmark.circle.fill"
+              systemImage="checkmark"
               modifiers={[
                 buttonStyle('borderedProminent'),
                 buttonBorderShape('capsule'),

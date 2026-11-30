@@ -551,7 +551,7 @@ export default function ActiveWorkout() {
   const { t, language } = useLanguage();
   const { routineId, sessionId: paramSessionId, isEmptyWorkout } = useLocalSearchParams<{ routineId?: string; sessionId?: string; isEmptyWorkout?: string }>();
   const { startTimer, stopTimer, isActive: isRestActive } = useRestTimer();
-  const { syncWorkoutSnapshot, stopLiveActivity, triggerPRFlash } = useLiveActivity();
+  const { syncWorkoutSnapshot, syncTimedExerciseState, stopLiveActivity, triggerPRFlash } = useLiveActivity();
 
   // Add Exercise state
   const [addExerciseModalVisible, setAddExerciseModalVisible] = useState(false);
@@ -610,12 +610,20 @@ export default function ActiveWorkout() {
   const [isActiveTimerRunning, setIsActiveTimerRunning] = useState<boolean>(false);
   const [activeTimerTarget, setActiveTimerTarget] = useState<number>(60);
   const activeTimerIntervalRef = useRef<any>(null);
+  const activeTimerEndMsRef = useRef<number | null>(null);
+  const activeTimerMetaRef = useRef<{
+    exIdx: number;
+    setIdx: number;
+    targetSecs: number;
+    startedAtMs: number;
+  } | null>(null);
 
   useEffect(() => {
     return () => {
       if (activeTimerIntervalRef.current) {
         clearInterval(activeTimerIntervalRef.current);
       }
+      syncTimedExerciseState(null);
     };
   }, []);
 
@@ -630,6 +638,10 @@ export default function ActiveWorkout() {
     const ex = exercises[exIdx];
     const set = ex.sets[setIdx];
     const targetSecs = parseInt(set.reps, 10) || ex.reps_target || 60;
+    const now = Date.now();
+    const endMs = now + targetSecs * 1000;
+    activeTimerEndMsRef.current = endMs;
+    activeTimerMetaRef.current = { exIdx, setIdx, targetSecs, startedAtMs: now };
 
     setActiveTimerExIdx(exIdx);
     setActiveTimerSetIdx(setIdx);
@@ -637,24 +649,41 @@ export default function ActiveWorkout() {
     setIsActiveTimerRunning(true);
     setActiveTimerTarget(targetSecs);
 
-    let currentSecs = targetSecs;
+    syncTimedExerciseState(
+      {
+        exerciseName: ex.exercise_name,
+        setNumber: setIdx + 1,
+        totalSetsInExercise: ex.sets.length,
+        targetSeconds: targetSecs,
+        startMs: now,
+        endMs,
+      },
+      () => stopActiveTimer(true)
+    );
+
     activeTimerIntervalRef.current = setInterval(() => {
-      currentSecs -= 1;
-      if (currentSecs <= 0) {
+      const remaining = activeTimerEndMsRef.current
+        ? Math.max(0, Math.round((activeTimerEndMsRef.current - Date.now()) / 1000))
+        : 0;
+
+      if (remaining <= 0) {
         clearInterval(activeTimerIntervalRef.current);
         activeTimerIntervalRef.current = null;
+        activeTimerEndMsRef.current = null;
+        activeTimerMetaRef.current = null;
         setIsActiveTimerRunning(false);
         setActiveTimerExIdx(null);
         setActiveTimerSetIdx(null);
-        
+        syncTimedExerciseState(null);
+
         handleUpdateSetField(exIdx, setIdx, 'reps', targetSecs.toString());
         handleToggleSetComplete(exIdx, setIdx, true);
-        
+
         playSFX('dingdong_timer_end').catch(() => {});
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       } else {
-        setActiveTimerSeconds(currentSecs);
-        if (currentSecs <= 3) {
+        setActiveTimerSeconds(remaining);
+        if (remaining <= 3) {
           playSFX('thump_countdown').catch(() => {});
         }
       }
@@ -666,30 +695,61 @@ export default function ActiveWorkout() {
       clearInterval(activeTimerIntervalRef.current);
       activeTimerIntervalRef.current = null;
     }
+    activeTimerEndMsRef.current = null;
     setIsActiveTimerRunning(false);
+    syncTimedExerciseState(null);
     playSFX('dingdoo_skip').catch(() => {});
   };
 
   const resumeActiveTimer = () => {
     if (activeTimerExIdx === null || activeTimerSetIdx === null) return;
+    const ex = exercises[activeTimerExIdx];
+    const now = Date.now();
+    const endMs = now + activeTimerSeconds * 1000;
+    activeTimerEndMsRef.current = endMs;
+    activeTimerMetaRef.current = {
+      exIdx: activeTimerExIdx,
+      setIdx: activeTimerSetIdx,
+      targetSecs: activeTimerTarget,
+      startedAtMs: now - (activeTimerTarget - activeTimerSeconds) * 1000,
+    };
     setIsActiveTimerRunning(true);
-    let currentSecs = activeTimerSeconds;
-    
+
+    if (ex) {
+      syncTimedExerciseState(
+        {
+          exerciseName: ex.exercise_name,
+          setNumber: activeTimerSetIdx + 1,
+          totalSetsInExercise: ex.sets.length,
+          targetSeconds: activeTimerTarget,
+          startMs: now,
+          endMs,
+        },
+        () => stopActiveTimer(true)
+      );
+    }
+
     activeTimerIntervalRef.current = setInterval(() => {
-      currentSecs -= 1;
-      if (currentSecs <= 0) {
+      const remaining = activeTimerEndMsRef.current
+        ? Math.max(0, Math.round((activeTimerEndMsRef.current - Date.now()) / 1000))
+        : 0;
+
+      if (remaining <= 0) {
         clearInterval(activeTimerIntervalRef.current);
         activeTimerIntervalRef.current = null;
+        activeTimerEndMsRef.current = null;
+        activeTimerMetaRef.current = null;
         setIsActiveTimerRunning(false);
         setActiveTimerExIdx(null);
         setActiveTimerSetIdx(null);
-        
+        syncTimedExerciseState(null);
+
         handleToggleSetComplete(activeTimerExIdx, activeTimerSetIdx, true);
         playSFX('dingdong_timer_end').catch(() => {});
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       } else {
-        setActiveTimerSeconds(currentSecs);
-        if (currentSecs <= 3) {
+        setActiveTimerSeconds(remaining);
+        if (remaining <= 3) {
           playSFX('thump_countdown').catch(() => {});
         }
       }
@@ -702,15 +762,22 @@ export default function ActiveWorkout() {
       clearInterval(activeTimerIntervalRef.current);
       activeTimerIntervalRef.current = null;
     }
-    const exIdx = activeTimerExIdx;
-    const setIdx = activeTimerSetIdx;
+    const meta = activeTimerMetaRef.current;
+    activeTimerEndMsRef.current = null;
+    activeTimerMetaRef.current = null;
+
+    const exIdx = meta ? meta.exIdx : activeTimerExIdx;
+    const setIdx = meta ? meta.setIdx : activeTimerSetIdx;
     setIsActiveTimerRunning(false);
     setActiveTimerExIdx(null);
     setActiveTimerSetIdx(null);
+    syncTimedExerciseState(null);
 
     if (saveCompleted && exIdx !== null && setIdx !== null) {
-      const elapsed = activeTimerTarget - activeTimerSeconds;
-      const finalSecs = elapsed > 0 ? elapsed : activeTimerTarget;
+      const elapsed = meta
+        ? Math.min(meta.targetSecs, Math.max(1, Math.round((Date.now() - meta.startedAtMs) / 1000)))
+        : activeTimerTarget - activeTimerSeconds;
+      const finalSecs = elapsed > 0 ? elapsed : (meta?.targetSecs || activeTimerTarget);
       handleUpdateSetField(exIdx, setIdx, 'reps', finalSecs.toString());
       handleToggleSetComplete(exIdx, setIdx, true);
       playSFX('bading_success').catch(() => {});
@@ -909,6 +976,8 @@ export default function ActiveWorkout() {
   };
 
   const handleLaunchCamera = async () => {
+    setPhotoSheetVisible(false);
+    await new Promise((resolve) => setTimeout(resolve, Platform.OS === 'ios' ? 320 : 120));
     try {
       if (Platform.OS !== 'web') {
         let permission = await ImagePicker.getCameraPermissionsAsync();
@@ -916,7 +985,6 @@ export default function ActiveWorkout() {
           permission = await ImagePicker.requestCameraPermissionsAsync();
         }
         if (!permission.granted) {
-          setPhotoSheetVisible(false);
           Alert.alert(
             language === 'vi' ? 'Quyền truy cập máy ảnh' : 'Camera Permission',
             language === 'vi' 
@@ -931,7 +999,7 @@ export default function ActiveWorkout() {
         }
       }
       const result = await ImagePicker.launchCameraAsync({
-        mediaTypes: ImagePicker.MediaTypeOptions.Images,
+        mediaTypes: ['images'],
         allowsEditing: true,
         quality: 0.8,
       });
@@ -947,10 +1015,8 @@ export default function ActiveWorkout() {
           setXpEarned(prev => prev + res.xpEarned);
         }
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-        setPhotoSheetVisible(false);
       }
     } catch (error: any) {
-      setPhotoSheetVisible(false);
       console.error('Failed to launch camera:', error);
       Alert.alert(
         language === 'vi' ? 'Lỗi máy ảnh' : 'Camera Error',
@@ -960,6 +1026,8 @@ export default function ActiveWorkout() {
   };
 
   const handleLaunchLibrary = async () => {
+    setPhotoSheetVisible(false);
+    await new Promise((resolve) => setTimeout(resolve, Platform.OS === 'ios' ? 320 : 120));
     try {
       if (Platform.OS !== 'web') {
         let permission = await ImagePicker.getMediaLibraryPermissionsAsync();
@@ -967,7 +1035,6 @@ export default function ActiveWorkout() {
           permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
         }
         if (!permission.granted) {
-          setPhotoSheetVisible(false);
           Alert.alert(
             language === 'vi' ? 'Quyền truy cập thư viện' : 'Library Permission',
             language === 'vi' 
@@ -982,7 +1049,7 @@ export default function ActiveWorkout() {
         }
       }
       const result = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ImagePicker.MediaTypeOptions.Images,
+        mediaTypes: ['images'],
         allowsEditing: true,
         quality: 0.8,
       });
@@ -998,10 +1065,8 @@ export default function ActiveWorkout() {
           setXpEarned(prev => prev + res.xpEarned);
         }
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-        setPhotoSheetVisible(false);
       }
     } catch (error: any) {
-      setPhotoSheetVisible(false);
       console.error('Failed to launch image library:', error);
       Alert.alert(
         language === 'vi' ? 'Lỗi thư viện ảnh' : 'Photo Library Error',

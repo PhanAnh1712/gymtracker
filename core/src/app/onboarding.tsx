@@ -8,13 +8,24 @@ import {
   SafeAreaView,
   Dimensions,
   Image,
-  Keyboard,
-  TouchableWithoutFeedback,
   ScrollView,
+  Alert,
+  KeyboardAvoidingView,
+  Platform,
 } from 'react-native';
 import { router } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
-import { ChevronLeft, Dumbbell } from 'lucide-react-native';
+import {
+  ChevronLeft,
+  Dumbbell,
+  Flame,
+  Zap,
+  Target,
+  Activity,
+  Check,
+  ShieldAlert,
+  Sparkles,
+} from 'lucide-react-native';
 import Animated, {
   useSharedValue,
   useAnimatedStyle,
@@ -27,13 +38,21 @@ import { Spacing } from '@/constants/design';
 import { scheduleWorkoutReminder } from '@/utils/notifications';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { updateUserProfile, getDatabase } from '@/database/db';
+import {
+  buildPersonalizedWeeklyPlan,
+  getRecommendedSplitSummary,
+  type JointLimitation,
+  type OnboardingEnvironment,
+  type OnboardingExperience,
+  type OnboardingGoal,
+} from '@/utils/onboardingGenerator';
 
 import PrimaryButton from '@/components/core/PrimaryButton';
 import { RulerPicker } from '@/components/core';
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
 
-const TOTAL_STEPS = 4;
+const TOTAL_STEPS = 6;
 
 const DAYS = [
   { value: 0, label: 'T2' },
@@ -45,57 +64,138 @@ const DAYS = [
   { value: 6, label: 'CN' },
 ];
 
+const GOALS: { id: OnboardingGoal; title: string; desc: string; icon: any }[] = [
+  {
+    id: 'muscle',
+    title: 'Tăng cơ & Độ nét',
+    desc: 'Tối ưu khối lượng cơ bắp & tỷ lệ thẩm mỹ (8–12 reps)',
+    icon: Dumbbell,
+  },
+  {
+    id: 'strength',
+    title: 'Tăng sức mạnh tối đa',
+    desc: 'Tập trung các bài đa khớp & mức tạ nặng (5–6 reps)',
+    icon: Zap,
+  },
+  {
+    id: 'weight_loss',
+    title: 'Giảm mỡ & Săn chắc',
+    desc: 'Mật độ cao, đốt nhiều năng lượng & giữ cơ (12–15 reps)',
+    icon: Flame,
+  },
+  {
+    id: 'stay_fit',
+    title: 'Thể lực & Dẻo dai',
+    desc: 'Tăng sức bền cơ bắp, kiểm soát cơ thể & tim mạch',
+    icon: Activity,
+  },
+];
+
+const EXPERIENCES: { id: OnboardingExperience; title: string; desc: string }[] = [
+  { id: 'beginner', title: 'Mới bắt đầu', desc: 'Dưới 6 tháng tập đều — ưu tiên nền tảng chuẩn' },
+  { id: 'intermediate', title: 'Trung cấp', desc: '6 tháng – 2 năm — đa dạng góc cơ & tăng tải' },
+  { id: 'advanced', title: 'Nâng cao', desc: 'Trên 2 năm — khối lượng cao & chuyên biệt tỷ lệ' },
+];
+
+const ENVIRONMENTS: { id: OnboardingEnvironment; title: string; desc: string; eqString: string }[] = [
+  {
+    id: 'gym',
+    title: 'Phòng Gym đầy đủ',
+    desc: 'Tạ đòn, Tạ đơn, Máy tập & Dây cáp',
+    eqString: 'Barbell,Dumbbell,Bench,Machines,Cable',
+  },
+  {
+    id: 'home_dumbbells',
+    title: 'Tại nhà (Tạ đơn / Ghế)',
+    desc: 'Dumbbell, Dây kháng lực & Trọng lượng cơ thể',
+    eqString: 'Dumbbell,Bench,Bodyweight',
+  },
+  {
+    id: 'home_bodyweight',
+    title: 'Calisthenics / Tự trọng',
+    desc: 'Không cần máy — Xà đơn & Trọng lượng cơ thể',
+    eqString: 'Bodyweight',
+  },
+];
+
+const PRIORITY_OPTIONS = [
+  { id: 'Chest', label: 'Ngực' },
+  { id: 'Back', label: 'Lưng Xô' },
+  { id: 'Shoulders', label: 'Vai' },
+  { id: 'Arms', label: 'Tay' },
+  { id: 'Legs', label: 'Đùi & Mông' },
+  { id: 'Abs', label: 'Bụng / Core' },
+];
+
+const LIMITATION_OPTIONS: { id: JointLimitation; label: string }[] = [
+  { id: 'lower_back', label: 'Lưng dưới' },
+  { id: 'shoulder', label: 'Khớp vai' },
+  { id: 'knee', label: 'Đầu gối' },
+  { id: 'wrist', label: 'Cổ tay' },
+];
+
 export default function Onboarding() {
   const [step, setStep] = useState(1);
   const [loading, setLoading] = useState(false);
 
-  // Profile data starts as empty for fresh setup
+  // Step 2: Basics
   const [name, setName] = useState('');
+  const [gender, setGender] = useState<'male' | 'female'>('male');
   const [weight, setWeight] = useState(70);
   const [height, setHeight] = useState(170);
   const [unit, setUnit] = useState<'kg' | 'lbs'>('kg');
 
-  // Workout Schedule States
-  const [frequency, setFrequency] = useState(4);
-  const [selectedDays, setSelectedDays] = useState<number[]>([0, 2, 4, 6]); // T2, T4, T6, CN
+  // Step 3: Goal & Experience
+  const [goal, setGoal] = useState<OnboardingGoal>('muscle');
+  const [experience, setExperience] = useState<OnboardingExperience>('intermediate');
 
-  // Carousel slide animation
+  // Step 4: Equipment, Priority Muscles & Limitations
+  const [environment, setEnvironment] = useState<OnboardingEnvironment>('gym');
+  const [priorityMuscles, setPriorityMuscles] = useState<string[]>([]);
+  const [limitations, setLimitations] = useState<JointLimitation[]>([]);
+
+  // Step 5: Frequency, Specific Days & Session Duration
+  const [frequency, setFrequency] = useState(4);
+  const [selectedDays, setSelectedDays] = useState<number[]>([0, 2, 4, 6]);
+  const [durationMinutes, setDurationMinutes] = useState<number>(60);
+
+  // Step 6: Plan Mode (Auto-generate vs Empty custom)
+  const [autoGenerateExercises, setAutoGenerateExercises] = useState(true);
+
   const slideOffset = useSharedValue(0);
   useEffect(() => {
-    slideOffset.value = withTiming(- (step - 1) * SCREEN_WIDTH, {
-      duration: 350,
+    slideOffset.value = withTiming(-(step - 1) * SCREEN_WIDTH, {
+      duration: 320,
       easing: Easing.out(Easing.cubic),
     });
   }, [step]);
 
-  const animatedSlideStyle = useAnimatedStyle(() => {
-    return {
-      transform: [{ translateX: slideOffset.value }],
-    };
-  });
+  const animatedSlideStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: slideOffset.value }],
+  }));
 
-  // Adjust selectedDays when frequency changes
   useEffect(() => {
     const defaults: Record<number, number[]> = {
-      2: [0, 3], // Mon, Thu
-      3: [0, 2, 4], // Mon, Wed, Fri
-      4: [0, 2, 4, 6], // Mon, Wed, Fri, Sun
-      5: [0, 1, 3, 4, 6], // Mon, Tue, Thu, Fri, Sun
-      6: [0, 1, 2, 3, 4, 5], // Mon-Sat
+      2: [0, 3],
+      3: [0, 2, 4],
+      4: [0, 2, 4, 6],
+      5: [0, 1, 3, 4, 6],
+      6: [0, 1, 2, 3, 4, 5],
     };
     setSelectedDays(defaults[frequency] || [0, 2, 4, 6]);
   }, [frequency]);
 
   const handleNext = () => {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    if (Platform.OS !== 'web') {
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+    }
 
-    // Validations
     if (step === 2 && !name.trim()) {
-      alert('Vui lòng nhập tên của bạn');
+      Alert.alert('Thiếu thông tin', 'Vui lòng nhập tên của bạn để tiếp tục.');
       return;
     }
-    if (step === 3 && selectedDays.length !== frequency) {
-      return; // Must select correct amount of days
+    if (step === 5 && selectedDays.length !== frequency) {
+      return;
     }
 
     if (step < TOTAL_STEPS) {
@@ -104,75 +204,40 @@ export default function Onboarding() {
   };
 
   const handleBack = () => {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    if (Platform.OS !== 'web') {
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    }
     if (step > 1) {
       setStep(step - 1);
     }
   };
 
-  const handleFinish = async () => {
-    setLoading(true);
-    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    try {
-      const db = await getDatabase();
-      // Clear out existing routines & exercises to start completely fresh
-      await db.runAsync('DELETE FROM routine_exercises');
-      await db.runAsync('DELETE FROM routines');
-      await db.runAsync('DELETE FROM weight_logs');
-      await db.runAsync('DELETE FROM water_logs');
-      await db.runAsync('DELETE FROM calorie_logs');
+  const togglePriorityMuscle = (id: string) => {
+    if (Platform.OS !== 'web') Haptics.selectionAsync().catch(() => {});
+    if (priorityMuscles.includes(id)) {
+      setPriorityMuscles(priorityMuscles.filter((m) => m !== id));
+    } else if (priorityMuscles.length < 2) {
+      setPriorityMuscles([...priorityMuscles, id]);
+    } else {
+      setPriorityMuscles([priorityMuscles[1], id]);
+    }
+  };
 
-      // Initialize 7 default routines (Monday to Sunday) as Rest Days (empty / unconfigured)
-      const dayNames = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
-      for (let i = 0; i < 7; i++) {
-        await db.runAsync(
-          'INSERT INTO routines (name, description, day_of_week, is_rest) VALUES (?, ?, ?, 1)',
-          [dayNames[i], '', i]
-        );
-      }
-
-      // 2. Save user profile details
-      await updateUserProfile({
-        name: name.trim(),
-        goal: 'stay_fit',
-        experience_level: 'beginner',
-        height: height,
-        weight: weight,
-        training_days_per_week: frequency,
-        training_environment: 'gym',
-        equipment: 'Barbell,Dumbbell,Bench,Machines,Cable',
-        preferred_duration: 60,
-        priority_muscles: '',
-        onboarding_completed: 1,
-      });
-
-      // Schedule notifications reminder at 18:00
-      try {
-        await scheduleWorkoutReminder(18, 0, selectedDays);
-        await AsyncStorage.setItem('reminders_enabled', 'true');
-        await AsyncStorage.setItem('reminder_time', '18:00');
-      } catch (ne) {
-        console.warn('Failed to schedule notifications:', ne);
-      }
-
-      // 3. Navigate to main tab page
-      router.replace('/');
-    } catch (e) {
-      console.error(e);
-      alert('Có lỗi xảy ra, vui lòng thử lại.');
-    } finally {
-      setLoading(false);
+  const toggleLimitation = (id: JointLimitation) => {
+    if (Platform.OS !== 'web') Haptics.selectionAsync().catch(() => {});
+    if (limitations.includes(id)) {
+      setLimitations(limitations.filter((l) => l !== id));
+    } else {
+      setLimitations([...limitations, id]);
     }
   };
 
   const toggleDaySelection = (dayVal: number) => {
-    Haptics.selectionAsync();
+    if (Platform.OS !== 'web') Haptics.selectionAsync().catch(() => {});
     if (selectedDays.includes(dayVal)) {
-      setSelectedDays(selectedDays.filter(d => d !== dayVal));
-    } else {
-      if (selectedDays.length < frequency) {
-        setSelectedDays([...selectedDays, dayVal]);
-      }
+      setSelectedDays(selectedDays.filter((d) => d !== dayVal));
+    } else if (selectedDays.length < frequency) {
+      setSelectedDays([...selectedDays, dayVal]);
     }
   };
 
@@ -181,13 +246,78 @@ export default function Onboarding() {
     return today === 0 ? 6 : today - 1;
   };
 
+  const handleFinish = async () => {
+    setLoading(true);
+    if (Platform.OS !== 'web') {
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+    }
+    try {
+      const db = await getDatabase();
+      await db.runAsync('DELETE FROM routine_exercises');
+      await db.runAsync('DELETE FROM routines');
+      await db.runAsync('DELETE FROM weight_logs');
+      await db.runAsync('DELETE FROM water_logs');
+      await db.runAsync('DELETE FROM calorie_logs');
+
+      await buildPersonalizedWeeklyPlan(db, {
+        goal,
+        experience,
+        environment,
+        frequency,
+        selectedDays,
+        durationMinutes,
+        priorityMuscles,
+        limitations,
+        autoGenerateExercises,
+      });
+
+      const envObj = ENVIRONMENTS.find((e) => e.id === environment) || ENVIRONMENTS[0];
+      const normalizedWeightKg = unit === 'lbs' ? Number((weight / 2.20462).toFixed(1)) : Number(weight.toFixed(1));
+
+      await updateUserProfile({
+        name: name.trim(),
+        gender,
+        goal,
+        experience_level: experience,
+        height,
+        weight: normalizedWeightKg,
+        training_days_per_week: frequency,
+        training_environment: environment,
+        equipment: envObj.eqString,
+        preferred_duration: durationMinutes,
+        priority_muscles: priorityMuscles.join(','),
+        onboarding_completed: 1,
+      });
+
+      await AsyncStorage.setItem('weight_unit', unit);
+      await AsyncStorage.setItem('user_limitations', JSON.stringify(limitations));
+
+      try {
+        await scheduleWorkoutReminder(18, 0, [0, 1, 2, 3, 4, 5, 6], 'vi');
+        await AsyncStorage.setItem('reminders_enabled', 'true');
+        await AsyncStorage.setItem('reminder_time', '18:00');
+      } catch (ne) {
+        console.warn('Failed to schedule notifications:', ne);
+      }
+
+      router.replace('/');
+    } catch (e) {
+      console.error(e);
+      Alert.alert('Lỗi khởi tạo', 'Có lỗi xảy ra khi lưu giáo án, vui lòng thử lại.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const splitPreview = getRecommendedSplitSummary(frequency);
+  const sortedDays = [...selectedDays].sort((a, b) => a - b);
+
   return (
     <SafeAreaView style={styles.container}>
-      {/* Full screen background image for Step 1, or LinearGradient for steps 2-4 */}
       {step === 1 ? (
         <View style={StyleSheet.absoluteFill}>
-          <Image 
-            source={require('../../assets/images/onboarding_welcome_bg.png')} 
+          <Image
+            source={require('../../assets/images/onboarding_welcome_bg.png')}
             style={styles.fullBackgroundImage}
             resizeMode="cover"
           />
@@ -195,14 +325,14 @@ export default function Onboarding() {
         </View>
       ) : (
         <LinearGradient
-          colors={['#242428', '#080808']}
+          colors={['#16171D', '#050506']}
           start={{ x: 0, y: 0 }}
           end={{ x: 0.8, y: 0.65 }}
           style={StyleSheet.absoluteFill}
         />
       )}
 
-      {/* Header */}
+      {/* Top Progress Header */}
       <View style={[styles.header, step === 1 && { borderBottomWidth: 0 }]}>
         {step > 1 ? (
           <TouchableOpacity onPress={handleBack} style={styles.backBtn} activeOpacity={0.7}>
@@ -213,59 +343,68 @@ export default function Onboarding() {
         )}
         <View style={styles.progressBarWrapper}>
           <View style={styles.progressBarTrack}>
-            <Animated.View 
+            <Animated.View
               style={[
-                styles.progressBarFill, 
-                { width: `${(step / TOTAL_STEPS) * 100}%` }
-              ]} 
+                styles.progressBarFill,
+                { width: `${(step / TOTAL_STEPS) * 100}%` },
+              ]}
             />
           </View>
         </View>
-        <View style={{ width: 44 }} />
+        <View style={{ width: 44, alignItems: 'flex-end' }}>
+          {step > 1 && (
+            <Text style={{ color: '#71717A', fontSize: 11, fontWeight: '700' }}>
+              {step}/{TOTAL_STEPS}
+            </Text>
+          )}
+        </View>
       </View>
 
-      <View style={styles.carouselContainer}>
+      <KeyboardAvoidingView
+        style={styles.carouselContainer}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
         <Animated.View style={[styles.slidesContainer, animatedSlideStyle]}>
-          
-          {/* STEP 1: WELCOME SCREEN (Sleek, left-aligned, welcome-bg backdrop) */}
+          {/* ================= STEP 1: WELCOME ================= */}
           <View style={styles.slidePage}>
             <View style={styles.welcomeWrapper}>
-              {/* Bottom half main aligned contents */}
               <View style={styles.bottomContentBox}>
                 <View style={styles.logoRow}>
                   <Text style={styles.appBrandName}>Core</Text>
                 </View>
 
                 <Text style={styles.heroText}>
-                  Kỷ luật tập luyện,{"\n"}Làm chủ thể hình
+                  Kỷ luật tập luyện,{'\n'}Làm chủ thể hình
                 </Text>
 
                 <Text style={styles.heroDesc}>
-                  Core đồng hành cùng bạn thiết lập kỷ luật tập luyện cá nhân. Ghi lại chuẩn xác từng hiệp tập, theo dõi tiến trình và bứt phá giới hạn mỗi ngày.
+                  Thiết lập lộ trình bài tập cá nhân hóa dựa trên mục tiêu, thiết bị và cơ địa của riêng bạn.
                 </Text>
 
                 <View style={styles.welcomeActionContainer}>
                   <PrimaryButton
-                    title="Bắt đầu ngay"
+                    title="Bắt đầu thiết lập"
                     onPress={handleNext}
                     style={styles.welcomeBtn}
                   />
-                  <Text style={styles.welcomeFooterText}>Chỉ mất chưa đầy 1 phút.</Text>
+                  <Text style={styles.welcomeFooterText}>6 bước nhanh · Cá nhân hóa 100%</Text>
                 </View>
               </View>
             </View>
           </View>
 
-          {/* STEP 2: BASICS (Name, Weight, Height, Unit) */}
+          {/* ================= STEP 2: BASICS ================= */}
           <View style={styles.slidePage}>
-            <ScrollView 
-              showsVerticalScrollIndicator={false} 
-              contentContainerStyle={{ flexGrow: 1, justifyContent: 'space-between', paddingTop: 20, paddingBottom: 24 }}
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              contentContainerStyle={styles.scrollSlideContent}
               keyboardShouldPersistTaps="handled"
             >
-              <View style={{ flex: 1 }}>
-                <Text style={styles.questionTitle}>Thông tin của bạn</Text>
-                <Text style={styles.questionSubtitle}>Chúng tôi sẽ lưu trữ các chỉ số này trong hồ sơ cá nhân để tính toán kết quả tập luyện.</Text>
+              <View>
+                <Text style={styles.questionTitle}>Chỉ số cơ bản</Text>
+                <Text style={styles.questionSubtitle}>
+                  Dùng để tính toán tiêu hao Calo, tỷ lệ hình thể và khối lượng tập phù hợp.
+                </Text>
 
                 <View style={styles.inputGroup}>
                   <Text style={styles.inputLabel}>TÊN CỦA BẠN *</Text>
@@ -273,80 +412,110 @@ export default function Onboarding() {
                     style={styles.textInput}
                     value={name}
                     onChangeText={setName}
-                    placeholder="Nhập tên"
+                    placeholder="Nhập tên hiển thị"
                     placeholderTextColor="#6B6B6B"
                   />
                 </View>
-                <View style={{ gap: 16, marginBottom: Spacing.md }}>
-                  {/* Weight Card */}
-                  <View style={[styles.sliderCard, { backgroundColor: 'rgba(255, 255, 255, 0.03)', borderColor: 'rgba(255, 255, 255, 0.12)' }]}>
+
+                <View style={styles.inputGroup}>
+                  <Text style={styles.inputLabel}>GIỚI TÍNH</Text>
+                  <View style={styles.unitSelector}>
+                    <TouchableOpacity
+                      style={[styles.unitBtn, gender === 'male' && styles.unitBtnSelected]}
+                      onPress={() => {
+                        if (Platform.OS !== 'web') Haptics.selectionAsync().catch(() => {});
+                        setGender('male');
+                      }}
+                    >
+                      <Text style={[styles.unitText, gender === 'male' && styles.unitTextSelected]}>
+                        Nam
+                      </Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={[styles.unitBtn, gender === 'female' && styles.unitBtnSelected]}
+                      onPress={() => {
+                        if (Platform.OS !== 'web') Haptics.selectionAsync().catch(() => {});
+                        setGender('female');
+                      }}
+                    >
+                      <Text style={[styles.unitText, gender === 'female' && styles.unitTextSelected]}>
+                        Nữ
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+                </View>
+
+                <View style={{ gap: 14, marginBottom: Spacing.md }}>
+                  <View
+                    style={[
+                      styles.sliderCard,
+                      { backgroundColor: 'rgba(255, 255, 255, 0.03)', borderColor: 'rgba(255, 255, 255, 0.1)' },
+                    ]}
+                  >
                     <View style={styles.sliderHeader}>
                       <Text style={styles.sliderTitle}>CÂN NẶNG</Text>
-                      <Text style={[styles.sliderValue, { color: Colors.gold }]}>
-                        {unit === 'kg' ? weight.toFixed(1).replace('.', ',') : Math.round(weight)} <Text style={styles.sliderUnit}>{unit}</Text>
-                      </Text>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                        <Text style={[styles.sliderValue, { color: Colors.gold }]}>
+                          {unit === 'kg' ? weight.toFixed(1).replace('.', ',') : Math.round(weight)}{' '}
+                          <Text style={styles.sliderUnit}>{unit}</Text>
+                        </Text>
+                        <TouchableOpacity
+                          onPress={() => {
+                            if (unit === 'kg') {
+                              setWeight(Math.round(weight * 2.20462));
+                              setUnit('lbs');
+                            } else {
+                              setWeight(Math.round(weight / 2.20462));
+                              setUnit('kg');
+                            }
+                          }}
+                          style={styles.inlineUnitPill}
+                        >
+                          <Text style={styles.inlineUnitPillText}>
+                            Đổi {unit === 'kg' ? 'lbs' : 'kg'}
+                          </Text>
+                        </TouchableOpacity>
+                      </View>
                     </View>
                     <RulerPicker
-                      min={unit === 'kg' ? 30 : 66}
-                      max={unit === 'kg' ? 180 : 396}
+                      min={unit === 'kg' ? 35 : 77}
+                      max={unit === 'kg' ? 160 : 352}
                       value={weight}
                       onChange={setWeight}
                       unit={unit}
                       themeColor={Colors.gold}
-                      step={unit === 'kg' ? 0.1 : 1}
+                      step={unit === 'kg' ? 0.5 : 1}
                     />
                   </View>
 
-                  {/* Height Card */}
-                  <View style={[styles.sliderCard, { backgroundColor: 'rgba(0, 245, 212, 0.03)', borderColor: 'rgba(0, 245, 212, 0.12)' }]}>
+                  <View
+                    style={[
+                      styles.sliderCard,
+                      { backgroundColor: 'rgba(56, 189, 248, 0.03)', borderColor: 'rgba(56, 189, 248, 0.14)' },
+                    ]}
+                  >
                     <View style={styles.sliderHeader}>
                       <Text style={styles.sliderTitle}>CHIỀU CAO</Text>
-                      <Text style={[styles.sliderValue, { color: '#00F5D4' }]}>{height} <Text style={styles.sliderUnit}>cm</Text></Text>
+                      <Text style={[styles.sliderValue, { color: '#38BDF8' }]}>
+                        {height} <Text style={styles.sliderUnit}>cm</Text>
+                      </Text>
                     </View>
                     <RulerPicker
-                      min={100}
-                      max={220}
+                      min={130}
+                      max={215}
                       value={height}
                       onChange={setHeight}
                       unit="cm"
-                      themeColor="#00F5D4"
+                      themeColor="#38BDF8"
                     />
-                  </View>
-                </View>
-
-                <View style={styles.inputGroup}>
-                  <Text style={styles.inputLabel}>ĐƠN VỊ ĐO CÂN NẶNG</Text>
-                  <View style={styles.unitSelector}>
-                    <TouchableOpacity
-                      style={[styles.unitBtn, unit === 'kg' && styles.unitBtnSelected]}
-                      onPress={() => {
-                        if (unit === 'lbs') {
-                          setWeight(Math.round(weight / 2.20462));
-                        }
-                        setUnit('kg');
-                      }}
-                    >
-                      <Text style={[styles.unitText, unit === 'kg' && styles.unitTextSelected]}>kg</Text>
-                    </TouchableOpacity>
-                    <TouchableOpacity
-                      style={[styles.unitBtn, unit === 'lbs' && styles.unitBtnSelected]}
-                      onPress={() => {
-                        if (unit === 'kg') {
-                          setWeight(Math.round(weight * 2.20462));
-                        }
-                        setUnit('lbs');
-                      }}
-                    >
-                      <Text style={[styles.unitText, unit === 'lbs' && styles.unitTextSelected]}>lbs</Text>
-                    </TouchableOpacity>
                   </View>
                 </View>
               </View>
 
-              <View style={[styles.fixedBottom, { marginTop: 24 }]}>
-                <PrimaryButton 
-                  title="Tiếp tục" 
-                  onPress={handleNext} 
+              <View style={styles.fixedBottom}>
+                <PrimaryButton
+                  title="Tiếp tục"
+                  onPress={handleNext}
                   style={styles.primaryBtn}
                   disabled={!name.trim()}
                 />
@@ -354,18 +523,186 @@ export default function Onboarding() {
             </ScrollView>
           </View>
 
-          {/* STEP 3: TRAINING FREQUENCY & SPECIFIC DAYS */}
+          {/* ================= STEP 3: GOAL & EXPERIENCE ================= */}
           <View style={styles.slidePage}>
-            <ScrollView 
-              showsVerticalScrollIndicator={false} 
-              contentContainerStyle={{ flexGrow: 1, justifyContent: 'space-between', paddingTop: 20, paddingBottom: 24 }}
-              keyboardShouldPersistTaps="handled"
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              contentContainerStyle={styles.scrollSlideContent}
             >
-              <View style={{ flex: 1 }}>
-                <Text style={styles.questionTitle}>Lịch tập hàng tuần</Text>
-                <Text style={styles.questionSubtitle}>Chọn tần suất và ngày cụ thể trong tuần bạn muốn tập luyện.</Text>
+              <View>
+                <Text style={styles.questionTitle}>Mục tiêu & Trình độ</Text>
+                <Text style={styles.questionSubtitle}>
+                  Quyết định khoảng số lần lặp (Reps), thời gian nghỉ và tổng khối lượng hiệp mỗi tuần.
+                </Text>
 
-                <Text style={styles.inputLabel}>TẦN SUẤT (SỐ BUỔI TẬP / TUẦN)</Text>
+                <Text style={styles.inputLabel}>MỤC TIÊU TRỌNG TÂM</Text>
+                <View style={{ gap: 10, marginBottom: 22 }}>
+                  {GOALS.map((g) => {
+                    const Icon = g.icon;
+                    const active = goal === g.id;
+                    return (
+                      <TouchableOpacity
+                        key={g.id}
+                        style={[styles.optionCard, active && styles.optionCardSelected]}
+                        onPress={() => {
+                          if (Platform.OS !== 'web') Haptics.selectionAsync().catch(() => {});
+                          setGoal(g.id);
+                        }}
+                        activeOpacity={0.82}
+                      >
+                        <View style={[styles.optionIconBox, active && styles.optionIconBoxSelected]}>
+                          <Icon size={18} color={active ? '#050506' : '#E4E4E7'} />
+                        </View>
+                        <View style={{ flex: 1 }}>
+                          <Text style={[styles.optionTitle, active && styles.optionTitleSelected]}>
+                            {g.title}
+                          </Text>
+                          <Text style={styles.optionDesc}>{g.desc}</Text>
+                        </View>
+                        {active && <Check size={18} color="#FFFFFF" />}
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+
+                <Text style={styles.inputLabel}>KINH NGHIỆM TẬP LUYỆN</Text>
+                <View style={{ gap: 8 }}>
+                  {EXPERIENCES.map((exp) => {
+                    const active = experience === exp.id;
+                    return (
+                      <TouchableOpacity
+                        key={exp.id}
+                        style={[styles.compactCard, active && styles.optionCardSelected]}
+                        onPress={() => {
+                          if (Platform.OS !== 'web') Haptics.selectionAsync().catch(() => {});
+                          setExperience(exp.id);
+                        }}
+                        activeOpacity={0.82}
+                      >
+                        <View style={{ flex: 1 }}>
+                          <Text style={[styles.optionTitle, active && styles.optionTitleSelected]}>
+                            {exp.title}
+                          </Text>
+                          <Text style={styles.optionDesc}>{exp.desc}</Text>
+                        </View>
+                        {active && <Check size={16} color="#FFFFFF" />}
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              </View>
+
+              <View style={styles.fixedBottom}>
+                <PrimaryButton title="Tiếp tục" onPress={handleNext} style={styles.primaryBtn} />
+              </View>
+            </ScrollView>
+          </View>
+
+          {/* ================= STEP 4: EQUIPMENT, PRIORITY & JOINTS ================= */}
+          <View style={styles.slidePage}>
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              contentContainerStyle={styles.scrollSlideContent}
+            >
+              <View>
+                <Text style={styles.questionTitle}>Thiết bị & Cơ địa</Text>
+                <Text style={styles.questionSubtitle}>
+                  Chỉ chọn những bài tập đúng dụng cụ bạn có và tự loại bỏ bài gây đau khớp.
+                </Text>
+
+                <Text style={styles.inputLabel}>NƠI TẬP & DỤNG CỤ SẴN CÓ</Text>
+                <View style={{ gap: 8, marginBottom: 20 }}>
+                  {ENVIRONMENTS.map((env) => {
+                    const active = environment === env.id;
+                    return (
+                      <TouchableOpacity
+                        key={env.id}
+                        style={[styles.compactCard, active && styles.optionCardSelected]}
+                        onPress={() => {
+                          if (Platform.OS !== 'web') Haptics.selectionAsync().catch(() => {});
+                          setEnvironment(env.id);
+                        }}
+                        activeOpacity={0.82}
+                      >
+                        <View style={{ flex: 1 }}>
+                          <Text style={[styles.optionTitle, active && styles.optionTitleSelected]}>
+                            {env.title}
+                          </Text>
+                          <Text style={styles.optionDesc}>{env.desc}</Text>
+                        </View>
+                        {active && <Check size={16} color="#FFFFFF" />}
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <Text style={styles.inputLabel}>NHÓM CƠ MUỐN ƯU TIÊN (TỐI ĐA 2)</Text>
+                  <Text style={{ color: '#71717A', fontSize: 11, marginBottom: 8 }}>
+                    {priorityMuscles.length}/2
+                  </Text>
+                </View>
+                <View style={styles.chipWrap}>
+                  {PRIORITY_OPTIONS.map((item) => {
+                    const active = priorityMuscles.includes(item.id);
+                    return (
+                      <TouchableOpacity
+                        key={item.id}
+                        style={[styles.chipPill, active && styles.chipPillActive]}
+                        onPress={() => togglePriorityMuscle(item.id)}
+                        activeOpacity={0.8}
+                      >
+                        <Target size={12} color={active ? '#050506' : '#A1A1AA'} />
+                        <Text style={[styles.chipPillText, active && styles.chipPillTextActive]}>
+                          {item.label}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+
+                <Text style={[styles.inputLabel, { marginTop: 18 }]}>
+                  KHỚP NHẠY CẢM / CẦN GIẢM TẢI (TÙY CHỌN)
+                </Text>
+                <View style={styles.chipWrap}>
+                  {LIMITATION_OPTIONS.map((lim) => {
+                    const active = limitations.includes(lim.id);
+                    return (
+                      <TouchableOpacity
+                        key={lim.id}
+                        style={[styles.chipPill, active && styles.chipPillWarn]}
+                        onPress={() => toggleLimitation(lim.id)}
+                        activeOpacity={0.8}
+                      >
+                        <ShieldAlert size={12} color={active ? '#FF9F0A' : '#71717A'} />
+                        <Text style={[styles.chipPillText, active && { color: '#FF9F0A', fontWeight: '800' }]}>
+                          {lim.label}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              </View>
+
+              <View style={styles.fixedBottom}>
+                <PrimaryButton title="Tiếp tục" onPress={handleNext} style={styles.primaryBtn} />
+              </View>
+            </ScrollView>
+          </View>
+
+          {/* ================= STEP 5: SCHEDULE & SESSION DURATION ================= */}
+          <View style={styles.slidePage}>
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              contentContainerStyle={styles.scrollSlideContent}
+            >
+              <View>
+                <Text style={styles.questionTitle}>Lịch tập & Thời lượng</Text>
+                <Text style={styles.questionSubtitle}>
+                  Hệ thống sẽ phân bổ lịch chia nhóm cơ (Split) và số lượng bài mỗi buổi khớp với quỹ thời gian của bạn.
+                </Text>
+
+                <Text style={styles.inputLabel}>SỐ BUỔI TẬP / TUẦN</Text>
                 <View style={styles.freqRow}>
                   {[2, 3, 4, 5, 6].map((num) => {
                     const isSelected = frequency === num;
@@ -374,7 +711,7 @@ export default function Onboarding() {
                         key={num}
                         style={[styles.freqPill, isSelected && styles.freqPillSelected]}
                         onPress={() => {
-                          Haptics.selectionAsync();
+                          if (Platform.OS !== 'web') Haptics.selectionAsync().catch(() => {});
                           setFrequency(num);
                         }}
                         activeOpacity={0.8}
@@ -387,7 +724,7 @@ export default function Onboarding() {
                   })}
                 </View>
 
-                <Text style={[styles.inputLabel, { marginTop: 16 }]}>CHỌN {frequency} NGÀY TẬP TRONG TUẦN</Text>
+                <Text style={styles.inputLabel}>CHỌN {frequency} NGÀY TẬP TRONG TUẦN</Text>
                 <View style={styles.daysGrid}>
                   {DAYS.map((d) => {
                     const isSelected = selectedDays.includes(d.value);
@@ -402,27 +739,55 @@ export default function Onboarding() {
                         <Text style={[styles.dayPillText, isSelected && styles.dayPillTextSelected]}>
                           {d.label}
                         </Text>
-                        {isToday && <View style={[styles.todayDot, isSelected && { backgroundColor: '#050505' }]} />}
+                        {isToday && (
+                          <View style={[styles.todayDot, isSelected && { backgroundColor: '#050505' }]} />
+                        )}
                       </TouchableOpacity>
                     );
                   })}
                 </View>
 
-                {selectedDays.length === frequency ? (
-                  <Text style={styles.limitInfoText}>
-                    Đã chọn đủ {frequency} ngày tập luyện.
-                  </Text>
-                ) : (
+                {selectedDays.length !== frequency && (
                   <Text style={styles.limitInfoTextMuted}>
                     Vui lòng chọn đủ {frequency} ngày (đã chọn: {selectedDays.length}/{frequency})
                   </Text>
                 )}
+
+                <Text style={[styles.inputLabel, { marginTop: 18 }]}>THỜI LƯỢNG MỖI BUỔI</Text>
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  {[
+                    { min: 30, sub: '3–4 bài' },
+                    { min: 45, sub: '4–5 bài' },
+                    { min: 60, sub: '5–6 bài' },
+                    { min: 75, sub: '6–7 bài' },
+                  ].map((item) => {
+                    const active = durationMinutes === item.min;
+                    return (
+                      <TouchableOpacity
+                        key={item.min}
+                        style={[styles.durationPill, active && styles.freqPillSelected]}
+                        onPress={() => {
+                          if (Platform.OS !== 'web') Haptics.selectionAsync().catch(() => {});
+                          setDurationMinutes(item.min);
+                        }}
+                        activeOpacity={0.8}
+                      >
+                        <Text style={[styles.durationMainText, active && styles.freqPillTextSelected]}>
+                          {item.min}p
+                        </Text>
+                        <Text style={[styles.durationSubText, active && { color: '#27272A' }]}>
+                          {item.sub}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
               </View>
 
-              <View style={[styles.fixedBottom, { marginTop: 24 }]}>
-                <PrimaryButton 
-                  title="Tiếp tục" 
-                  onPress={handleNext} 
+              <View style={styles.fixedBottom}>
+                <PrimaryButton
+                  title="Xem lộ trình đề xuất"
+                  onPress={handleNext}
                   style={styles.primaryBtn}
                   disabled={selectedDays.length !== frequency}
                 />
@@ -430,39 +795,106 @@ export default function Onboarding() {
             </ScrollView>
           </View>
 
-          {/* STEP 4: FINISH & INITIALIZE EMPTY routines */}
+          {/* ================= STEP 6: PERSONALIZED PLAN SUMMARY ================= */}
           <View style={styles.slidePage}>
-            <View style={{ flex: 1, width: '100%', justifyContent: 'space-between', paddingBottom: 24 }}>
-              <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
-                <View style={{ width: 140, height: 140, borderRadius: 70, backgroundColor: 'rgba(255, 255, 255, 0.03)', borderWidth: 1, borderColor: 'rgba(255, 255, 255, 0.08)', justifyContent: 'center', alignItems: 'center', marginBottom: 30, shadowColor: '#000000', shadowOffset: { width: 0, height: 10 }, shadowOpacity: 0.3, shadowRadius: 15, elevation: 8 }}>
-                  <Dumbbell size={56} color="#FFFFFF" />
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              contentContainerStyle={styles.scrollSlideContent}
+            >
+              <View>
+                <View style={styles.summaryBadge}>
+                  <Sparkles size={13} color="#38BDF8" />
+                  <Text style={styles.summaryBadgeText}>LỘ TRÌNH DÀNH RIÊNG CHO {name.toUpperCase() || 'BẠN'}</Text>
                 </View>
-                <Text style={[styles.questionTitle, { textAlign: 'center', marginBottom: 12 }]}>Mọi thứ đã sẵn sàng</Text>
-                <Text style={[styles.questionSubtitle, { textAlign: 'center', maxWidth: '85%', color: '#8E8E93', lineHeight: 22 }]}>
-                  Hệ thống đã chuẩn bị lịch tập trống. Bạn sẽ tự do thêm và thiết kế giáo án bài tập của riêng mình.
+
+                <Text style={styles.questionTitle}>{splitPreview.splitName}</Text>
+                <Text style={[styles.questionSubtitle, { marginBottom: 18 }]}>
+                  {splitPreview.splitSubtitle}
                 </Text>
+
+                {/* Weekly Schedule Preview Card */}
+                <View style={styles.previewScheduleCard}>
+                  {sortedDays.map((dayVal, idx) => {
+                    const dayObj = DAYS.find((d) => d.value === dayVal);
+                    const bp = splitPreview.blueprints[idx % splitPreview.blueprints.length];
+                    return (
+                      <View
+                        key={dayVal}
+                        style={[
+                          styles.previewDayRow,
+                          idx < sortedDays.length - 1 && styles.previewDayDivider,
+                        ]}
+                      >
+                        <View style={styles.previewDayBadge}>
+                          <Text style={styles.previewDayBadgeText}>{dayObj?.label}</Text>
+                        </View>
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.previewRoutineName}>{bp.name}</Text>
+                          <Text style={styles.previewRoutineDesc} numberOfLines={1}>
+                            {bp.description}
+                          </Text>
+                        </View>
+                        <Text style={styles.previewDurationTag}>~{durationMinutes}p</Text>
+                      </View>
+                    );
+                  })}
+                </View>
+
+                {/* Mode Choice: Smart Auto-Filled Exercises vs Blank */}
+                <Text style={[styles.inputLabel, { marginTop: 18 }]}>KHỞI TẠO DANH SÁCH BÀI TẬP</Text>
+                <View style={{ gap: 8 }}>
+                  <TouchableOpacity
+                    style={[styles.compactCard, autoGenerateExercises && styles.optionCardSelected]}
+                    onPress={() => {
+                      if (Platform.OS !== 'web') Haptics.selectionAsync().catch(() => {});
+                      setAutoGenerateExercises(true);
+                    }}
+                    activeOpacity={0.82}
+                  >
+                    <View style={{ flex: 1 }}>
+                      <Text style={[styles.optionTitle, autoGenerateExercises && styles.optionTitleSelected]}>
+                        Tạo sẵn danh sách bài tập chuẩn (Khuyên dùng)
+                      </Text>
+                      <Text style={styles.optionDesc}>
+                        Tự chọn bài tập đúng thiết bị, ưu tiên nhóm cơ đã chọn và có thể chỉnh sửa bất kỳ lúc nào.
+                      </Text>
+                    </View>
+                    {autoGenerateExercises && <Check size={16} color="#FFFFFF" />}
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    style={[styles.compactCard, !autoGenerateExercises && styles.optionCardSelected]}
+                    onPress={() => {
+                      if (Platform.OS !== 'web') Haptics.selectionAsync().catch(() => {});
+                      setAutoGenerateExercises(false);
+                    }}
+                    activeOpacity={0.82}
+                  >
+                    <View style={{ flex: 1 }}>
+                      <Text style={[styles.optionTitle, !autoGenerateExercises && styles.optionTitleSelected]}>
+                        Chỉ tạo khung lịch trống
+                      </Text>
+                      <Text style={styles.optionDesc}>
+                        Giữ tên buổi tập trong tuần và tự thêm từng bài tập thủ công theo ý muốn.
+                      </Text>
+                    </View>
+                    {!autoGenerateExercises && <Check size={16} color="#FFFFFF" />}
+                  </TouchableOpacity>
+                </View>
               </View>
 
-              <View style={{ width: '100%' }}>
-                <PrimaryButton 
-                  title="Bắt đầu tập luyện" 
-                  onPress={handleFinish} 
-                  style={styles.primaryBtn} 
+              <View style={styles.fixedBottom}>
+                <PrimaryButton
+                  title="Hoàn tất & Bắt đầu tập"
+                  onPress={handleFinish}
+                  style={styles.primaryBtn}
                   loading={loading}
                 />
-                <TouchableOpacity 
-                  style={styles.skipBtn} 
-                  onPress={handleBack}
-                  activeOpacity={0.7}
-                >
-                  <Text style={styles.skipBtnText}>Sửa đổi thông tin</Text>
-                </TouchableOpacity>
               </View>
-            </View>
+            </ScrollView>
           </View>
-
         </Animated.View>
-      </View>
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }
@@ -470,18 +902,20 @@ export default function Onboarding() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#050505',
+    backgroundColor: '#050506',
   },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 16,
-    height: 54,
+    height: 52,
     zIndex: 10,
   },
   backBtn: {
-    padding: 6,
+    width: 44,
+    height: 40,
+    justifyContent: 'center',
   },
   progressBarWrapper: {
     flex: 1,
@@ -492,21 +926,13 @@ const styles = StyleSheet.create({
     height: 3,
     backgroundColor: 'rgba(255, 255, 255, 0.08)',
     borderRadius: 999,
-    width: '80%',
+    width: '82%',
     overflow: 'hidden',
   },
   progressBarFill: {
     height: '100%',
     backgroundColor: '#FFFFFF',
     borderRadius: 999,
-  },
-  progressText: {
-    color: '#6B6B6B',
-    fontSize: 9,
-    fontWeight: '700',
-    marginTop: 4,
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
   },
   carouselContainer: {
     flex: 1,
@@ -520,8 +946,14 @@ const styles = StyleSheet.create({
   },
   slidePage: {
     width: SCREEN_WIDTH,
-    paddingHorizontal: 24,
+    paddingHorizontal: 22,
     flex: 1,
+  },
+  scrollSlideContent: {
+    flexGrow: 1,
+    justifyContent: 'space-between',
+    paddingTop: 12,
+    paddingBottom: 28,
   },
   fullBackgroundImage: {
     position: 'absolute',
@@ -534,13 +966,13 @@ const styles = StyleSheet.create({
     position: 'absolute',
     width: SCREEN_WIDTH,
     height: SCREEN_HEIGHT,
-    backgroundColor: 'rgba(5, 5, 5, 0.58)',
+    backgroundColor: 'rgba(5, 5, 6, 0.6)',
   },
   welcomeWrapper: {
     flex: 1,
     width: SCREEN_WIDTH,
-    marginLeft: -24,
-    marginRight: -24,
+    marginLeft: -22,
+    marginRight: -22,
     justifyContent: 'flex-end',
   },
   bottomContentBox: {
@@ -553,7 +985,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    marginBottom: 16,
+    marginBottom: 14,
   },
   appBrandName: {
     color: '#FFFFFF',
@@ -566,14 +998,14 @@ const styles = StyleSheet.create({
     fontSize: 34,
     fontWeight: '800',
     lineHeight: 42,
-    marginBottom: 16,
+    marginBottom: 14,
     letterSpacing: -0.5,
   },
   heroDesc: {
     color: '#B3B3B3',
     fontSize: 14,
     lineHeight: 22,
-    marginBottom: 32,
+    marginBottom: 30,
     width: SCREEN_WIDTH - 48,
   },
   welcomeActionContainer: {
@@ -585,44 +1017,217 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF',
   },
   welcomeFooterText: {
-    color: '#6B6B6B',
-    fontSize: 11,
+    color: '#71717A',
+    fontSize: 11.5,
     textAlign: 'center',
     marginTop: 10,
+    fontWeight: '600',
   },
   questionTitle: {
     color: '#FFFFFF',
-    fontSize: 30,
+    fontSize: 27,
     fontWeight: '800',
-    marginBottom: 8,
+    marginBottom: 6,
     letterSpacing: -0.5,
   },
   questionSubtitle: {
-    color: '#A3A3A3',
-    fontSize: 14,
-    lineHeight: 22,
-    marginBottom: 28,
+    color: '#9CA3AF',
+    fontSize: 13.5,
+    lineHeight: 20,
+    marginBottom: 22,
   },
   fixedBottom: {
-    marginTop: 36,
+    marginTop: 24,
     width: '100%',
   },
   primaryBtn: {
-    height: 56,
-    borderRadius: 18,
+    height: 54,
+    borderRadius: 16,
     backgroundColor: '#FFFFFF',
+  },
+  inputGroup: {
+    marginBottom: 14,
+  },
+  inputLabel: {
+    color: '#9CA3AF',
+    fontSize: 10.5,
+    fontWeight: '800',
+    marginBottom: 8,
+    letterSpacing: 0.7,
+  },
+  textInput: {
+    backgroundColor: '#121318',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.09)',
+    borderRadius: 14,
+    color: '#FFFFFF',
+    paddingHorizontal: 16,
+    height: 50,
+    fontSize: 15.5,
+    fontWeight: '600',
+  },
+  unitSelector: {
+    flexDirection: 'row',
+    backgroundColor: '#111216',
+    borderRadius: 13,
+    padding: 3,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+  },
+  unitBtn: {
+    flex: 1,
+    paddingVertical: 9,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  unitBtnSelected: {
+    backgroundColor: '#FFFFFF',
+  },
+  unitText: {
+    color: '#A1A1AA',
+    fontSize: 13.5,
+    fontWeight: '700',
+  },
+  unitTextSelected: {
+    color: '#050506',
+    fontWeight: '800',
+  },
+  inlineUnitPill: {
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    borderRadius: 8,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+  },
+  inlineUnitPillText: {
+    color: '#D4D4D8',
+    fontSize: 10.5,
+    fontWeight: '700',
+  },
+  sliderCard: {
+    borderWidth: 1,
+    borderRadius: 18,
+    padding: 14,
+    alignItems: 'center',
+    width: '100%',
+  },
+  sliderHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    width: '100%',
+    paddingHorizontal: 6,
+    alignItems: 'center',
+  },
+  sliderTitle: {
+    color: '#8E8E93',
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 1,
+  },
+  sliderValue: {
+    fontSize: 22,
+    fontWeight: '900',
+  },
+  sliderUnit: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#8E8E93',
+  },
+  optionCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: '#111216',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.07)',
+    borderRadius: 16,
+    padding: 14,
+  },
+  compactCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: '#111216',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.07)',
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+  },
+  optionCardSelected: {
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    borderColor: 'rgba(255, 255, 255, 0.35)',
+  },
+  optionIconBox: {
+    width: 38,
+    height: 38,
+    borderRadius: 11,
+    backgroundColor: 'rgba(255, 255, 255, 0.06)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  optionIconBoxSelected: {
+    backgroundColor: '#FFFFFF',
+  },
+  optionTitle: {
+    color: '#E4E4E7',
+    fontSize: 14.5,
+    fontWeight: '700',
+    marginBottom: 2,
+  },
+  optionTitleSelected: {
+    color: '#FFFFFF',
+    fontWeight: '800',
+  },
+  optionDesc: {
+    color: '#8E8E93',
+    fontSize: 12,
+    lineHeight: 17,
+  },
+  chipWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  chipPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#111216',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+    borderRadius: 999,
+    paddingHorizontal: 13,
+    paddingVertical: 8,
+  },
+  chipPillActive: {
+    backgroundColor: '#FFFFFF',
+    borderColor: '#FFFFFF',
+  },
+  chipPillWarn: {
+    backgroundColor: 'rgba(255, 159, 10, 0.12)',
+    borderColor: 'rgba(255, 159, 10, 0.38)',
+  },
+  chipPillText: {
+    color: '#D4D4D8',
+    fontSize: 12.5,
+    fontWeight: '700',
+  },
+  chipPillTextActive: {
+    color: '#050506',
+    fontWeight: '800',
   },
   freqRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     gap: 8,
-    marginBottom: 24,
+    marginBottom: 20,
   },
   freqPill: {
     flex: 1,
-    height: 60,
-    borderRadius: 18,
-    backgroundColor: '#111111',
+    height: 54,
+    borderRadius: 15,
+    backgroundColor: '#111216',
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.08)',
     justifyContent: 'center',
@@ -634,24 +1239,24 @@ const styles = StyleSheet.create({
   },
   freqPillText: {
     color: '#FFFFFF',
-    fontSize: 20,
-    fontWeight: '700',
+    fontSize: 19,
+    fontWeight: '800',
   },
   freqPillTextSelected: {
-    color: '#050505',
+    color: '#050506',
   },
   daysGrid: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginVertical: 18,
+    marginVertical: 10,
     width: '100%',
   },
   dayPill: {
-    width: (SCREEN_WIDTH - 48 - 48) / 7,
+    width: (SCREEN_WIDTH - 44 - 42) / 7,
     height: 44,
     borderRadius: 22,
-    backgroundColor: '#111111',
+    backgroundColor: '#111216',
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.08)',
     justifyContent: 'center',
@@ -662,122 +1267,112 @@ const styles = StyleSheet.create({
     borderColor: '#FFFFFF',
   },
   dayPillText: {
-    color: '#A3A3A3',
-    fontSize: 13,
+    color: '#A1A1AA',
+    fontSize: 12.5,
     fontWeight: '700',
   },
   dayPillTextSelected: {
-    color: '#050505',
+    color: '#050506',
     fontWeight: '800',
   },
   todayDot: {
     width: 4,
     height: 4,
     borderRadius: 2,
-    backgroundColor: '#FFFFFF',
+    backgroundColor: '#38BDF8',
     marginTop: 2,
   },
-  limitInfoText: {
-    color: '#A3A3A3',
-    fontSize: 12,
-    textAlign: 'center',
-    marginTop: 8,
-  },
   limitInfoTextMuted: {
-    color: '#6B6B6B',
+    color: '#FF9F0A',
     fontSize: 12,
     textAlign: 'center',
-    marginTop: 8,
-  },
-  skipBtn: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 12,
-    marginTop: 8,
-  },
-  skipBtnText: {
-    color: '#6B6B6B',
-    fontSize: 14,
+    marginTop: 6,
     fontWeight: '600',
   },
-  inputGroup: {
-    marginBottom: Spacing.md,
-  },
-  inputLabel: {
-    color: '#A3A3A3',
-    fontSize: 11,
-    fontWeight: '700',
-    marginBottom: 8,
-    letterSpacing: 0.5,
-  },
-  textInput: {
-    backgroundColor: '#181818',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
-    borderRadius: 16,
-    color: '#FFFFFF',
-    paddingHorizontal: 16,
-    height: 54,
-    fontSize: 16,
-  },
-  unitSelector: {
-    flexDirection: 'row',
-    backgroundColor: '#111111',
-    borderRadius: 14,
-    padding: 4,
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
-  },
-  unitBtn: {
+  durationPill: {
     flex: 1,
-    paddingVertical: 10,
-    borderRadius: 10,
+    paddingVertical: 11,
+    borderRadius: 14,
+    backgroundColor: '#111216',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  unitBtnSelected: {
-    backgroundColor: '#FFFFFF',
-  },
-  unitText: {
-    color: '#A3A3A3',
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  unitTextSelected: {
-    color: '#050505',
-  },
-  sliderCard: {
-    borderWidth: 1,
-    borderRadius: 20,
-    padding: 16,
-    alignItems: 'center',
-    width: '100%',
-  },
-  sliderHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    width: '100%',
-    paddingHorizontal: 8,
-    alignItems: 'baseline',
-  },
-  sliderTitle: {
-    color: '#8E8E93',
-    fontSize: 10,
+  durationMainText: {
+    color: '#FFFFFF',
+    fontSize: 15,
     fontWeight: '800',
-    letterSpacing: 1,
   },
-  sliderValue: {
-    fontSize: 24,
-    fontWeight: '900',
-  },
-  sliderUnit: {
-    fontSize: 12,
+  durationSubText: {
+    color: '#71717A',
+    fontSize: 10.5,
     fontWeight: '600',
-    color: '#8E8E93',
+    marginTop: 2,
   },
-  welcomeContainer: {
+  summaryBadge: {
+    flexDirection: 'row',
     alignItems: 'center',
-    width: '100%',
+    alignSelf: 'flex-start',
+    gap: 6,
+    backgroundColor: 'rgba(56, 189, 248, 0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(56, 189, 248, 0.28)',
+    borderRadius: 999,
+    paddingHorizontal: 11,
+    paddingVertical: 5,
+    marginBottom: 12,
+  },
+  summaryBadgeText: {
+    color: '#38BDF8',
+    fontSize: 10.5,
+    fontWeight: '800',
+    letterSpacing: 0.6,
+  },
+  previewScheduleCard: {
+    backgroundColor: '#111216',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+    borderRadius: 18,
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+  },
+  previewDayRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingVertical: 10,
+  },
+  previewDayDivider: {
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(255, 255, 255, 0.06)',
+  },
+  previewDayBadge: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    backgroundColor: 'rgba(255, 255, 255, 0.07)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  previewDayBadgeText: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  previewRoutineName: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '800',
+  },
+  previewRoutineDesc: {
+    color: '#8E8E93',
+    fontSize: 11.5,
+    marginTop: 1,
+  },
+  previewDurationTag: {
+    color: '#A1A1AA',
+    fontSize: 11.5,
+    fontWeight: '700',
   },
 });
-
