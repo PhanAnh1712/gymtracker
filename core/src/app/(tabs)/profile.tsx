@@ -18,6 +18,7 @@ import {
   Pressable,
   Keyboard,
   KeyboardAvoidingView,
+  ActionSheetIOS,
 } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { playSFX } from '@/utils/audio';
@@ -69,6 +70,7 @@ import {
   getUserProfile,
   updateUserProfile,
   getCompletedWorkouts,
+  updateWorkoutSessionPhoto,
   getRollingConsistencyScore,
   getLatestBodyMeasurement,
   getBodyMeasurementHistory,
@@ -79,7 +81,8 @@ import {
   type BodyMeasurement,
 } from '@/database/db';
 import { analyzeBodyMetrics, type BodyAnalysisResult } from '@/utils/bodyAnalysis';
-import { CoreCard, ScreenTransition } from '@/components/core';
+import { persistWorkoutPhoto } from '@/utils/photoStorage';
+import { CoreCard, ScreenTransition, PhotoViewerModal } from '@/components/core';
 import XPBar from '@/components/core/XPBar';
 import { getLevelProgress } from '@/utils/levelSystem';
 import { useLanguage } from '@/context/LanguageContext';
@@ -233,7 +236,14 @@ export default function Profile() {
 
   // Detail sheet state
   const [selectedWorkout, setSelectedWorkout] = useState<CompletedWorkout | null>(null);
+  const [selectedDayWorkouts, setSelectedDayWorkouts] = useState<CompletedWorkout[]>([]);
   const [selectedSessionDetails, setSelectedSessionDetails] = useState<{ name: string; sets: any[] }[]>([]);
+  const [viewerPhoto, setViewerPhoto] = useState<{
+    uri: string;
+    title: string;
+    subtitle: string;
+    sessionId: number;
+  } | null>(null);
   const [allPRs, setAllPRs] = useState<any[]>([]);
   const [consistencyScore, setConsistencyScore] = useState(100);
   const levelProgress = getLevelProgress(profile.xp || 0);
@@ -443,6 +453,14 @@ export default function Profile() {
       const completedList = await getCompletedWorkouts();
       setHistory(completedList);
       setTotalWorkouts(completedList.length);
+      setSelectedWorkout((prev) => {
+        if (!prev?.id) return prev;
+        return completedList.find((w) => w.id === prev.id) || prev;
+      });
+      setSelectedDayWorkouts((prev) => {
+        if (!prev.length) return prev;
+        return prev.map((item) => completedList.find((w) => w.id === item.id) || item);
+      });
 
       // Lấy toàn bộ PR để phục vụ đếm tổng PR & thống kê
       const db = await getDatabase();
@@ -496,16 +514,18 @@ export default function Profile() {
       }
 
       const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
         allowsEditing: true,
         aspect: [1, 1],
-        quality: 0.8,
+        quality: 0.85,
       });
 
       if (result && !result.canceled && result.assets && result.assets.length > 0) {
         const uri = result.assets[0].uri;
         if (uri) {
-          await updateUserProfile({ avatar_uri: uri });
-          setProfile(prev => ({ ...prev, avatar_uri: uri }));
+          const permanentUri = await persistWorkoutPhoto(uri, 'avatar');
+          await updateUserProfile({ avatar_uri: permanentUri });
+          setProfile(prev => ({ ...prev, avatar_uri: permanentUri }));
           if (Platform.OS !== 'web') Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
           setIsAvatarModalVisible(false);
         }
@@ -781,36 +801,174 @@ export default function Profile() {
     };
   }, [history, currentDate, allPRs]);
 
-  const handleDayPress = async (dateString: string | null) => {
+  const attachPhotoToSession = async (
+    targetSessionId: number,
+    source: 'camera' | 'library'
+  ) => {
+    try {
+      if (Platform.OS !== 'web') {
+        if (source === 'camera') {
+          let perm = await ImagePicker.getCameraPermissionsAsync();
+          if (!perm.granted) {
+            perm = await ImagePicker.requestCameraPermissionsAsync();
+          }
+          if (!perm.granted) {
+            Alert.alert(
+              language === 'vi' ? 'Quyền truy cập máy ảnh' : 'Camera Permission',
+              language === 'vi'
+                ? 'Vui lòng cấp quyền truy cập máy ảnh trong Cài đặt thiết bị.'
+                : 'Please enable camera access in device settings.',
+              [
+                { text: language === 'vi' ? 'Hủy' : 'Cancel', style: 'cancel' },
+                { text: language === 'vi' ? 'Mở Cài đặt' : 'Open Settings', onPress: () => Linking.openSettings() },
+              ]
+            );
+            return;
+          }
+        } else {
+          let perm = await ImagePicker.getMediaLibraryPermissionsAsync();
+          if (!perm.granted) {
+            perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+          }
+          if (!perm.granted) {
+            Alert.alert(
+              language === 'vi' ? 'Quyền truy cập thư viện' : 'Library Permission',
+              language === 'vi'
+                ? 'Vui lòng cấp quyền truy cập thư viện ảnh trong Cài đặt thiết bị.'
+                : 'Please enable photo library access in device settings.',
+              [
+                { text: language === 'vi' ? 'Hủy' : 'Cancel', style: 'cancel' },
+                { text: language === 'vi' ? 'Mở Cài đặt' : 'Open Settings', onPress: () => Linking.openSettings() },
+              ]
+            );
+            return;
+          }
+        }
+      }
+
+      const pickerOptions: ImagePicker.ImagePickerOptions = {
+        mediaTypes: ['images'],
+        allowsEditing: true,
+        quality: 0.85,
+      };
+      const result =
+        source === 'camera'
+          ? await ImagePicker.launchCameraAsync(pickerOptions)
+          : await ImagePicker.launchImageLibraryAsync(pickerOptions);
+
+      if (!result.canceled && result.assets && result.assets.length > 0) {
+        const permanentUri = await persistWorkoutPhoto(result.assets[0].uri, targetSessionId);
+        await updateWorkoutSessionPhoto(targetSessionId, permanentUri);
+
+        setHistory((prev) =>
+          prev.map((w) => (w.id === targetSessionId ? { ...w, photo_uri: permanentUri } : w))
+        );
+        setSelectedWorkout((prev) =>
+          prev && prev.id === targetSessionId ? { ...prev, photo_uri: permanentUri } : prev
+        );
+        setSelectedDayWorkouts((prev) =>
+          prev.map((w) => (w.id === targetSessionId ? { ...w, photo_uri: permanentUri } : w))
+        );
+        setViewerPhoto((prev) =>
+          prev && prev.sessionId === targetSessionId ? { ...prev, uri: permanentUri } : prev
+        );
+
+        if (Platform.OS !== 'web') {
+          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+        }
+      }
+    } catch (err: any) {
+      Alert.alert(
+        language === 'vi' ? 'Lỗi thêm ảnh' : 'Photo Error',
+        err?.message || (language === 'vi' ? 'Không thể chọn hoặc chụp ảnh.' : 'Could not attach photo.')
+      );
+    }
+  };
+
+  const promptAttachPhotoToSession = (targetSessionId: number) => {
+    const runSource = async (source: 'camera' | 'library') => {
+      const wasSheetOpen = isDetailSheetVisible;
+      if (wasSheetOpen && Platform.OS === 'ios') {
+        setIsDetailSheetVisible(false);
+        await new Promise((resolve) => setTimeout(resolve, 350));
+      }
+      await attachPhotoToSession(targetSessionId, source);
+      if (wasSheetOpen && Platform.OS === 'ios') {
+        setIsDetailSheetVisible(true);
+      }
+    };
+
+    if (Platform.OS === 'ios') {
+      ActionSheetIOS.showActionSheetWithOptions(
+        {
+          title: language === 'vi' ? 'Ảnh kỷ niệm buổi tập' : 'Workout Memory Photo',
+          options: [
+            language === 'vi' ? 'Hủy' : 'Cancel',
+            language === 'vi' ? 'Chụp ảnh mới' : 'Take Photo',
+            language === 'vi' ? 'Chọn từ thư viện' : 'Choose from Library',
+          ],
+          cancelButtonIndex: 0,
+          userInterfaceStyle: 'dark',
+        },
+        (buttonIndex) => {
+          if (buttonIndex === 1) {
+            runSource('camera');
+          } else if (buttonIndex === 2) {
+            runSource('library');
+          }
+        }
+      );
+      return;
+    }
+
+    Alert.alert(
+      language === 'vi' ? 'Ảnh kỷ niệm buổi tập' : 'Workout Memory Photo',
+      language === 'vi' ? 'Chọn nguồn ảnh để lưu vào buổi tập này' : 'Choose a source for this workout photo',
+      [
+        { text: language === 'vi' ? 'Chụp ảnh mới' : 'Take Photo', onPress: () => runSource('camera') },
+        { text: language === 'vi' ? 'Chọn từ thư viện' : 'Choose from Library', onPress: () => runSource('library') },
+        { text: language === 'vi' ? 'Hủy' : 'Cancel', style: 'cancel' },
+      ]
+    );
+  };
+
+  const loadSessionDetailsForWorkout = async (workout: CompletedWorkout) => {
+    setSelectedWorkout(workout);
+    try {
+      const db = await getDatabase();
+      const logs = await db.getAllAsync<any>(
+        `SELECT sl.set_number, sl.weight, sl.reps, e.name as exercise_name
+         FROM set_logs sl
+         JOIN exercises e ON sl.exercise_id = e.id
+         WHERE sl.session_id = ? AND sl.completed = 1
+         ORDER BY sl.exercise_id ASC, sl.set_number ASC`,
+        [workout.id!]
+      );
+
+      const grouped: Record<string, any[]> = {};
+      logs.forEach(log => {
+        if (!grouped[log.exercise_name]) {
+          grouped[log.exercise_name] = [];
+        }
+        grouped[log.exercise_name].push(log);
+      });
+
+      setSelectedSessionDetails(Object.entries(grouped).map(([name, sets]) => ({ name, sets })));
+    } catch (e) {
+      console.error("Failed to load session details:", e);
+    }
+  };
+
+  const handleDayPress = async (dateString: string | null, preferredSessionId?: number) => {
     if (!dateString) return;
     const dayWorkouts = workoutMap[dateString];
     if (dayWorkouts && dayWorkouts.length > 0) {
-      const workout = dayWorkouts[0];
-      setSelectedWorkout(workout);
-      
-      try {
-        const db = await getDatabase();
-        const logs = await db.getAllAsync<any>(
-          `SELECT sl.set_number, sl.weight, sl.reps, e.name as exercise_name
-           FROM set_logs sl
-           JOIN exercises e ON sl.exercise_id = e.id
-           WHERE sl.session_id = ? AND sl.completed = 1
-           ORDER BY sl.exercise_id ASC, sl.set_number ASC`,
-          [workout.id!]
-        );
-        
-        const grouped: Record<string, any[]> = {};
-        logs.forEach(log => {
-          if (!grouped[log.exercise_name]) {
-            grouped[log.exercise_name] = [];
-          }
-          grouped[log.exercise_name].push(log);
-        });
-        
-        setSelectedSessionDetails(Object.entries(grouped).map(([name, sets]) => ({ name, sets })));
-      } catch (e) {
-        console.error("Failed to load session details:", e);
-      }
+      setSelectedDayWorkouts(dayWorkouts);
+      const workout =
+        (preferredSessionId ? dayWorkouts.find((w) => w.id === preferredSessionId) : null) ||
+        dayWorkouts.find((w) => !!w.photo_uri) ||
+        dayWorkouts[0];
+      await loadSessionDetailsForWorkout(workout);
       setIsDetailSheetVisible(true);
     } else {
       const isFuture = new Date(dateString).getTime() > new Date().getTime();
@@ -1117,7 +1275,12 @@ export default function Profile() {
                       key={w.id} 
                       style={styles.galleryCard}
                       onPress={() => {
-                        handleDayPress(w.local_date || w.start_time.substring(0, 10));
+                        setViewerPhoto({
+                          uri: w.photo_uri!,
+                          title: w.name,
+                          subtitle: `${getFormattedDate(w.start_time)} · ${getFormattedTime(w.start_time)}`,
+                          sessionId: w.id!,
+                        });
                       }}
                     >
                       <Image source={{ uri: w.photo_uri! }} style={styles.galleryImage} resizeMode="cover" />
@@ -1149,13 +1312,21 @@ export default function Profile() {
                     paddingHorizontal: 12,
                     paddingVertical: 6,
                     borderRadius: 8,
-                    backgroundColor: 'rgba(255, 255, 255, 0.05)',
+                    backgroundColor: 'rgba(255, 255, 255, 0.08)',
                   }}
-                  onPress={() => router.push({ pathname: '/active-workout', params: { isEmptyWorkout: 'true' } })}
+                  onPress={() => {
+                    if (history.length > 0 && history[0].id) {
+                      promptAttachPhotoToSession(history[0].id);
+                    } else {
+                      router.push('/(tabs)/plan');
+                    }
+                  }}
                   activeOpacity={0.7}
                 >
                   <Text style={{ color: '#FFFFFF', fontSize: 11, fontWeight: '700' }}>
-                    {language === 'vi' ? 'Chụp khi tập' : 'Snap in workout'}
+                    {history.length > 0
+                      ? (language === 'vi' ? 'Thêm ảnh' : 'Add Photo')
+                      : (language === 'vi' ? 'Bắt đầu tập' : 'Start Workout')}
                   </Text>
                 </TouchableOpacity>
               </View>
@@ -1405,6 +1576,44 @@ export default function Profile() {
                   </View>
 
                   <ScrollView showsVerticalScrollIndicator={false} style={{ maxHeight: SCREEN_HEIGHT * 0.45 }}>
+                    {selectedDayWorkouts.length > 1 && (
+                      <ScrollView
+                        horizontal
+                        showsHorizontalScrollIndicator={false}
+                        contentContainerStyle={{ gap: 8, marginBottom: 12 }}
+                      >
+                        {selectedDayWorkouts.map((item) => {
+                          const isCurrent = item.id === selectedWorkout.id;
+                          return (
+                            <TouchableOpacity
+                              key={item.id}
+                              activeOpacity={0.8}
+                              onPress={() => loadSessionDetailsForWorkout(item)}
+                              style={{
+                                paddingHorizontal: 12,
+                                paddingVertical: 6,
+                                borderRadius: 9999,
+                                backgroundColor: isCurrent ? '#FFFFFF' : 'rgba(255, 255, 255, 0.06)',
+                                borderWidth: 1,
+                                borderColor: isCurrent ? '#FFFFFF' : 'rgba(255, 255, 255, 0.1)',
+                              }}
+                            >
+                              <Text
+                                style={{
+                                  color: isCurrent ? '#050506' : '#E4E4E7',
+                                  fontSize: 11.5,
+                                  fontWeight: '700',
+                                }}
+                                numberOfLines={1}
+                              >
+                                {item.name} · {getFormattedTime(item.start_time)}
+                              </Text>
+                            </TouchableOpacity>
+                          );
+                        })}
+                      </ScrollView>
+                    )}
+
                     {/* Stats Grid inside Bottom Sheet with Count Up Animation */}
                     <View style={styles.sheetStatsGrid}>
                       <View style={styles.sheetStatCol}>
@@ -1430,61 +1639,34 @@ export default function Profile() {
                       </View>
                     </View>
 
-                    {/* Photo Preview or Quick Add from Library if user forgot to snap */}
+                    {/* Photo Preview or Quick Add from Camera / Library */}
                     {selectedWorkout.photo_uri ? (
                       <AnimatedReanimated.View entering={FadeIn.delay(100).duration(300)} style={styles.sheetPhotoWrapper}>
-                        <Image source={{ uri: selectedWorkout.photo_uri }} style={styles.sheetPhoto} />
+                        <TouchableOpacity
+                          activeOpacity={0.9}
+                          onPress={() => {
+                            const target = selectedWorkout;
+                            setIsDetailSheetVisible(false);
+                            setTimeout(() => {
+                              setViewerPhoto({
+                                uri: target.photo_uri!,
+                                title: target.name,
+                                subtitle: `${getFormattedDate(target.start_time)} · ${getFormattedTime(target.start_time)}`,
+                                sessionId: target.id!,
+                              });
+                            }, 220);
+                          }}
+                          style={{ width: '100%', height: '100%' }}
+                        >
+                          <Image source={{ uri: selectedWorkout.photo_uri }} style={styles.sheetPhoto} />
+                        </TouchableOpacity>
                       </AnimatedReanimated.View>
                     ) : (
                       <TouchableOpacity
                         activeOpacity={0.78}
-                        onPress={async () => {
-                          if (!selectedWorkout?.id) return;
-                          try {
-                            if (Platform.OS !== 'web') {
-                              let perm = await ImagePicker.getMediaLibraryPermissionsAsync();
-                              if (!perm.granted) {
-                                perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
-                              }
-                              if (!perm.granted) {
-                                Alert.alert(
-                                  language === 'vi' ? 'Quyền truy cập thư viện' : 'Library Permission',
-                                  language === 'vi'
-                                    ? 'Vui lòng cấp quyền truy cập thư viện ảnh trong Cài đặt thiết bị.'
-                                    : 'Please enable photo library access in device settings.',
-                                  [
-                                    { text: language === 'vi' ? 'Hủy' : 'Cancel', style: 'cancel' },
-                                    { text: language === 'vi' ? 'Mở Cài đặt' : 'Open Settings', onPress: () => Linking.openSettings() },
-                                  ]
-                                );
-                                return;
-                              }
-                            }
-                            const result = await ImagePicker.launchImageLibraryAsync({
-                              mediaTypes: ['images'],
-                              allowsEditing: true,
-                              quality: 0.8,
-                            });
-                            if (!result.canceled && result.assets && result.assets.length > 0) {
-                              const uri = result.assets[0].uri;
-                              const db = await getDatabase();
-                              await db.runAsync('UPDATE workout_sessions SET photo_uri = ? WHERE id = ?', [
-                                uri,
-                                selectedWorkout.id,
-                              ]);
-                              setSelectedWorkout((prev: any) => (prev ? { ...prev, photo_uri: uri } : prev));
-                              setHistory((prev) =>
-                                prev.map((w) => (w.id === selectedWorkout.id ? { ...w, photo_uri: uri } : w))
-                              );
-                              if (Platform.OS !== 'web') {
-                                Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
-                              }
-                            }
-                          } catch (err: any) {
-                            Alert.alert(
-                              language === 'vi' ? 'Lỗi thêm ảnh' : 'Photo Error',
-                              err?.message || 'Không thể mở thư viện ảnh.'
-                            );
+                        onPress={() => {
+                          if (selectedWorkout?.id) {
+                            promptAttachPhotoToSession(selectedWorkout.id);
                           }
                         }}
                         style={{
@@ -1503,7 +1685,7 @@ export default function Profile() {
                       >
                         <ImageIcon size={15} color="#38BDF8" />
                         <Text style={{ color: '#E4E4E7', fontSize: 12.5, fontWeight: '700' }}>
-                          {language === 'vi' ? 'Thêm ảnh buổi tập từ thư viện' : 'Add workout photo from library'}
+                          {language === 'vi' ? 'Thêm ảnh kỷ niệm buổi tập' : 'Add workout memory photo'}
                         </Text>
                       </TouchableOpacity>
                     )}
@@ -2251,6 +2433,31 @@ export default function Profile() {
           </AnimatedReanimated.View>
         </KeyboardAvoidingView>
       </Modal>
+
+      <PhotoViewerModal
+        visible={!!viewerPhoto}
+        uri={viewerPhoto?.uri || null}
+        title={viewerPhoto?.title}
+        subtitle={viewerPhoto?.subtitle}
+        onClose={() => setViewerPhoto(null)}
+        onChangePhoto={() => {
+          const targetId = viewerPhoto?.sessionId;
+          setViewerPhoto(null);
+          if (targetId) {
+            setTimeout(() => promptAttachPhotoToSession(targetId), 260);
+          }
+        }}
+        onViewWorkout={() => {
+          const targetId = viewerPhoto?.sessionId;
+          setViewerPhoto(null);
+          if (targetId) {
+            setTimeout(() => {
+              router.push({ pathname: '/workout-detail', params: { id: targetId } });
+            }, 180);
+          }
+        }}
+        language={language}
+      />
 
     </ScreenTransition>
   );

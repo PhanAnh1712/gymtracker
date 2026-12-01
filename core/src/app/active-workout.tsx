@@ -14,6 +14,7 @@ import {
   TextInput,
   Linking,
   Pressable,
+  ActionSheetIOS,
 } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { X, Plus, ChevronLeft, ChevronRight, CheckCircle, Minus, Timer, Camera, Trophy, Sparkles, Clock, Activity, Award, Zap, Dumbbell, Check, MoreHorizontal, Play, ChevronDown, ChevronUp, Square, Pause } from 'lucide-react-native';
@@ -21,6 +22,7 @@ import * as Haptics from 'expo-haptics';
 import * as Notifications from 'expo-notifications';
 import { refreshStreakGuardNotification } from '@/utils/notifications';
 import * as ImagePicker from 'expo-image-picker';
+import { persistWorkoutPhoto } from '@/utils/photoStorage';
 import { playWorkoutComplete, playSFX } from '@/utils/audio';
 import Animated, {
   FadeIn,
@@ -72,7 +74,7 @@ import {
 } from 'lucide-react-native';
 import { useRestTimer } from '@/context/RestTimerContext';
 import { useLiveActivity } from '@/context/LiveActivityContext';
-import { SetInputRow, RestTimerWidget, PrimaryButton, SwapExerciseSheet, AddExerciseSheet, ScreenTransition, ActiveWorkoutSkeleton, ExerciseDetailSheet } from '@/components/core';
+import { SetInputRow, RestTimerWidget, PrimaryButton, SwapExerciseSheet, AddExerciseSheet, ScreenTransition, ActiveWorkoutSkeleton, ExerciseDetailSheet, PhotoViewerModal } from '@/components/core';
 import { useLanguage } from '@/context/LanguageContext';
 import { getExerciseImage } from '@/constants/exerciseImages';
 import { getExerciseMedia } from '@/constants/exerciseMedia';
@@ -917,6 +919,7 @@ export default function ActiveWorkout() {
   const [profileBefore, setProfileBefore] = useState<any>(null);
   const [volumeChangePercent, setVolumeChangePercent] = useState<number | null>(null);
   const [photoSheetVisible, setPhotoSheetVisible] = useState(false);
+  const [photoViewerVisible, setPhotoViewerVisible] = useState(false);
   const [historySheetVisible, setHistorySheetVisible] = useState(false);
   
   // Exercise actions sheet and inline tabs
@@ -972,12 +975,37 @@ export default function ActiveWorkout() {
   });
 
   const handlePickPhoto = () => {
+    if (Platform.OS === 'ios') {
+      ActionSheetIOS.showActionSheetWithOptions(
+        {
+          title: language === 'vi' ? 'Kỷ niệm buổi tập' : 'Workout Memory',
+          options: [
+            language === 'vi' ? 'Hủy' : 'Cancel',
+            language === 'vi' ? 'Chụp ảnh mới' : 'Take Photo',
+            language === 'vi' ? 'Chọn từ thư viện' : 'Choose from Library',
+          ],
+          cancelButtonIndex: 0,
+          userInterfaceStyle: 'dark',
+        },
+        (buttonIndex) => {
+          if (buttonIndex === 1) {
+            handleLaunchCamera();
+          } else if (buttonIndex === 2) {
+            handleLaunchLibrary();
+          }
+        }
+      );
+      return;
+    }
     setPhotoSheetVisible(true);
   };
 
   const handleLaunchCamera = async () => {
-    setPhotoSheetVisible(false);
-    await new Promise((resolve) => setTimeout(resolve, Platform.OS === 'ios' ? 320 : 120));
+    const wasSheetOpen = photoSheetVisible;
+    if (wasSheetOpen) {
+      setPhotoSheetVisible(false);
+      await new Promise((resolve) => setTimeout(resolve, Platform.OS === 'ios' ? 420 : 120));
+    }
     try {
       if (Platform.OS !== 'web') {
         let permission = await ImagePicker.getCameraPermissionsAsync();
@@ -1001,12 +1029,12 @@ export default function ActiveWorkout() {
       const result = await ImagePicker.launchCameraAsync({
         mediaTypes: ['images'],
         allowsEditing: true,
-        quality: 0.8,
+        quality: 0.85,
       });
-      if (!result.canceled && result.assets && result.assets.length > 0) {
-        const uri = result.assets[0].uri;
-        setPhotoUri(uri);
-        const res = await updateWorkoutSessionPhoto(sessionId!, uri);
+      if (!result.canceled && result.assets && result.assets.length > 0 && sessionId) {
+        const permanentUri = await persistWorkoutPhoto(result.assets[0].uri, sessionId);
+        setPhotoUri(permanentUri);
+        const res = await updateWorkoutSessionPhoto(sessionId, permanentUri);
         if (res.leveledUp) {
           setLeveledUp(true);
           setNewLevel(res.newLevel);
@@ -1014,7 +1042,9 @@ export default function ActiveWorkout() {
         if (res.xpEarned > 0) {
           setXpEarned(prev => prev + res.xpEarned);
         }
-        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        if (Platform.OS !== 'web') {
+          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+        }
       }
     } catch (error: any) {
       console.error('Failed to launch camera:', error);
@@ -1026,8 +1056,11 @@ export default function ActiveWorkout() {
   };
 
   const handleLaunchLibrary = async () => {
-    setPhotoSheetVisible(false);
-    await new Promise((resolve) => setTimeout(resolve, Platform.OS === 'ios' ? 320 : 120));
+    const wasSheetOpen = photoSheetVisible;
+    if (wasSheetOpen) {
+      setPhotoSheetVisible(false);
+      await new Promise((resolve) => setTimeout(resolve, Platform.OS === 'ios' ? 420 : 120));
+    }
     try {
       if (Platform.OS !== 'web') {
         let permission = await ImagePicker.getMediaLibraryPermissionsAsync();
@@ -1051,12 +1084,12 @@ export default function ActiveWorkout() {
       const result = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ['images'],
         allowsEditing: true,
-        quality: 0.8,
+        quality: 0.85,
       });
-      if (!result.canceled && result.assets && result.assets.length > 0) {
-        const uri = result.assets[0].uri;
-        setPhotoUri(uri);
-        const res = await updateWorkoutSessionPhoto(sessionId!, uri);
+      if (!result.canceled && result.assets && result.assets.length > 0 && sessionId) {
+        const permanentUri = await persistWorkoutPhoto(result.assets[0].uri, sessionId);
+        setPhotoUri(permanentUri);
+        const res = await updateWorkoutSessionPhoto(sessionId, permanentUri);
         if (res.leveledUp) {
           setLeveledUp(true);
           setNewLevel(res.newLevel);
@@ -1064,7 +1097,9 @@ export default function ActiveWorkout() {
         if (res.xpEarned > 0) {
           setXpEarned(prev => prev + res.xpEarned);
         }
-        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        if (Platform.OS !== 'web') {
+          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+        }
       }
     } catch (error: any) {
       console.error('Failed to launch image library:', error);
@@ -1983,18 +2018,26 @@ export default function ActiveWorkout() {
               {/* Workout Memory Photo Card */}
               <Animated.View entering={FadeInDown.duration(300).delay(200)} style={styles.photoSection}>
                 {photoUri ? (
-                  <Animated.View entering={FadeIn.duration(300)} style={styles.photoMemoryContainer}>
-                    <Image source={{ uri: photoUri }} style={styles.photoMemoryImage} />
-                    <LinearGradient
-                      colors={['transparent', 'rgba(5, 5, 5, 0.85)']}
-                      style={styles.photoOverlayGradient}
-                    />
-                    <View style={styles.photoOverlayContent}>
-                      <Text style={styles.photoOverlayTitle}>{routineName || (language === 'vi' ? 'Buổi tập' : 'Session')}</Text>
-                      <Text style={styles.photoOverlaySub}>{language === 'vi' ? 'Đã lưu vào bộ nhớ kỷ niệm' : 'Saved to workout memory'}</Text>
-                    </View>
-                    <TouchableOpacity style={styles.deletePhotoPill} onPress={handleDeletePhoto}>
-                      <X size={12} color="#FFFFFF" />
+                  <Animated.View entering={FadeIn.duration(300)}>
+                    <TouchableOpacity
+                      activeOpacity={0.9}
+                      onPress={() => setPhotoViewerVisible(true)}
+                      style={styles.photoMemoryContainer}
+                    >
+                      <Image source={{ uri: photoUri }} style={styles.photoMemoryImage} />
+                      <LinearGradient
+                        colors={['transparent', 'rgba(5, 5, 5, 0.85)']}
+                        style={styles.photoOverlayGradient}
+                      />
+                      <View style={styles.photoOverlayContent}>
+                        <Text style={styles.photoOverlayTitle}>{routineName || (language === 'vi' ? 'Buổi tập' : 'Session')}</Text>
+                        <Text style={styles.photoOverlaySub}>
+                          {language === 'vi' ? 'Chạm để xem toàn màn hình' : 'Tap to view fullscreen'}
+                        </Text>
+                      </View>
+                      <TouchableOpacity style={styles.deletePhotoPill} onPress={handleDeletePhoto}>
+                        <X size={12} color="#FFFFFF" />
+                      </TouchableOpacity>
                     </TouchableOpacity>
                   </Animated.View>
                 ) : (
@@ -2072,6 +2115,63 @@ export default function ActiveWorkout() {
               </Animated.View>
             </Animated.View>
         </ScrollView>
+
+        {/* Photo Picker Bottom Sheet (also rendered in finished summary view) */}
+        <Modal
+          visible={photoSheetVisible}
+          transparent
+          animationType="fade"
+          onRequestClose={() => setPhotoSheetVisible(false)}
+        >
+          <TouchableOpacity
+            style={styles.sheetOverlay}
+            activeOpacity={1}
+            onPress={() => setPhotoSheetVisible(false)}
+          >
+            <Animated.View entering={SlideInDown.springify().damping(32).stiffness(350).mass(0.8)} style={styles.sheetContainer}>
+              <TouchableOpacity activeOpacity={1} style={styles.sheetContent}>
+                <View style={styles.sheetDragHandle} />
+                <View style={styles.sheetHeader}>
+                  <Text style={styles.sheetTitle} numberOfLines={1}>
+                    {language === 'vi' ? 'Kỷ niệm buổi tập' : 'Workout Memory'}
+                  </Text>
+                  <TouchableOpacity onPress={() => setPhotoSheetVisible(false)}>
+                    <X size={20} color="#FFFFFF" />
+                  </TouchableOpacity>
+                </View>
+                <View style={{ gap: 8, paddingBottom: 24 }}>
+                  <TouchableOpacity style={styles.sheetOptionRow} onPress={handleLaunchCamera}>
+                    <Text style={styles.sheetOptionText}>
+                      {language === 'vi' ? 'Chụp ảnh mới' : 'Take Photo'}
+                    </Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity style={styles.sheetOptionRow} onPress={handleLaunchLibrary}>
+                    <Text style={styles.sheetOptionText}>
+                      {language === 'vi' ? 'Chọn từ thư viện' : 'Choose from Library'}
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              </TouchableOpacity>
+            </Animated.View>
+          </TouchableOpacity>
+        </Modal>
+
+        <PhotoViewerModal
+          visible={photoViewerVisible}
+          uri={photoUri}
+          title={routineName || (language === 'vi' ? 'Buổi tập' : 'Session')}
+          subtitle={language === 'vi' ? 'Ảnh kỷ niệm buổi tập' : 'Workout memory'}
+          onClose={() => setPhotoViewerVisible(false)}
+          onChangePhoto={() => {
+            setPhotoViewerVisible(false);
+            setTimeout(handlePickPhoto, 260);
+          }}
+          onDeletePhoto={() => {
+            setPhotoViewerVisible(false);
+            handleDeletePhoto();
+          }}
+          language={language}
+        />
       </SafeAreaView>
     );
   }

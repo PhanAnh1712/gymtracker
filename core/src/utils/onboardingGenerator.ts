@@ -9,13 +9,66 @@ export type JointLimitation = 'lower_back' | 'shoulder' | 'knee' | 'wrist';
 export interface OnboardingPlanInput {
   goal: OnboardingGoal;
   experience: OnboardingExperience;
-  environment: OnboardingEnvironment;
+  environments: OnboardingEnvironment[]; // 1..2 selected environments
   frequency: number; // 2..6
   selectedDays: number[]; // 0 = Mon .. 6 = Sun
   durationMinutes: number; // 30 | 45 | 60 | 75
-  priorityMuscles: string[]; // e.g. ['Chest', 'Back']
+  priorityMuscles: string[]; // up to 4 e.g. ['Chest', 'Back', 'Shoulders', 'Biceps']
   limitations: JointLimitation[];
   autoGenerateExercises: boolean;
+}
+
+export interface PlanMetricsPreview {
+  exerciseCount: number;
+  setsText: string;
+  repsText: string;
+  restSeconds: number;
+}
+
+export function getPlanMetricsPreview(
+  input: Pick<OnboardingPlanInput, 'goal' | 'experience' | 'durationMinutes'>
+): PlanMetricsPreview {
+  let exerciseCount = 5;
+  if (input.durationMinutes <= 30) {
+    exerciseCount = input.experience === 'beginner' ? 3 : 4;
+  } else if (input.durationMinutes <= 45) {
+    exerciseCount = input.experience === 'beginner' ? 4 : 5;
+  } else if (input.durationMinutes <= 60) {
+    exerciseCount = input.experience === 'beginner' ? 5 : 6;
+  } else {
+    exerciseCount = input.experience === 'advanced' ? 7 : 6;
+  }
+
+  if (input.goal === 'strength') {
+    return {
+      exerciseCount,
+      setsText: input.experience === 'beginner' ? '3 hiệp' : '4 hiệp',
+      repsText: '5–6 reps',
+      restSeconds: 135,
+    };
+  }
+  if (input.goal === 'muscle') {
+    return {
+      exerciseCount,
+      setsText: input.experience === 'beginner' ? '3 hiệp' : '3–4 hiệp',
+      repsText: '8–12 reps',
+      restSeconds: 90,
+    };
+  }
+  if (input.goal === 'weight_loss') {
+    return {
+      exerciseCount,
+      setsText: '3 hiệp',
+      repsText: '12–15 reps',
+      restSeconds: 60,
+    };
+  }
+  return {
+    exerciseCount,
+    setsText: '3 hiệp',
+    repsText: '12–15 reps',
+    restSeconds: 50,
+  };
 }
 
 interface DaySplitBlueprint {
@@ -169,7 +222,7 @@ export function getRecommendedSplitSummary(frequency: number): {
   }
 }
 
-function isEquipmentAllowed(equipmentRaw: string, env: OnboardingEnvironment): boolean {
+function isEquipmentAllowedForSingle(equipmentRaw: string, env: OnboardingEnvironment): boolean {
   const eq = (equipmentRaw || '').toLowerCase();
   if (env === 'home_bodyweight') {
     return (
@@ -192,6 +245,11 @@ function isEquipmentAllowed(equipmentRaw: string, env: OnboardingEnvironment): b
     );
   }
   return true;
+}
+
+function isEquipmentAllowed(equipmentRaw: string, environments: OnboardingEnvironment[]): boolean {
+  const activeEnvs: OnboardingEnvironment[] = environments.length > 0 ? environments : ['gym'];
+  return activeEnvs.some((env) => isEquipmentAllowedForSingle(equipmentRaw, env));
 }
 
 function isSafeForLimitations(ex: Exercise, limitations: JointLimitation[]): boolean {
@@ -245,7 +303,12 @@ function isSafeForLimitations(ex: Exercise, limitations: JointLimitation[]): boo
   return true;
 }
 
-function scoreExercisePriority(ex: Exercise, slotIndex: number): number {
+function scoreExercisePriority(
+  ex: Exercise,
+  slotIndex: number,
+  environments: OnboardingEnvironment[],
+  priorityMuscles: string[]
+): number {
   const name = (ex.name || '').toLowerCase();
   const eq = (ex.equipment || '').toLowerCase();
   let score = 0;
@@ -277,6 +340,15 @@ function scoreExercisePriority(ex: Exercise, slotIndex: number): number {
     score += 8;
   }
 
+  // Hybrid Gym + Home mode slightly favors versatile free-weight / bodyweight staples
+  if (environments.length > 1 && (eq.includes('dumbbell') || eq.includes('bodyweight') || eq === 'body weight')) {
+    score += 5;
+  }
+
+  if (matchesPriorityMuscle(ex.primary_muscle, priorityMuscles)) {
+    score += 6;
+  }
+
   return score;
 }
 
@@ -284,11 +356,17 @@ function matchesMuscleSlot(exMuscle: string, slot: string): boolean {
   const m = (exMuscle || '').toLowerCase();
   const s = slot.toLowerCase();
   if (m === s) return true;
-  if (s === 'quads' || s === 'hamstrings' || s === 'glutes') {
+  if (s === 'quads' || s === 'hamstrings' || s === 'glutes' || s === 'calves') {
     return m === s || m === 'legs';
   }
   if (s === 'arms') {
     return m === 'biceps' || m === 'triceps' || m === 'forearms';
+  }
+  if (s === 'biceps' || s === 'triceps') {
+    return m === s || m === 'arms';
+  }
+  if (s === 'abs') {
+    return m === 'abs' || m === 'core';
   }
   return m.includes(s);
 }
@@ -298,8 +376,13 @@ function matchesPriorityMuscle(exMuscle: string, priorities: string[]): boolean 
   const m = (exMuscle || '').toLowerCase();
   return priorities.some((p) => {
     const pl = p.toLowerCase();
-    if (pl === 'arms') return m === 'biceps' || m === 'triceps';
+    if (pl === 'arms') return m === 'biceps' || m === 'triceps' || m === 'arms';
     if (pl === 'legs') return m === 'quads' || m === 'hamstrings' || m === 'glutes' || m === 'legs' || m === 'calves';
+    if (pl === 'abs') return m === 'abs' || m === 'core';
+    if (pl === 'biceps' || pl === 'triceps') return m === pl || m === 'arms';
+    if (pl === 'quads' || pl === 'hamstrings' || pl === 'glutes' || pl === 'calves') {
+      return m === pl || m === 'legs';
+    }
     return m.includes(pl);
   });
 }
@@ -312,23 +395,19 @@ export async function buildPersonalizedWeeklyPlan(
   const sortedSelectedDays = [...input.selectedDays].sort((a, b) => a - b);
   const { blueprints } = getRecommendedSplitSummary(input.frequency);
 
+  const activeEnvs: OnboardingEnvironment[] = input.environments.length > 0 ? input.environments : ['gym'];
   const allExercises = await db.getAllAsync<Exercise>('SELECT * FROM exercises');
   const safePool = allExercises.filter(
-    (ex) => isEquipmentAllowed(ex.equipment, input.environment) && isSafeForLimitations(ex, input.limitations)
+    (ex) => isEquipmentAllowed(ex.equipment, activeEnvs) && isSafeForLimitations(ex, input.limitations)
   );
-  const effectivePool = safePool.length >= 12 ? safePool : allExercises.filter((ex) => isEquipmentAllowed(ex.equipment, input.environment));
+  const effectivePool =
+    safePool.length >= 12
+      ? safePool
+      : allExercises.filter((ex) => isEquipmentAllowed(ex.equipment, activeEnvs));
 
   // Exercise count per workout based on session duration & experience
-  let exerciseCount = 5;
-  if (input.durationMinutes <= 30) {
-    exerciseCount = input.experience === 'beginner' ? 3 : 4;
-  } else if (input.durationMinutes <= 45) {
-    exerciseCount = input.experience === 'beginner' ? 4 : 5;
-  } else if (input.durationMinutes <= 60) {
-    exerciseCount = input.experience === 'beginner' ? 5 : 6;
-  } else {
-    exerciseCount = input.experience === 'advanced' ? 7 : 6;
-  }
+  const metrics = getPlanMetricsPreview(input);
+  const exerciseCount = metrics.exerciseCount;
 
   // Base sets, reps, and rest based on goal & experience
   let baseSets = 3;
@@ -383,11 +462,23 @@ export async function buildPersonalizedWeeklyPlan(
     );
     const routineId = routineResult.lastInsertRowId;
 
-    // Build slots list (inject priority muscle if not already prominent)
+    // Build slots list (cycle through priority muscles if present, injecting extra slots where needed)
     const targetSlots = [...bp.slots];
+    if (input.priorityMuscles.length > 0 && targetSlots.length >= 2) {
+      const rotatedPriority =
+        input.priorityMuscles[(activeSlotIdx + 1) % input.priorityMuscles.length];
+      if (!targetSlots.slice(0, exerciseCount).some((s) => matchesMuscleSlot(rotatedPriority, s))) {
+        targetSlots[Math.min(exerciseCount - 1, targetSlots.length - 1)] = rotatedPriority;
+      }
+    }
+    let extraIdx = activeSlotIdx;
     while (targetSlots.length < exerciseCount) {
-      const fallbackPriority = input.priorityMuscles[0] || bp.slots[0] || 'Abs';
+      const fallbackPriority =
+        input.priorityMuscles.length > 0
+          ? input.priorityMuscles[extraIdx % input.priorityMuscles.length]
+          : bp.slots[extraIdx % bp.slots.length] || 'Abs';
       targetSlots.push(fallbackPriority);
+      extraIdx++;
     }
 
     const chosenExercises: Exercise[] = [];
@@ -404,12 +495,14 @@ export async function buildPersonalizedWeeklyPlan(
       }
       if (candidates.length === 0) break;
 
-      // Rank candidates: prefer unused this week + compound first
+      // Rank candidates: prefer unused this week + compound first + priority affinity
       candidates.sort((a, b) => {
         const usagePenaltyA = (weeklyUsageCount.get(a.id!) || 0) * 18;
         const usagePenaltyB = (weeklyUsageCount.get(b.id!) || 0) * 18;
-        const scoreA = scoreExercisePriority(a, sIdx) - usagePenaltyA;
-        const scoreB = scoreExercisePriority(b, sIdx) - usagePenaltyB;
+        const scoreA =
+          scoreExercisePriority(a, sIdx, activeEnvs, input.priorityMuscles) - usagePenaltyA;
+        const scoreB =
+          scoreExercisePriority(b, sIdx, activeEnvs, input.priorityMuscles) - usagePenaltyB;
         return scoreB - scoreA;
       });
 

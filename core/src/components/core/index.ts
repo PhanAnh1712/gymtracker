@@ -23,3 +23,4 @@ export { default as SuccessConfirmationSheet } from './SuccessConfirmationSheet'
 export { default as AlternativeWorkoutSheet } from './AlternativeWorkoutSheet';
 export { default as CoreLogo } from './CoreLogo';
 export { default as RulerPicker } from './RulerPicker';
+export { default as PhotoViewerModal } from './PhotoViewerModal';

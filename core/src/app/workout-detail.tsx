@@ -36,9 +36,10 @@ import { playSFX } from '@/utils/audio';
 import AnimatedReanimated, { FadeIn, FadeInDown } from 'react-native-reanimated';
 import { Colors } from '@/constants/theme';
 import { Spacing, Radius, FontSize, FontWeight } from '@/constants/design';
-import { getDatabase } from '@/database/db';
+import { getDatabase, updateWorkoutSessionPhoto } from '@/database/db';
+import { persistWorkoutPhoto } from '@/utils/photoStorage';
 import { useLanguage } from '@/context/LanguageContext';
-import { ScreenTransition, WorkoutDetailSkeleton } from '@/components/core';
+import { ScreenTransition, WorkoutDetailSkeleton, PhotoViewerModal } from '@/components/core';
 
 if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
   UIManager.setLayoutAnimationEnabledExperimental(true);
@@ -94,6 +95,7 @@ export default function WorkoutDetailScreen() {
   const [exercises, setExercises] = useState<ExerciseGroup[]>([]);
   const [personalRecords, setPersonalRecords] = useState<any[]>([]);
   const [expandedExercises, setExpandedExercises] = useState<Record<number, boolean>>({});
+  const [photoViewerVisible, setPhotoViewerVisible] = useState(false);
 
   useEffect(() => {
     if (sessionId) {
@@ -211,13 +213,9 @@ export default function WorkoutDetailScreen() {
       });
 
       if (!result.canceled && result.assets && result.assets.length > 0) {
-        const uri = result.assets[0].uri;
-        const db = await getDatabase();
-        await db.runAsync(
-          'UPDATE workout_sessions SET photo_uri = ? WHERE id = ?',
-          [uri, sessionId]
-        );
-        setSession((prev: any) => ({ ...prev, photo_uri: uri }));
+        const permanentUri = await persistWorkoutPhoto(result.assets[0].uri, sessionId);
+        await updateWorkoutSessionPhoto(sessionId, permanentUri);
+        setSession((prev: any) => ({ ...prev, photo_uri: permanentUri }));
         if (Platform.OS !== 'web') Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       }
     } catch (error: any) {
@@ -258,13 +256,9 @@ export default function WorkoutDetailScreen() {
       });
 
       if (!result.canceled && result.assets && result.assets.length > 0) {
-        const uri = result.assets[0].uri;
-        const db = await getDatabase();
-        await db.runAsync(
-          'UPDATE workout_sessions SET photo_uri = ? WHERE id = ?',
-          [uri, sessionId]
-        );
-        setSession((prev: any) => ({ ...prev, photo_uri: uri }));
+        const permanentUri = await persistWorkoutPhoto(result.assets[0].uri, sessionId);
+        await updateWorkoutSessionPhoto(sessionId, permanentUri);
+        setSession((prev: any) => ({ ...prev, photo_uri: permanentUri }));
         if (Platform.OS !== 'web') Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       }
     } catch (error: any) {
@@ -370,7 +364,11 @@ export default function WorkoutDetailScreen() {
           {/* Hero Section (Photo or Dark Card) */}
           <AnimatedReanimated.View entering={FadeInDown.duration(400)}>
             {session.photo_uri ? (
-              <View style={styles.heroImageContainer}>
+              <TouchableOpacity
+                activeOpacity={0.92}
+                onPress={() => setPhotoViewerVisible(true)}
+                style={styles.heroImageContainer}
+              >
                 <Image source={{ uri: session.photo_uri }} style={styles.heroImage} />
                 <LinearGradient
                   colors={['transparent', 'rgba(0,0,0,0.85)']}
@@ -386,7 +384,7 @@ export default function WorkoutDetailScreen() {
                   <Camera size={14} color="#FFFFFF" style={{ marginRight: 6 }} />
                   <Text style={styles.changePhotoText}>{language === 'vi' ? 'Đổi ảnh' : 'Change photo'}</Text>
                 </TouchableOpacity>
-              </View>
+              </TouchableOpacity>
             ) : (
               <LinearGradient
                 colors={['#181818', '#0B0B0B']}
@@ -543,6 +541,19 @@ export default function WorkoutDetailScreen() {
         </ScrollView>
         </AnimatedReanimated.View>
       </SafeAreaView>
+
+      <PhotoViewerModal
+        visible={photoViewerVisible}
+        uri={session.photo_uri || null}
+        title={session.name}
+        subtitle={`${getFormattedDate(session.start_time)} · ${getFormattedTime(session.start_time)}`}
+        onClose={() => setPhotoViewerVisible(false)}
+        onChangePhoto={() => {
+          setPhotoViewerVisible(false);
+          setTimeout(handleAddPhoto, 260);
+        }}
+        language={language}
+      />
     </ScreenTransition>
   );
 }
