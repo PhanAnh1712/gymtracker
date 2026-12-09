@@ -24,3 +24,5 @@ export { default as AlternativeWorkoutSheet } from './AlternativeWorkoutSheet';
 export { default as CoreLogo } from './CoreLogo';
 export { default as RulerPicker } from './RulerPicker';
 export { default as PhotoViewerModal } from './PhotoViewerModal';
+export { default as DailyStepsCard } from './DailyStepsCard';
+export { default as BurnedCaloriesCard } from './BurnedCaloriesCard';

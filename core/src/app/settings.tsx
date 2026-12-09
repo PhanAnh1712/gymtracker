@@ -32,6 +32,7 @@ import {
   Globe,
   Flame,
   Droplets,
+  Footprints,
 } from 'lucide-react-native';
 import Animated, { 
   FadeIn, 
@@ -48,6 +49,7 @@ import {
   getDatabase,
   getUserProfile,
   updateUserProfile,
+  upsertDailyStepsBatch,
 } from '@/database/db';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
@@ -219,6 +221,7 @@ export default function SettingsScreen() {
   const [equipment, setEquipment] = useState<string[]>([]);
   const [duration, setDuration] = useState(60);
   const [limitations, setLimitations] = useState<string[]>([]);
+  const [dailyStepGoal, setDailyStepGoal] = useState(8000);
   
   // Reminders state
   const [remindersEnabled, setRemindersEnabled] = useState(true);
@@ -239,10 +242,11 @@ export default function SettingsScreen() {
   const [sheetType, setSheetType] = useState<
     'goal' | 'experience' | 'unit' | 'duration' | 'language' | 
     'nameEdit' | 'bodyEdit' | 'days' | 'equipment' | 'limitations' | 
-    'reminderTime' | null
+    'reminderTime' | 'stepGoal' | null
   >(null);
   const [sheetVisible, setSheetVisible] = useState(false);
   const [tempValue, setTempValue] = useState<any>(null);
+  const [tempStepGoalInput, setTempStepGoalInput] = useState('8000');
 
   // Form Temp States
   const [tempName, setTempName] = useState('');
@@ -511,6 +515,14 @@ export default function SettingsScreen() {
       const savedStreakAlertsEnabled = await AsyncStorage.getItem('streak_alerts_enabled');
       const savedHydrationAlertsEnabled = await AsyncStorage.getItem('hydration_alerts_enabled');
       const savedMeasurementAlertsEnabled = await AsyncStorage.getItem('measurement_alerts_enabled');
+      const savedDailyStepGoal = await AsyncStorage.getItem('daily_step_goal');
+
+      if (savedDailyStepGoal) {
+        const parsedGoal = parseInt(savedDailyStepGoal, 10);
+        if (!isNaN(parsedGoal) && parsedGoal >= 1000 && parsedGoal <= 50000) {
+          setDailyStepGoal(parsedGoal);
+        }
+      }
 
       if (savedRemindersEnabled !== null) {
         setRemindersEnabled(savedRemindersEnabled === 'true');
@@ -577,6 +589,9 @@ export default function SettingsScreen() {
     } else if (type === 'bodyEdit') {
       setTempHeight(parseFloat(height) || 170);
       setTempWeight(parseFloat(weight) || 70);
+    } else if (type === 'stepGoal') {
+      setTempValue(dailyStepGoal);
+      setTempStepGoalInput(String(dailyStepGoal));
     } else if (type === 'reminderTime') {
       setTempTime(reminderTime);
       const parts = reminderTime.split(':');
@@ -661,6 +676,29 @@ export default function SettingsScreen() {
       setReminderTime(formattedTime);
       await AsyncStorage.setItem('reminder_time', formattedTime);
       await rescheduleReminders(remindersEnabled, formattedTime);
+    } else if (sheetType === 'stepGoal') {
+      const parsedRaw =
+        newValue !== undefined
+          ? Number(newValue)
+          : parseInt(tempStepGoalInput.replace(/[^0-9]/g, ''), 10);
+      if (!parsedRaw || isNaN(parsedRaw) || parsedRaw < 1000 || parsedRaw > 50000) {
+        Alert.alert(
+          language === 'vi' ? 'Giá trị không hợp lệ' : 'Invalid Step Goal',
+          language === 'vi'
+            ? 'Vui lòng nhập mục tiêu từ 1.000 đến 50.000 bước/ngày.'
+            : 'Please enter a goal between 1,000 and 50,000 steps/day.'
+        );
+        return;
+      }
+      const clamped = Math.round(parsedRaw);
+      setDailyStepGoal(clamped);
+      await AsyncStorage.setItem('daily_step_goal', String(clamped));
+      const now = new Date();
+      const todayKey = `${now.getFullYear()}-${(now.getMonth() + 1).toString().padStart(2, '0')}-${now.getDate().toString().padStart(2, '0')}`;
+      upsertDailyStepsBatch([{ date: todayKey, steps: 0, goal: clamped }]).catch(() => {});
+      if (Platform.OS !== 'web') {
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+      }
     }
 
     if (hasChanged) {
@@ -927,6 +965,12 @@ export default function SettingsScreen() {
               onPress={() => openOptionSheet('unit')}
             />
             <SettingsRow
+              icon={Footprints}
+              title={language === 'vi' ? 'Mục tiêu bước chân' : 'Daily Step Goal'}
+              value={`${dailyStepGoal.toLocaleString()} ${language === 'vi' ? 'bước' : 'steps'}`}
+              onPress={() => openOptionSheet('stepGoal')}
+            />
+            <SettingsRow
               icon={Globe}
               title={t('settings.app_language')}
               value={language === 'vi' ? 'Tiếng Việt' : 'English'}
@@ -1077,7 +1121,10 @@ export default function SettingsScreen() {
         animationType="fade"
         onRequestClose={() => setSheetVisible(false)}
       >
-        <View style={StyleSheet.absoluteFill}>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          style={StyleSheet.absoluteFill}
+        >
           {/* [Animation Polish] Backdrop dimming overlay opacity: 0 -> 0.6 */}
           <Pressable 
             style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0, 0, 0, 0.6)' }]} 
@@ -1105,6 +1152,7 @@ export default function SettingsScreen() {
                   {sheetType === 'nameEdit' && t('settings.personal_info')}
                   {sheetType === 'bodyEdit' && t('settings.body_stats')}
                   {sheetType === 'reminderTime' && t('settings.reminder_time')}
+                  {sheetType === 'stepGoal' && (language === 'vi' ? 'Mục tiêu bước chân' : 'Daily Step Goal')}
                 </Text>
                 <TouchableOpacity onPress={() => setSheetVisible(false)}>
                   <X size={18} color="#FFFFFF" />
@@ -1432,10 +1480,63 @@ export default function SettingsScreen() {
                   </View>
                 )}
 
+                {/* Step Goal Option (Presets + Custom Number Input) */}
+                {sheetType === 'stepGoal' && (
+                  <View style={styles.sheetForm}>
+                    <Text style={styles.formLabel}>
+                      {language === 'vi' ? 'CHỌN NHANH MỤC TIÊU' : 'QUICK PRESETS'}
+                    </Text>
+                    <View style={styles.chipsContainer}>
+                      {[5000, 8000, 10000, 12000, 15000].map((preset) => {
+                        const active = parseInt(tempStepGoalInput.replace(/[^0-9]/g, ''), 10) === preset;
+                        return (
+                          <TouchableOpacity
+                            key={preset}
+                            style={[styles.chipItem, active && styles.chipItemActive]}
+                            onPress={() => {
+                              if (Platform.OS !== 'web') Haptics.selectionAsync().catch(() => {});
+                              setTempStepGoalInput(String(preset));
+                            }}
+                            activeOpacity={0.8}
+                          >
+                            <Text style={[styles.chipText, active && styles.chipTextActive]}>
+                              {preset.toLocaleString()}
+                            </Text>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </View>
+
+                    <Text style={styles.formLabel}>
+                      {language === 'vi' ? 'HOẶC NHẬP SỐ TÙY CHỈNH (1.000 – 50.000)' : 'OR ENTER CUSTOM GOAL (1,000 – 50,000)'}
+                    </Text>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                      <TextInput
+                        style={[styles.formInput, { flex: 1 }]}
+                        value={tempStepGoalInput}
+                        onChangeText={(txt) => setTempStepGoalInput(txt.replace(/[^0-9]/g, ''))}
+                        placeholder="8000"
+                        placeholderTextColor="#6B6B6B"
+                        keyboardType="number-pad"
+                        maxLength={5}
+                        returnKeyType="done"
+                      />
+                      <Text style={{ color: Colors.textSecondary, fontSize: 13, fontWeight: '700' }}>
+                        {language === 'vi' ? 'bước / ngày' : 'steps / day'}
+                      </Text>
+                    </View>
+
+                    <PrimaryButton
+                      title={t('save')}
+                      onPress={() => handleApplyOption()}
+                    />
+                  </View>
+                )}
+
               </View>
             </View>
           </Animated.View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* Confirmation Modals */}

@@ -333,6 +333,13 @@ export async function getDatabase(): Promise<SQLite.SQLiteDatabase> {
       previous_reps INTEGER,
       FOREIGN KEY (exercise_id) REFERENCES exercises(id) ON DELETE CASCADE
     );
+
+    CREATE TABLE IF NOT EXISTS daily_steps (
+      date TEXT PRIMARY KEY,
+      steps INTEGER NOT NULL DEFAULT 0,
+      goal INTEGER NOT NULL DEFAULT 8000,
+      updated_at TEXT NOT NULL
+    );
   `);
 
   // Migrate or create new water/calorie tables if schema mismatch exists
@@ -1783,6 +1790,165 @@ export async function deleteBodyMeasurement(id: number): Promise<void> {
   const db = await getDatabase();
   await db.runAsync('DELETE FROM body_measurements WHERE id = ?', [id]);
 }
+
+// ============================================================
+// DAILY STEPS TRACKING
+// ============================================================
+
+export interface DailyStepRecord {
+  date: string;
+  steps: number;
+  goal: number;
+  updated_at: string;
+}
+
+export async function upsertDailyStepsBatch(
+  entries: { date: string; steps: number; goal: number }[]
+): Promise<void> {
+  if (!entries.length) return;
+  const db = await getDatabase();
+  const nowIso = new Date().toISOString();
+
+  await db.withTransactionAsync(async () => {
+    for (const entry of entries) {
+      await db.runAsync(
+        `INSERT INTO daily_steps (date, steps, goal, updated_at)
+         VALUES (?, ?, ?, ?)
+         ON CONFLICT(date) DO UPDATE SET
+           steps = CASE WHEN excluded.steps > daily_steps.steps THEN excluded.steps ELSE daily_steps.steps END,
+           goal = excluded.goal,
+           updated_at = excluded.updated_at`,
+        [entry.date, Math.max(0, Math.round(entry.steps)), entry.goal, nowIso]
+      );
+    }
+  });
+}
+
+export async function getDailyStepsRange(
+  startDate: string,
+  endDate: string
+): Promise<Record<string, { steps: number; goal: number }>> {
+  const db = await getDatabase();
+  const rows = await db.getAllAsync<DailyStepRecord>(
+    `SELECT date, steps, goal, updated_at
+     FROM daily_steps
+     WHERE date >= ? AND date <= ?
+     ORDER BY date ASC`,
+    [startDate, endDate]
+  );
+
+  const map: Record<string, { steps: number; goal: number }> = {};
+  rows.forEach((row) => {
+    map[row.date] = { steps: row.steps, goal: row.goal };
+  });
+  return map;
+}
+
+// ============================================================
+// WORKOUT BURNED CALORIES ANALYTICS
+// ============================================================
+
+export interface WorkoutBurnSessionItem {
+  id: number;
+  name: string;
+  date: string;
+  durationMinutes: number;
+  kcal: number;
+}
+
+export interface WorkoutBurnDaySummary {
+  date: string;
+  workoutKcal: number;
+  workoutCount: number;
+  workoutMinutes: number;
+  sessions: WorkoutBurnSessionItem[];
+}
+
+export async function getWorkoutBurnedCaloriesByDateRange(
+  startDate: string,
+  endDate: string,
+  userWeightKg?: number | null
+): Promise<Record<string, WorkoutBurnDaySummary>> {
+  const db = await getDatabase();
+  const weightKg = userWeightKg && userWeightKg > 30 ? userWeightKg : 75;
+
+  const rows = await db.getAllAsync<{
+    id: number;
+    name: string;
+    start_time: string;
+    end_time: string | null;
+    total_volume: number | null;
+    total_sets: number | null;
+    notes: string | null;
+    local_date: string | null;
+  }>(
+    `SELECT id, name, start_time, end_time, total_volume, total_sets, notes, local_date
+     FROM workout_sessions
+     WHERE status = 'completed'
+       AND COALESCE(local_date, substr(start_time, 1, 10)) >= ?
+       AND COALESCE(local_date, substr(start_time, 1, 10)) <= ?
+     ORDER BY start_time ASC`,
+    [startDate, endDate]
+  );
+
+  const map: Record<string, WorkoutBurnDaySummary> = {};
+
+  for (const row of rows) {
+    const dateKey = row.local_date || row.start_time.slice(0, 10);
+    if (!dateKey) continue;
+
+    let durationMinutes = 45;
+    if (row.start_time && row.end_time) {
+      const startMs = new Date(row.start_time).getTime();
+      const endMs = new Date(row.end_time).getTime();
+      if (Number.isFinite(startMs) && Number.isFinite(endMs) && endMs > startMs) {
+        durationMinutes = Math.max(5, Math.min(240, Math.round((endMs - startMs) / 60000)));
+      }
+    }
+
+    const totalVolume = row.total_volume || 0;
+    const totalSets = row.total_sets || 0;
+
+    let sessionKcal = 0;
+    if (totalVolume === 0 && totalSets === 0 && row.notes) {
+      const match = row.notes.match(/~?(\d+)\s*kcal/i);
+      if (match) {
+        sessionKcal = parseInt(match[1], 10) || 0;
+      }
+    }
+
+    if (sessionKcal <= 0) {
+      const met = 6.0;
+      const baseKcal = ((met * 3.5 * weightKg) / 200) * durationMinutes;
+      const volumeBonus = totalVolume * 0.005;
+      sessionKcal = Math.max(5, Math.round(baseKcal + volumeBonus));
+    }
+
+    if (!map[dateKey]) {
+      map[dateKey] = {
+        date: dateKey,
+        workoutKcal: 0,
+        workoutCount: 0,
+        workoutMinutes: 0,
+        sessions: [],
+      };
+    }
+
+    map[dateKey].workoutKcal += sessionKcal;
+    map[dateKey].workoutCount += 1;
+    map[dateKey].workoutMinutes += durationMinutes;
+    map[dateKey].sessions.push({
+      id: row.id,
+      name: row.name,
+      date: dateKey,
+      durationMinutes,
+      kcal: sessionKcal,
+    });
+  }
+
+  return map;
+}
+
 
 
 

@@ -61,7 +61,8 @@ import {
   type CompletedWorkout,
   type StrengthProgressEntry,
 } from '@/database/db';
-import { CoreCard, StatsCard, PrimaryButton, ScreenTransition, RoutineSelectModal, AlternativeWorkoutSheet, CoreLogo, PopUpItem } from '@/components/core';
+import { CoreCard, StatsCard, PrimaryButton, ScreenTransition, RoutineSelectModal, AlternativeWorkoutSheet, CoreLogo, PopUpItem, DailyStepsCard, BurnedCaloriesCard } from '@/components/core';
+import { useDailySteps } from '@/hooks/useDailySteps';
 import Svg, { Circle } from 'react-native-svg';
 import { Skeleton } from '@/components/core/Skeleton';
 import { useLanguage } from '@/context/LanguageContext';
@@ -239,6 +240,13 @@ export default function Home() {
   const [heroSeed] = useState(() => Math.floor(Math.random() * 100));
   const [dataReady, setDataReady] = useState(false);
   const [profile, setProfile] = useState<UserProfile>(DEFAULT_PROFILE);
+  const dailySteps = useDailySteps({
+    heightCm: profile?.height,
+    weightKg: profile?.weight,
+    language,
+  });
+  const refreshStepsRef = useRef(dailySteps.refreshSteps);
+  refreshStepsRef.current = dailySteps.refreshSteps;
   const [todayRoutine, setTodayRoutine] = useState<Routine | null>(null);
   const [exercisesCount, setExercisesCount] = useState(0);
   const [activeSession, setActiveSession] = useState<WorkoutSession | null>(null);
@@ -332,6 +340,7 @@ export default function Home() {
   const [waterLogs, setWaterLogs] = useState<any[]>([]);
   const [calorieLogs, setCalorieLogs] = useState<any[]>([]);
   const [customWaterInput, setCustomWaterInput] = useState('');
+  const [burnRefreshSignal, setBurnRefreshSignal] = useState(0);
   
   // Streak details states
   const [allCompletedWorkouts, setAllCompletedWorkouts] = useState<CompletedWorkout[]>([]);
@@ -813,6 +822,7 @@ export default function Home() {
 
       const calorieList = await getCalorieLogsForDate(todayStr);
       setCalorieLogs(calorieList);
+      setBurnRefreshSignal((n) => n + 1);
 
 
 
@@ -830,6 +840,7 @@ export default function Home() {
       contentTranslateY.value = 4;
       const task = InteractionManager.runAfterInteractions(() => {
         loadData();
+        refreshStepsRef.current();
       });
       return () => task.cancel();
     }, [])
@@ -1929,14 +1940,49 @@ export default function Home() {
               </CoreCard>
             </PopUpItem>
 
-            {/* 5. Chỉ số BMI */}
+            {/* 5. Daily Steps (Core Motion) */}
+            <PopUpItem index={5} style={{ marginTop: Spacing.md }}>
+              <Text style={styles.sectionTitle}>
+                {language === 'vi' ? 'VẬN ĐỘNG HẰNG NGÀY' : 'DAILY MOVEMENT'}
+              </Text>
+              <DailyStepsCard
+                steps={dailySteps.steps}
+                goal={dailySteps.goal}
+                progress={dailySteps.progress}
+                distanceKm={dailySteps.distanceKm}
+                activeKcal={dailySteps.activeKcal}
+                status={dailySteps.status}
+                weeklySteps={dailySteps.weeklySteps}
+                isRefreshing={dailySteps.isRefreshing}
+                onRequestPermission={dailySteps.requestPermission}
+                onRefresh={dailySteps.refreshSteps}
+                onUpdateGoal={dailySteps.updateStepGoal}
+                getWeekSeries={dailySteps.getWeekSeries}
+                getMonthSeries={dailySteps.getMonthSeries}
+                getTodayHourlySeries={dailySteps.getTodayHourlySeries}
+                computeDistanceKm={dailySteps.computeDistanceKm}
+                computeActiveKcal={dailySteps.computeActiveKcal}
+                language={language}
+              />
+              <BurnedCaloriesCard
+                todayStepsKcal={dailySteps.activeKcal}
+                weightKg={profile?.weight}
+                computeActiveKcal={dailySteps.computeActiveKcal}
+                getMonthSeries={dailySteps.getMonthSeries}
+                getTodayHourlySeries={dailySteps.getTodayHourlySeries}
+                refreshSignal={burnRefreshSignal}
+                language={language}
+              />
+            </PopUpItem>
+
+            {/* 6. Chỉ số BMI */}
             {(() => {
               const bmi = calculateBMI();
               if (bmi !== null) {
                 const cat = getBMICategory(bmi);
                 const pos = getGaugePosition(bmi);
                 return (
-                  <PopUpItem index={5} style={{ marginTop: Spacing.md }}>
+                  <PopUpItem index={6} style={{ marginTop: Spacing.md }}>
                     <Text style={styles.sectionTitle}>
                       {language === 'vi' ? 'PHÂN TÍCH CHỈ SỐ BMI' : 'BMI ANALYTICS'}
                     </Text>
@@ -1993,8 +2039,8 @@ export default function Home() {
               return null;
             })()}
 
-            {/* 6. Strength Progress Insights Card */}
-            <PopUpItem index={6} style={{ marginTop: Spacing.md, marginBottom: Spacing.xl }}>
+            {/* 7. Strength Progress Insights Card */}
+            <PopUpItem index={7} style={{ marginTop: Spacing.md, marginBottom: Spacing.xl }}>
               <Text style={styles.sectionTitle}>
                 {language === 'vi' ? 'TIẾN TRÌNH SỨC MẠNH (1RM)' : 'STRENGTH INSIGHTS (1RM)'}
               </Text>
