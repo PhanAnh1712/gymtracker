@@ -21,7 +21,7 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { Colors } from '@/constants/theme';
 import { Spacing, FontSize, FontWeight, Radius } from '@/constants/design';
 import { getDatabase, type PersonalRecord, getWeightLogs, logWeight, deleteWeightLog, type WeightLog } from '@/database/db';
-import { PRCard, CoreCard, ScreenTransition, PopUpItem, Skeleton } from '@/components/core';
+import { PRCard, CoreCard, ScreenTransition, PopUpItem, Skeleton, SegmentedControl } from '@/components/core';
 import { useLanguage } from '@/context/LanguageContext';
 import * as Haptics from 'expo-haptics';
 import { type MuscleSetCount, type MuscleExerciseMap } from '@/components/muscle/MuscleMap';
@@ -446,6 +446,7 @@ export default function Progress() {
   const [activeMetric, setActiveMetric] = useState<'volume' | 'sessions' | 'prs' | 'time'>('volume');
   const [selectedColIndex, setSelectedColIndex] = useState<number | null>(null);
   const [activeTimeframe, setActiveTimeframe] = useState<'day' | 'week' | 'month'>('day');
+  const [monthHalf, setMonthHalf] = useState<'h1' | 'h2'>(() => (new Date().getMonth() >= 6 ? 'h2' : 'h1'));
 
   const getDynamicFontWeight = (trend: number): "300" | "400" | "600" | "800" | "900" => {
     if (trend > 20) return '900';
@@ -1086,12 +1087,17 @@ export default function Progress() {
     }
   };
 
+  const hasLoadedOnceRef = React.useRef(false);
+
   useFocusEffect(
     React.useCallback(() => {
-      cardOpacity.value = 0;
-      cardTranslateY.value = 4;
-      contentOpacity.value = 0;
-      contentTranslateY.value = 4;
+      if (!hasLoadedOnceRef.current) {
+        hasLoadedOnceRef.current = true;
+        cardOpacity.value = 0;
+        cardTranslateY.value = 4;
+        contentOpacity.value = 0;
+        contentTranslateY.value = 4;
+      }
       // Defer DB fetch until after the tab transition animation finishes
       const task = InteractionManager.runAfterInteractions(() => {
         loadProgressData();
@@ -1691,39 +1697,16 @@ export default function Progress() {
                   {language === 'vi' ? 'Phân tích tập luyện' : 'Training Analytics'}
                 </Text>
                 {/* Timeframe Selector Pill Row */}
-                <View style={{ flexDirection: 'row', backgroundColor: 'rgba(255, 255, 255, 0.05)', borderRadius: 14, padding: 4, marginTop: 12 }}>
-                  {(['day', 'week', 'month'] as const).map((tf) => {
-                    const active = activeTimeframe === tf;
-                    const labelMap = {
-                      day: language === 'vi' ? 'Ngày' : 'Day',
-                      week: language === 'vi' ? 'Tuần' : 'Week',
-                      month: language === 'vi' ? 'Tháng' : 'Month'
-                    };
-                    return (
-                      <TouchableOpacity
-                        key={tf}
-                        onPress={() => {
-                          if (Platform.OS !== 'web') {
-                            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-                          }
-                          setActiveTimeframe(tf);
-                        }}
-                        style={{
-                          flex: 1,
-                          paddingVertical: 8,
-                          borderRadius: 10,
-                          backgroundColor: active ? 'rgba(255, 255, 255, 0.08)' : 'transparent',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                        }}
-                      >
-                        <Text style={{ color: active ? '#FFFFFF' : '#8E8E93', fontSize: 13, fontWeight: '700' }}>
-                          {labelMap[tf]}
-                        </Text>
-                      </TouchableOpacity>
-                    );
-                  })}
-                </View>
+                <SegmentedControl
+                  style={{ marginTop: 12 }}
+                  value={activeTimeframe}
+                  onChange={setActiveTimeframe}
+                  options={[
+                    { id: 'day', label: language === 'vi' ? 'Ngày' : 'Day' },
+                    { id: 'week', label: language === 'vi' ? 'Tuần' : 'Week' },
+                    { id: 'month', label: language === 'vi' ? 'Tháng' : 'Month' },
+                  ]}
+                />
               </View>
 
               {/* Metric Tab Bar */}
@@ -1773,10 +1756,7 @@ export default function Progress() {
                     <CountUpText
                       value={details.mainValue}
                       suffix={details.suffix}
-                      style={[
-                        styles.mainNumberText,
-                        { fontWeight: getDynamicFontWeight(details.trendPercent) }
-                      ]}
+                      style={styles.mainNumberText}
                     />
                     <Text style={[
                       styles.trendText,
@@ -1791,7 +1771,67 @@ export default function Progress() {
                     </Text>
                   </View>
 
+                  {/* Modern 6-Month Half-Year Switcher for Month Tab (avoids 12 cramped columns) */}
+                  {activeTimeframe === 'month' && (
+                    <View style={styles.monthHalfBar}>
+                      <View style={styles.monthHalfTitleWrap}>
+                        <View style={styles.monthHalfDot} />
+                        <Text style={styles.monthHalfLabel}>
+                          {monthHalf === 'h1'
+                            ? (language === 'vi' ? '6 tháng đầu năm' : 'First Half (Jan–Jun)')
+                            : (language === 'vi' ? '6 tháng cuối năm' : 'Second Half (Jul–Dec)')}
+                        </Text>
+                      </View>
+                      <View style={styles.monthHalfToggle}>
+                        {(['h1', 'h2'] as const).map((half) => {
+                          const isActiveHalf = monthHalf === half;
+                          return (
+                            <Pressable
+                              key={half}
+                              onPress={() => {
+                                if (monthHalf === half) return;
+                                if (Platform.OS !== 'web') {
+                                  Haptics.selectionAsync().catch(() => {});
+                                }
+                                setSelectedColIndex(null);
+                                setMonthHalf(half);
+                              }}
+                              style={[
+                                styles.monthHalfBtn,
+                                isActiveHalf && styles.monthHalfBtnActive,
+                              ]}
+                            >
+                              <Text
+                                style={[
+                                  styles.monthHalfBtnText,
+                                  isActiveHalf && styles.monthHalfBtnTextActive,
+                                ]}
+                              >
+                                {half === 'h1'
+                                  ? (language === 'vi' ? 'T1–T6' : 'H1')
+                                  : (language === 'vi' ? 'T7–T12' : 'H2')}
+                              </Text>
+                            </Pressable>
+                          );
+                        })}
+                      </View>
+                    </View>
+                  )}
+
                   {/* Bar Chart with Ultra-Responsive Touch Scrubbing (Wagmi Style) */}
+                  {(() => {
+                    const monthSliceStart = activeTimeframe === 'month' ? (monthHalf === 'h1' ? 0 : 6) : 0;
+                    const displayChartData =
+                      activeTimeframe === 'month'
+                        ? activeChartData.slice(monthSliceStart, monthSliceStart + 6)
+                        : activeChartData;
+                    const displayLabels =
+                      activeTimeframe === 'month'
+                        ? dayLabels.slice(monthSliceStart, monthSliceStart + 6)
+                        : dayLabels;
+                    const currentMonthIdx = new Date().getMonth();
+
+                    return (
                   <View 
                     style={styles.chartWrapper}
                     onStartShouldSetResponder={() => true}
@@ -1799,8 +1839,8 @@ export default function Progress() {
                     onResponderGrant={(evt) => {
                       const containerWidth = SCREEN_WIDTH - 64;
                       const x = Math.max(0, Math.min(containerWidth, evt.nativeEvent.locationX));
-                      const idx = Math.min(activeChartData.length - 1, Math.floor((x / containerWidth) * activeChartData.length));
-                      if (idx >= 0 && idx < activeChartData.length && idx !== selectedColIndex) {
+                      const idx = Math.min(displayChartData.length - 1, Math.floor((x / containerWidth) * displayChartData.length));
+                      if (idx >= 0 && idx < displayChartData.length && idx !== selectedColIndex) {
                         setSelectedColIndex(idx);
                         if (Platform.OS !== 'web') {
                           Haptics.selectionAsync().catch(() => {});
@@ -1810,8 +1850,8 @@ export default function Progress() {
                     onResponderMove={(evt) => {
                       const containerWidth = SCREEN_WIDTH - 64;
                       const x = Math.max(0, Math.min(containerWidth, evt.nativeEvent.locationX));
-                      const idx = Math.min(activeChartData.length - 1, Math.floor((x / containerWidth) * activeChartData.length));
-                      if (idx >= 0 && idx < activeChartData.length && idx !== selectedColIndex) {
+                      const idx = Math.min(displayChartData.length - 1, Math.floor((x / containerWidth) * displayChartData.length));
+                      if (idx >= 0 && idx < displayChartData.length && idx !== selectedColIndex) {
                         setSelectedColIndex(idx);
                         if (Platform.OS !== 'web') {
                           Haptics.selectionAsync().catch(() => {});
@@ -1829,7 +1869,8 @@ export default function Progress() {
                     </View>
 
                     <View style={styles.barsContainer}>
-                      {activeChartData.map((val, idx) => {
+                      {displayChartData.map((val, idx) => {
+                        const actualIdx = monthSliceStart + idx;
                         const percent = (val / chartMax) * 100;
                         
                         // Compute standard isToday indicators depending on activeTimeframe
@@ -1839,16 +1880,16 @@ export default function Progress() {
                         } else if (activeTimeframe === 'week') {
                           isToday = getWeekIndexInMonth(new Date().toISOString()) === idx;
                         } else {
-                          isToday = idx === 11;
+                          isToday = actualIdx === currentMonthIdx;
                         }
 
-                        const isBest = bestDayIndex === idx;
+                        const isBest = bestDayIndex === actualIdx;
                         const isSelected = selectedColIndex === idx;
-                        const barWidth = activeTimeframe === 'day' ? 22 : activeTimeframe === 'week' ? 28 : 14;
+                        const barWidth = activeTimeframe === 'day' ? 22 : activeTimeframe === 'week' ? 28 : 26;
 
                         return (
                           <Pressable
-                            key={idx}
+                            key={`${activeTimeframe}-${actualIdx}`}
                             style={[
                               styles.chartCol,
                               selectedColIndex !== null && !isSelected && { opacity: 0.2 }
@@ -1859,7 +1900,7 @@ export default function Progress() {
                             {isSelected && (
                               <View style={styles.tooltipContainer}>
                                 <Text style={styles.tooltipText}>
-                                  {val.toLocaleString()}{activeMetric === 'volume' ? ' kg' : activeMetric === 'prs' ? ' PR' : activeMetric === 'sessions' ? ' b' : 'm'}
+                                  {val.toLocaleString()}{activeMetric === 'volume' ? ' kg' : activeMetric === 'prs' ? ' PR' : activeMetric === 'sessions' ? (language === 'vi' ? ' buổi' : ' sess') : (language === 'vi' ? 'p' : 'm')}
                                 </Text>
                               </View>
                             )}
@@ -1880,9 +1921,12 @@ export default function Progress() {
                             <Text 
                               numberOfLines={1}
                               ellipsizeMode="clip"
-                              style={[styles.dayLabel, isBest && styles.dayLabelActive]}
+                              style={[
+                                styles.dayLabel,
+                                (isBest || isToday) && styles.dayLabelActive,
+                              ]}
                             >
-                              {dayLabels[idx]}
+                              {displayLabels[idx]}
                             </Text>
                           </Pressable>
                         );
@@ -1896,6 +1940,8 @@ export default function Progress() {
                       pointerEvents="none"
                     />
                   </View>
+                    );
+                  })()}
 
                   {/* 3 Metric Boxes */}
                   <MetricBoxesContainer trigger={activeMetric}>
@@ -1908,6 +1954,9 @@ export default function Progress() {
                           {m.label}
                         </Text>
                         <Text 
+                          numberOfLines={2}
+                          adjustsFontSizeToFit
+                          minimumFontScale={0.82}
                           style={[
                             styles.metricBoxValue,
                             activeMetric === 'prs' && idx === 1 && { color: '#38BDF8' }
@@ -2481,6 +2530,56 @@ const styles = StyleSheet.create({
     marginBottom: Spacing.lg,
     zIndex: 1,
   },
+  monthHalfBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 14,
+  },
+  monthHalfTitleWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+  },
+  monthHalfDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: '#38BDF8',
+  },
+  monthHalfLabel: {
+    color: '#A1A1AA',
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  monthHalfToggle: {
+    flexDirection: 'row',
+    backgroundColor: '#0E0F13',
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+    padding: 2,
+    gap: 2,
+  },
+  monthHalfBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 8,
+  },
+  monthHalfBtnActive: {
+    backgroundColor: '#1E2028',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.14)',
+  },
+  monthHalfBtnText: {
+    color: '#8E8E93',
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  monthHalfBtnTextActive: {
+    color: '#FFFFFF',
+    fontWeight: '700',
+  },
   metricSubLabel: {
     color: '#8C877D', // warm gray
     fontSize: 11,
@@ -2491,10 +2590,11 @@ const styles = StyleSheet.create({
   },
   mainNumberText: {
     color: '#FFFFFF',
-    fontSize: 52,
-    fontWeight: '300',
-    letterSpacing: -1,
-    lineHeight: 60,
+    fontSize: 48,
+    fontWeight: '800',
+    fontVariant: ['tabular-nums'],
+    letterSpacing: -1.2,
+    lineHeight: 56,
   },
   trendText: {
     fontSize: 13,

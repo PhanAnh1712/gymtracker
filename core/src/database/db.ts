@@ -396,6 +396,10 @@ export async function getDatabase(): Promise<SQLite.SQLiteDatabase> {
   } catch (e) { /* Ignore if already exists */ }
 
   try {
+    await db.execAsync("ALTER TABLE user_profile ADD COLUMN unit TEXT DEFAULT 'kg'");
+  } catch (e) { /* Ignore if already exists */ }
+
+  try {
     await db.execAsync("UPDATE user_profile SET athlete_title = 'Tập Thể Hình' WHERE athlete_title = 'Hybrid Athlete' OR athlete_title IS NULL");
   } catch (e) { /* Ignore */ }
 

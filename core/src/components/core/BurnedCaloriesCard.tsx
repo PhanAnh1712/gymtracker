@@ -10,6 +10,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import Svg, { Circle, Defs, RadialGradient, Stop } from 'react-native-svg';
 import Animated, {
   Easing,
   runOnJS,
@@ -18,6 +19,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import * as Haptics from 'expo-haptics';
+import SegmentedControl from './SegmentedControl';
 import {
   ChevronLeft,
   ChevronRight,
@@ -39,8 +41,7 @@ import { toDateKey, type HourlyStepBucket, type PeriodStepEntry } from '@/hooks/
 const { height: SCREEN_HEIGHT } = Dimensions.get('window');
 const CUBIC_OUT = Easing.bezier(0.16, 1, 0.3, 1);
 const CUBIC_IN = Easing.bezier(0.32, 0, 0.67, 0);
-const SHEET_HEIGHT = Math.min(SCREEN_HEIGHT * 0.85, 675);
-const CHART_CARD_HEIGHT = 292;
+const SHEET_HEIGHT = Math.min(SCREEN_HEIGHT * 0.86, 690);
 const CHART_PLOT_HEIGHT = 228;
 
 type BurnTab = 'day' | 'month';
@@ -348,9 +349,43 @@ export default function BurnedCaloriesCard({
     [hourlyBuckets, computeActiveKcal]
   );
   const monthKcalMax = useMemo(
-    () => Math.max(250, ...liveSheetMonthDays.map((d) => d.totalKcal)),
+    () => Math.max(300, ...liveSheetMonthDays.map((d) => d.totalKcal)),
     [liveSheetMonthDays]
   );
+
+  // Monday-Sunday aligned calendar grid for Month tab
+  const monthCalendarCells = useMemo(() => {
+    if (activeTab !== 'month' || liveSheetMonthDays.length === 0) return [];
+    const firstParts = liveSheetMonthDays[0].dateKey.split('-').map(Number);
+    const year = firstParts[0];
+    const monthIndex = firstParts[1] - 1;
+    const firstDate = new Date(year, monthIndex, 1);
+    const startOffset = (firstDate.getDay() + 6) % 7; // Mon=0 .. Sun=6
+    const prevMonthLastDate = new Date(year, monthIndex, 0).getDate();
+
+    type CalCell =
+      | { kind: 'pad'; dayNum: number; key: string }
+      | { kind: 'day'; entry: BurnedDayEntry; idx: number; key: string };
+
+    const cells: CalCell[] = [];
+    for (let i = startOffset - 1; i >= 0; i--) {
+      const dNum = prevMonthLastDate - i;
+      cells.push({ kind: 'pad', dayNum: dNum, key: `prev-${dNum}` });
+    }
+    liveSheetMonthDays.forEach((entry, idx) => {
+      cells.push({ kind: 'day', entry, idx, key: entry.dateKey });
+    });
+    const trailing = (7 - (cells.length % 7)) % 7;
+    for (let i = 1; i <= trailing; i++) {
+      cells.push({ kind: 'pad', dayNum: i, key: `next-${i}` });
+    }
+    return cells;
+  }, [activeTab, liveSheetMonthDays]);
+
+  const calRingSize = 36;
+  const calStroke = 2.8;
+  const calRadius = (calRingSize - calStroke) / 2;
+  const calCircumference = 2 * Math.PI * calRadius;
 
   // Outer card proportion bar
   const monthMixTotal = Math.max(1, monthStepsKcal + monthWorkoutKcal);
@@ -491,14 +526,12 @@ export default function BurnedCaloriesCard({
       >
         <View style={styles.sheetOverlay}>
           <Animated.View
+            pointerEvents="none"
             style={[StyleSheet.absoluteFill, styles.backdropDim, animatedBackdropStyle]}
-          >
-            <Pressable style={StyleSheet.absoluteFill} onPress={closeSheet} />
-          </Animated.View>
+          />
+          <Pressable style={StyleSheet.absoluteFill} onPress={closeSheet} />
 
           <Animated.View style={[styles.sheetContainer, animatedSheetStyle]}>
-            <View style={styles.sheetDragHandle} />
-
             <View style={styles.sheetHeader}>
               <View style={styles.sheetTitleGroup}>
                 <Flame size={20} color="#FF6820" />
@@ -515,46 +548,19 @@ export default function BurnedCaloriesCard({
               </TouchableOpacity>
             </View>
 
-            {/* Sliding Pill Segmented Control */}
-            <View
-              style={styles.segmentContainer}
-              onLayout={(e) => setSegmentWidth(e.nativeEvent.layout.width)}
-            >
-              {tabSlotWidth > 0 && (
-                <Animated.View
-                  style={[
-                    styles.segmentSlidingPill,
-                    { width: tabSlotWidth },
-                    animatedPillStyle,
-                  ]}
-                />
-              )}
-              {(
-                [
-                  { id: 'day', label: isVi ? 'Trong ngày' : 'Today' },
-                  { id: 'month', label: isVi ? 'Trong tháng' : 'Month' },
-                ] as { id: BurnTab; label: string }[]
-              ).map((tab) => {
-                const active = activeTab === tab.id;
-                return (
-                  <TouchableOpacity
-                    key={tab.id}
-                    onPress={() => {
-                      if (tab.id === activeTab) return;
-                      if (Platform.OS !== 'web') Haptics.selectionAsync().catch(() => {});
-                      setSelectedIdx(null);
-                      setActiveTab(tab.id);
-                    }}
-                    style={styles.segmentBtn}
-                    activeOpacity={0.8}
-                  >
-                    <Text style={[styles.segmentText, active && styles.segmentTextActive]}>
-                      {tab.label}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
+            {/* Unified 60fps Sliding Pill Segmented Control */}
+            <SegmentedControl
+              style={{ marginBottom: 12 }}
+              value={activeTab}
+              onChange={(nextTab) => {
+                setSelectedIdx(null);
+                setActiveTab(nextTab);
+              }}
+              options={[
+                { id: 'day', label: isVi ? 'Trong ngày' : 'Today' },
+                { id: 'month', label: isVi ? 'Trong tháng' : 'Month' },
+              ]}
+            />
 
             <ScrollView
               showsVerticalScrollIndicator={false}
@@ -762,8 +768,8 @@ export default function BurnedCaloriesCard({
                       </View>
                     </View>
                   ) : (
-                    /* Monthly Stacked Daily Bar Chart (1..N) */
-                    <View style={{ height: CHART_PLOT_HEIGHT, justifyContent: 'space-between' }}>
+                    /* Monthly Calendar Progress Ring Grid (Monday - Sunday aligned) */
+                    <View>
                       <View style={styles.monthLegendBar}>
                         <View style={styles.mixLegendItem}>
                           <View style={[styles.mixDot, { backgroundColor: '#38BDF8' }]} />
@@ -774,86 +780,148 @@ export default function BurnedCaloriesCard({
                         <View style={styles.mixLegendItem}>
                           <View style={[styles.mixDot, { backgroundColor: '#FF6820' }]} />
                           <Text style={styles.monthLegendText}>
-                            {isVi ? 'Tập luyện' : 'Workouts'}
+                            {isVi ? 'Có tập luyện' : 'With workout'}
                           </Text>
                         </View>
                       </View>
 
-                      <View style={styles.monthBarsRow}>
-                        {liveSheetMonthDays.map((day, idx) => {
-                          const totalH =
-                            day.totalKcal > 0
-                              ? Math.max(6, Math.min(156, (day.totalKcal / monthKcalMax) * 156))
-                              : 3;
-                          const workoutH =
-                            day.totalKcal > 0 && day.workoutKcal > 0
-                              ? Math.max(3, Math.round((day.workoutKcal / day.totalKcal) * totalH))
-                              : 0;
-                          const stepsH = Math.max(0, totalH - workoutH);
+                      <View style={styles.calendarWeekdaysRow}>
+                        {(isVi
+                          ? ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN']
+                          : ['M', 'T', 'W', 'T', 'F', 'S', 'S']
+                        ).map((wd, i) => (
+                          <Text key={`${wd}-${i}`} style={styles.calendarWeekdayLabel}>
+                            {wd}
+                          </Text>
+                        ))}
+                      </View>
+
+                      <View style={styles.calendarGrid}>
+                        {monthCalendarCells.map((cell) => {
+                          if (cell.kind === 'pad') {
+                            return (
+                              <View key={cell.key} style={styles.calendarDayCell}>
+                                <View style={styles.calendarPadCircle}>
+                                  <Text style={styles.calendarPadNum}>{cell.dayNum}</Text>
+                                </View>
+                              </View>
+                            );
+                          }
+
+                          const { entry, idx } = cell;
+                          const pct =
+                            entry.isFuture || entry.totalKcal <= 0
+                              ? 0
+                              : Math.max(0.14, Math.min(1, entry.totalKcal / monthKcalMax));
+                          const hasWorkout = !entry.isFuture && entry.workoutCount > 0;
                           const isSelected = selectedIdx === idx;
-                          const showLabel =
-                            day.dayNum === 1 ||
-                            day.dayNum % 5 === 0 ||
-                            day.dayNum === liveSheetMonthDays.length;
+                          const ringColor = hasWorkout
+                            ? '#FF6820'
+                            : entry.totalKcal > 0
+                              ? '#38BDF8'
+                              : 'transparent';
+                          const fillTint = isSelected
+                            ? '#FFFFFF'
+                            : entry.isToday
+                              ? 'rgba(255, 159, 10, 0.28)'
+                              : hasWorkout
+                                ? 'rgba(255, 104, 32, 0.14)'
+                                : entry.totalKcal > 0
+                                  ? 'rgba(56, 189, 248, 0.08)'
+                                  : 'transparent';
+                          const dashOffset = calCircumference * (1 - pct);
 
                           return (
                             <TouchableOpacity
-                              key={day.dateKey}
+                              key={cell.key}
                               activeOpacity={0.75}
-                              disabled={day.isFuture}
+                              disabled={entry.isFuture}
                               onPress={() => {
                                 if (Platform.OS !== 'web') Haptics.selectionAsync().catch(() => {});
                                 setSelectedIdx(isSelected ? null : idx);
                               }}
-                              style={styles.monthBarCol}
+                              style={styles.calendarDayCell}
                             >
-                              <View style={styles.monthBarTrack}>
-                                {day.isFuture ? (
-                                  <View
-                                    style={[
-                                      styles.monthBarEmpty,
-                                      { height: 3, backgroundColor: 'rgba(255,255,255,0.04)' },
-                                    ]}
+                              <View style={styles.calendarRingWrap}>
+                                <Svg width={calRingSize + 8} height={calRingSize + 8}>
+                                  {entry.isToday && !isSelected && (
+                                    <Defs>
+                                      <RadialGradient id="burnTodayGlow" cx="50%" cy="50%" r="50%">
+                                        <Stop
+                                          offset="0%"
+                                          stopColor={hasWorkout ? '#FF6820' : '#FF9F0A'}
+                                          stopOpacity="0.42"
+                                        />
+                                        <Stop
+                                          offset="68%"
+                                          stopColor={hasWorkout ? '#FF6820' : '#FF9F0A'}
+                                          stopOpacity="0.14"
+                                        />
+                                        <Stop
+                                          offset="100%"
+                                          stopColor={hasWorkout ? '#FF6820' : '#FF9F0A'}
+                                          stopOpacity="0"
+                                        />
+                                      </RadialGradient>
+                                    </Defs>
+                                  )}
+                                  {entry.isToday && !isSelected && (
+                                    <Circle
+                                      cx={(calRingSize + 8) / 2}
+                                      cy={(calRingSize + 8) / 2}
+                                      r={(calRingSize + 8) / 2}
+                                      fill="url(#burnTodayGlow)"
+                                    />
+                                  )}
+                                  <Circle
+                                    cx={(calRingSize + 8) / 2}
+                                    cy={(calRingSize + 8) / 2}
+                                    r={calRadius}
+                                    stroke={
+                                      entry.isFuture
+                                        ? 'rgba(255, 255, 255, 0.04)'
+                                        : entry.isToday && !isSelected
+                                          ? 'rgba(255, 255, 255, 0.36)'
+                                          : 'rgba(255, 255, 255, 0.1)'
+                                    }
+                                    strokeWidth={calStroke}
+                                    fill={
+                                      isSelected
+                                        ? '#FFFFFF'
+                                        : entry.isToday
+                                          ? 'rgba(255, 159, 10, 0.16)'
+                                          : fillTint
+                                    }
                                   />
-                                ) : day.totalKcal <= 0 ? (
-                                  <View style={[styles.monthBarEmpty, { height: 3 }]} />
-                                ) : (
-                                  <View
+                                  {pct > 0 && !isSelected && (
+                                    <Circle
+                                      cx={(calRingSize + 8) / 2}
+                                      cy={(calRingSize + 8) / 2}
+                                      r={calRadius}
+                                      stroke={ringColor}
+                                      strokeWidth={calStroke}
+                                      fill="none"
+                                      strokeDasharray={`${calCircumference} ${calCircumference}`}
+                                      strokeDashoffset={dashOffset}
+                                      strokeLinecap="round"
+                                      transform={`rotate(-90 ${(calRingSize + 8) / 2} ${(calRingSize + 8) / 2})`}
+                                    />
+                                  )}
+                                </Svg>
+                                <View style={styles.calendarNumCenter}>
+                                  <Text
                                     style={[
-                                      styles.monthStackedWrap,
-                                      isSelected && styles.monthStackedSelected,
+                                      styles.calendarDayNum,
+                                      entry.isFuture && styles.calendarDayNumFuture,
+                                      hasWorkout && !isSelected && styles.calendarDayNumWorkout,
+                                      entry.isToday && !isSelected && styles.calendarDayNumToday,
+                                      isSelected && styles.calendarDayNumSelected,
                                     ]}
                                   >
-                                    {workoutH > 0 && (
-                                      <View
-                                        style={{
-                                          width: '100%',
-                                          height: workoutH,
-                                          backgroundColor: isSelected ? '#FFFFFF' : '#FF6820',
-                                        }}
-                                      />
-                                    )}
-                                    {stepsH > 0 && (
-                                      <View
-                                        style={{
-                                          width: '100%',
-                                          height: stepsH,
-                                          backgroundColor: isSelected ? '#E4E4E7' : '#38BDF8',
-                                        }}
-                                      />
-                                    )}
-                                  </View>
-                                )}
+                                    {entry.dayNum}
+                                  </Text>
+                                </View>
                               </View>
-                              <Text
-                                style={[
-                                  styles.monthAxisTick,
-                                  day.isToday && { color: '#FFFFFF', fontWeight: '800' },
-                                  isSelected && { color: '#FF9F0A', fontWeight: '800' },
-                                ]}
-                              >
-                                {showLabel ? day.dayNum : ''}
-                              </Text>
                             </TouchableOpacity>
                           );
                         })}
@@ -1159,19 +1227,22 @@ const styles = StyleSheet.create({
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,
     paddingHorizontal: 18,
-    paddingTop: 12,
+    paddingTop: 20,
     paddingBottom: Platform.OS === 'ios' ? 24 : 16,
     height: SHEET_HEIGHT,
     borderTopWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.08)',
   },
+  sheetDragHandleArea: {
+    paddingTop: 6,
+    paddingBottom: 12,
+    alignItems: 'center',
+  },
   sheetDragHandle: {
-    width: 38,
+    width: 40,
     height: 4,
     borderRadius: 2,
-    backgroundColor: 'rgba(255, 255, 255, 0.2)',
-    alignSelf: 'center',
-    marginBottom: 12,
+    backgroundColor: 'rgba(255, 255, 255, 0.22)',
   },
   sheetHeader: {
     flexDirection: 'row',
@@ -1288,7 +1359,7 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   chartCard: {
-    height: CHART_CARD_HEIGHT,
+    minHeight: 280,
     justifyContent: 'space-between',
     backgroundColor: 'rgba(255, 255, 255, 0.03)',
     borderWidth: 1,
@@ -1368,54 +1439,101 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'flex-end',
     gap: 14,
+    marginBottom: 10,
   },
   monthLegendText: {
     color: '#A1A1AA',
     fontSize: 11,
     fontWeight: '600',
   },
-  monthBarsRow: {
+  calendarWeekdaysRow: {
     flexDirection: 'row',
-    alignItems: 'flex-end',
-    height: 186,
-    gap: 2,
+    marginBottom: 6,
   },
-  monthBarCol: {
+  calendarWeekdayLabel: {
     flex: 1,
-    alignItems: 'center',
-    justifyContent: 'flex-end',
-  },
-  monthBarTrack: {
-    width: '100%',
-    height: 160,
-    justifyContent: 'flex-end',
-    alignItems: 'center',
-  },
-  monthBarEmpty: {
-    width: '72%',
-    borderRadius: 2,
-    backgroundColor: 'rgba(255, 255, 255, 0.08)',
-  },
-  monthStackedWrap: {
-    width: '78%',
-    borderRadius: 3,
-    overflow: 'hidden',
-    justifyContent: 'flex-end',
-  },
-  monthStackedSelected: {
-    width: '92%',
-  },
-  monthAxisTick: {
+    textAlign: 'center',
     color: '#71717A',
-    fontSize: 9.5,
+    fontSize: 10.5,
+    fontWeight: '700',
+  },
+  calendarGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+  },
+  calendarDayCell: {
+    position: 'relative',
+    width: '14.2857%',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 5,
+  },
+  calendarPadCircle: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(255, 255, 255, 0.025)',
+  },
+  calendarPadNum: {
+    color: 'rgba(255, 255, 255, 0.18)',
+    fontSize: 11.5,
     fontWeight: '600',
-    marginTop: 5,
-    height: 14,
+  },
+  calendarRingWrap: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  calendarTodayHalo: {
+    shadowColor: '#FF9F0A',
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.75,
+    shadowRadius: 8,
+    elevation: 4,
+  },
+  calendarNumCenter: {
+    position: 'absolute',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  calendarDayNum: {
+    color: '#D4D4D8',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  calendarDayNumFuture: {
+    color: 'rgba(255, 255, 255, 0.24)',
+    fontWeight: '600',
+  },
+  calendarDayNumToday: {
+    color: '#FFFFFF',
+    fontWeight: '900',
+  },
+  calendarDayNumWorkout: {
+    color: '#FF9F0A',
+    fontWeight: '800',
+  },
+  calendarDayNumSelected: {
+    color: '#050506',
+    fontWeight: '900',
+  },
+  calendarTodayDot: {
+    position: 'absolute',
+    bottom: 0,
+    width: 4,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: '#FF9F0A',
   },
   chartHintFoot: {
     color: '#636366',
     fontSize: 11,
     textAlign: 'center',
+    marginTop: 8,
   },
   highlightsRow: {
     flexDirection: 'row',

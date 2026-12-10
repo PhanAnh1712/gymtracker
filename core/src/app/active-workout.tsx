@@ -74,7 +74,7 @@ import {
 } from 'lucide-react-native';
 import { useRestTimer } from '@/context/RestTimerContext';
 import { useLiveActivity } from '@/context/LiveActivityContext';
-import { SetInputRow, RestTimerWidget, PrimaryButton, SwapExerciseSheet, AddExerciseSheet, ScreenTransition, ActiveWorkoutSkeleton, ExerciseDetailSheet, PhotoViewerModal } from '@/components/core';
+import { SetInputRow, RestTimerWidget, PrimaryButton, SwapExerciseSheet, AddExerciseSheet, ScreenTransition, ActiveWorkoutSkeleton, ExerciseDetailSheet, PhotoViewerModal, EffortSlider } from '@/components/core';
 import { useLanguage } from '@/context/LanguageContext';
 import { getExerciseImage } from '@/constants/exerciseImages';
 import { getExerciseMedia } from '@/constants/exerciseMedia';
@@ -911,6 +911,7 @@ export default function ActiveWorkout() {
   const [newLevel, setNewLevel] = useState(1);
   const [photoUri, setPhotoUri] = useState<string | null>(null);
   const [notesText, setNotesText] = useState('');
+  const [fatigueRating, setFatigueRating] = useState<number>(8);
   const [totalVolume, setTotalVolume] = useState(0);
   const [totalSets, setTotalSets] = useState(0);
   const [totalReps, setTotalReps] = useState(0);
@@ -2054,6 +2055,34 @@ export default function ActiveWorkout() {
                 )}
               </Animated.View>
 
+              {/* Session Effort / RPE EffortSlider */}
+              <Animated.View entering={FadeInDown.duration(300).delay(210)} style={styles.notesSection}>
+                <EffortSlider
+                  overline={language === 'vi' ? 'ĐỘ NẶNG BUỔI TẬP (RPE)' : 'WORKOUT EFFORT (RPE)'}
+                  value={fatigueRating}
+                  onChange={async (val) => {
+                    setFatigueRating(val);
+                    if (sessionId) {
+                      try {
+                        const db = await getDatabase();
+                        await db.runAsync(
+                          'UPDATE workout_sessions SET fatigue_rating = ? WHERE id = ?',
+                          [val, sessionId]
+                        );
+                      } catch {
+                        // Ignore silent RPE save error
+                      }
+                    }
+                  }}
+                  steps={[
+                    { value: 6, label: language === 'vi' ? 'Nhẹ' : 'Light', displayValue: language === 'vi' ? 'Nhẹ · RPE 6' : 'Light · RPE 6' },
+                    { value: 7, label: language === 'vi' ? 'Vừa' : 'Moderate', displayValue: language === 'vi' ? 'Vừa · RPE 7' : 'Moderate · RPE 7' },
+                    { value: 8, label: language === 'vi' ? 'Nặng' : 'Hard', displayValue: language === 'vi' ? 'Nặng · RPE 8' : 'Hard · RPE 8' },
+                    { value: 10, label: language === 'vi' ? 'Tối đa' : 'Max', displayValue: language === 'vi' ? 'Tối đa · RPE 10' : 'Max · RPE 10' },
+                  ]}
+                />
+              </Animated.View>
+
               {/* Workout Notes Card */}
               <Animated.View entering={FadeInDown.duration(300).delay(220)} style={styles.notesSection}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: Spacing.sm }}>
@@ -2088,12 +2117,13 @@ export default function ActiveWorkout() {
                 <TouchableOpacity 
                   style={{ width: '100%', borderRadius: 9999, overflow: 'hidden' }}
                   onPress={() => {
-                    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-                    if (router.canGoBack()) {
-                      router.back();
-                    } else {
-                      router.navigate('/(tabs)');
+                    if (Platform.OS !== 'web') {
+                      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
                     }
+                    if (router.canDismiss()) {
+                      router.dismissAll();
+                    }
+                    router.replace('/(tabs)');
                   }}
                   activeOpacity={0.85}
                 >
@@ -2739,12 +2769,22 @@ export default function ActiveWorkout() {
             </View>
 
             <View style={styles.inputGroup}>
-              <Text style={styles.inputLabel}>{language === 'vi' ? 'Nghỉ (Giây)' : 'Rest (Secs)'}</Text>
-              <TextInput
-                style={styles.textInput}
-                value={editRest}
-                onChangeText={setEditRest}
-                keyboardType="numeric"
+              <EffortSlider
+                overline={language === 'vi' ? 'THỜI GIAN NGHỈ GIỮA HIỆP' : 'REST BETWEEN SETS'}
+                value={
+                  [45, 60, 90, 120, 180].reduce((prev, curr) => {
+                    const num = parseInt(editRest, 10) || 90;
+                    return Math.abs(curr - num) < Math.abs(prev - num) ? curr : prev;
+                  })
+                }
+                onChange={(val) => setEditRest(String(val))}
+                steps={[
+                  { value: 45, label: '45s', displayValue: '45 giây' },
+                  { value: 60, label: '60s', displayValue: '60 giây' },
+                  { value: 90, label: '90s', displayValue: '90 giây' },
+                  { value: 120, label: '120s', displayValue: '2 phút' },
+                  { value: 180, label: '180s', displayValue: '3 phút' },
+                ]}
               />
             </View>
 

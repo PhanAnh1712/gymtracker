@@ -60,6 +60,7 @@ import AnimatedReanimated, {
   withTiming,
   withSpring,
   Easing,
+  runOnJS,
 } from 'react-native-reanimated';
 import { InteractionManager } from '@/utils/interaction';
 import { Colors } from '@/constants/theme';
@@ -82,7 +83,7 @@ import {
 } from '@/database/db';
 import { analyzeBodyMetrics, type BodyAnalysisResult } from '@/utils/bodyAnalysis';
 import { persistWorkoutPhoto } from '@/utils/photoStorage';
-import { CoreCard, ScreenTransition, PhotoViewerModal } from '@/components/core';
+import { CoreCard, ScreenTransition, PhotoViewerModal, SegmentedControl } from '@/components/core';
 import XPBar from '@/components/core/XPBar';
 import { getLevelProgress } from '@/utils/levelSystem';
 import { useLanguage } from '@/context/LanguageContext';
@@ -207,6 +208,62 @@ export default function Profile() {
   const [isCalendarExpanded, setIsCalendarExpanded] = useState(false);
   const [isTitleModalVisible, setIsTitleModalVisible] = useState(false);
   const [customTitleInput, setCustomTitleInput] = useState('');
+  const [titleInputFocused, setTitleInputFocused] = useState(false);
+
+  const titleBackdropOpacity = useSharedValue(0);
+  const titleSheetTranslateY = useSharedValue(SCREEN_HEIGHT);
+
+  const animatedTitleBackdropStyle = useAnimatedStyle(() => ({
+    opacity: titleBackdropOpacity.value,
+  }));
+
+  const animatedTitleSheetStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: titleSheetTranslateY.value }],
+  }));
+
+  const openTitleModal = () => {
+    const rawTitle =
+      profile.athlete_title && profile.athlete_title !== 'Hybrid Athlete'
+        ? profile.athlete_title
+        : 'Tập Thể Hình';
+    const isPreset = ATHLETE_TITLES.some(
+      (item) => item.id === rawTitle || item.label === rawTitle || item.enLabel === rawTitle
+    );
+    setCustomTitleInput(isPreset ? '' : rawTitle);
+    setTitleInputFocused(false);
+    setIsTitleModalVisible(true);
+    titleBackdropOpacity.value = 0;
+    titleSheetTranslateY.value = SCREEN_HEIGHT;
+    titleBackdropOpacity.value = withTiming(1, {
+      duration: 240,
+      easing: Easing.bezier(0.16, 1, 0.3, 1),
+    });
+    titleSheetTranslateY.value = withTiming(0, {
+      duration: 300,
+      easing: Easing.bezier(0.16, 1, 0.3, 1),
+    });
+  };
+
+  const closeTitleModal = () => {
+    Keyboard.dismiss();
+    setTitleInputFocused(false);
+    titleBackdropOpacity.value = withTiming(0, {
+      duration: 180,
+      easing: Easing.bezier(0.32, 0, 0.67, 0),
+    });
+    titleSheetTranslateY.value = withTiming(
+      SCREEN_HEIGHT,
+      {
+        duration: 210,
+        easing: Easing.bezier(0.32, 0, 0.67, 0),
+      },
+      (finished) => {
+        if (finished) {
+          runOnJS(setIsTitleModalVisible)(false);
+        }
+      }
+    );
+  };
   
   const contentOpacity = useSharedValue(1);
   const contentTranslateY = useSharedValue(0);
@@ -221,16 +278,19 @@ export default function Profile() {
     contentTranslateY.value = withTiming(0, { duration: 150 });
   };
 
-  const handleSelectTitle = async (title: string) => {
+  const handleSelectTitle = async (rawTitle: string) => {
+    const cleaned = rawTitle.trim();
+    if (!cleaned) return;
+    Keyboard.dismiss();
     try {
       if (Platform.OS !== 'web') {
-        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
       }
-      setProfile((prev) => ({ ...prev, athlete_title: title }));
-      await updateUserProfile({ athlete_title: title });
-      setIsTitleModalVisible(false);
+      setProfile((prev) => ({ ...prev, athlete_title: cleaned }));
+      await updateUserProfile({ athlete_title: cleaned });
+      closeTitleModal();
     } catch (e) {
-      console.error(e);
+      console.error('Failed to save athlete title:', e);
     }
   };
 
@@ -1039,7 +1099,7 @@ export default function Profile() {
                   <Text style={styles.profileName} numberOfLines={1}>{profile.name || 'Athlete'}</Text>
                   <TouchableOpacity
                     style={styles.profileRoleBadge}
-                    onPress={() => setIsTitleModalVisible(true)}
+                    onPress={openTitleModal}
                     activeOpacity={0.7}
                   >
                     <View style={styles.profileRoleDot} />
@@ -1754,71 +1814,131 @@ export default function Profile() {
       </Modal>
 
       {/* ============================================================ */}
-      {/* 7.5. Athlete Title Selection Sheet */}
+      {/* 7.5. Athlete Title Selection Sheet (60fps GPU + Keyboard Safe) */}
       {/* ============================================================ */}
       <Modal
         visible={isTitleModalVisible}
         transparent
-        animationType="fade"
-        onRequestClose={() => setIsTitleModalVisible(false)}
+        animationType="none"
+        statusBarTranslucent
+        onRequestClose={closeTitleModal}
       >
-        <View style={styles.sheetOverlay}>
-          <Pressable 
-            style={StyleSheet.absoluteFill} 
-            onPress={() => setIsTitleModalVisible(false)} 
-          />
-          <AnimatedReanimated.View 
-            entering={SlideInDown.springify().damping(28).stiffness(320).mass(0.6)} 
-            style={[styles.sheetContainer, { maxHeight: SCREEN_HEIGHT * 0.78 }]}
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          style={styles.titleModalRoot}
+        >
+          <AnimatedReanimated.View
+            style={[StyleSheet.absoluteFill, styles.titleModalBackdrop, animatedTitleBackdropStyle]}
+          >
+            <Pressable style={StyleSheet.absoluteFill} onPress={closeTitleModal} />
+          </AnimatedReanimated.View>
+
+          <AnimatedReanimated.View
+            style={[
+              styles.sheetContainer,
+              styles.titleSheetContainer,
+              animatedTitleSheetStyle,
+            ]}
           >
             <View style={styles.sheetDragHandle} />
-            
+
             <View style={styles.sheetHeader}>
               <View style={{ flex: 1, paddingRight: 12 }}>
                 <Text style={styles.sheetTitle}>
                   {language === 'vi' ? 'Danh Hiệu Rèn Luyện' : 'Training Title'}
                 </Text>
                 <Text style={styles.sheetSub}>
-                  {language === 'vi' ? 'Chọn định hướng tập luyện của bạn' : 'Select your training focus'}
+                  {language === 'vi'
+                    ? 'Tự nhập danh hiệu riêng hoặc chọn nhanh bên dưới'
+                    : 'Enter a custom title or pick a preset below'}
                 </Text>
               </View>
-              <TouchableOpacity onPress={() => setIsTitleModalVisible(false)} style={styles.sheetCloseBtn} activeOpacity={0.7}>
-                <X size={18} color="#A1A1AA" />
+              <TouchableOpacity
+                onPress={closeTitleModal}
+                style={styles.sheetCloseBtn}
+                activeOpacity={0.7}
+              >
+                <X size={18} color="#FFFFFF" />
               </TouchableOpacity>
             </View>
 
-            <ScrollView 
-              showsVerticalScrollIndicator={false} 
-              contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 30 }}
-              keyboardShouldPersistTaps="handled"
-            >
-              {/* Custom Title Input */}
-              <View style={styles.customTitleInputBox}>
+            {/* Pinned Custom Title Input Section */}
+            <View style={styles.customTitleSection}>
+              <View style={styles.customTitleLabelRow}>
+                <Text style={styles.customTitleSectionLabel}>
+                  {language === 'vi' ? 'DANH HIỆU TỰ NHẬP' : 'CUSTOM TITLE'}
+                </Text>
+                <Text style={styles.customTitleCharCount}>
+                  {customTitleInput.length}/28
+                </Text>
+              </View>
+              <View
+                style={[
+                  styles.customTitleInputBox,
+                  titleInputFocused && styles.customTitleInputBoxFocused,
+                ]}
+              >
                 <TextInput
                   style={styles.customTitleInput}
-                  placeholder={language === 'vi' ? 'Hoặc nhập danh hiệu riêng của bạn...' : 'Or enter custom title...'}
-                  placeholderTextColor="rgba(255, 255, 255, 0.3)"
+                  placeholder={
+                    language === 'vi'
+                      ? 'VD: Chiến binh phòng tập, Hybrid...'
+                      : 'e.g. Iron Athlete, Hybrid...'
+                  }
+                  placeholderTextColor="rgba(255, 255, 255, 0.32)"
                   value={customTitleInput}
                   onChangeText={setCustomTitleInput}
-                  maxLength={30}
+                  onFocus={() => setTitleInputFocused(true)}
+                  onBlur={() => setTitleInputFocused(false)}
+                  maxLength={28}
+                  returnKeyType="done"
+                  blurOnSubmit
+                  onSubmitEditing={() => {
+                    if (customTitleInput.trim().length > 0) {
+                      handleSelectTitle(customTitleInput);
+                    }
+                  }}
                 />
-                {customTitleInput.trim().length > 0 && (
-                  <TouchableOpacity 
-                    style={styles.customTitleSaveBtn}
-                    onPress={() => {
-                      handleSelectTitle(customTitleInput.trim());
-                      setCustomTitleInput('');
-                    }}
+                <TouchableOpacity
+                  style={[
+                    styles.customTitleSaveBtn,
+                    customTitleInput.trim().length === 0 && styles.customTitleSaveBtnDisabled,
+                  ]}
+                  disabled={customTitleInput.trim().length === 0}
+                  onPress={() => handleSelectTitle(customTitleInput)}
+                  activeOpacity={0.8}
+                >
+                  <Text
+                    style={[
+                      styles.customTitleSaveText,
+                      customTitleInput.trim().length === 0 && styles.customTitleSaveTextDisabled,
+                    ]}
                   >
-                    <Check size={14} color="#050505" strokeWidth={3} />
-                  </TouchableOpacity>
-                )}
+                    {language === 'vi' ? 'Lưu' : 'Save'}
+                  </Text>
+                </TouchableOpacity>
               </View>
+            </View>
 
-              {/* Presets */}
+            <ScrollView
+              style={{ flexShrink: 1 }}
+              showsVerticalScrollIndicator={false}
+              contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 24 }}
+              keyboardShouldPersistTaps="handled"
+            >
+              <Text style={styles.presetSectionLabel}>
+                {language === 'vi' ? 'GỢI Ý PHỔ BIẾN' : 'POPULAR PRESETS'}
+              </Text>
+
               {ATHLETE_TITLES.map((item) => {
-                const currentTitle = profile.athlete_title && profile.athlete_title !== 'Hybrid Athlete' ? profile.athlete_title : 'Tập Thể Hình';
-                const isCurrent = currentTitle === item.id;
+                const currentTitle =
+                  profile.athlete_title && profile.athlete_title !== 'Hybrid Athlete'
+                    ? profile.athlete_title
+                    : 'Tập Thể Hình';
+                const isCurrent =
+                  currentTitle === item.id ||
+                  currentTitle === item.label ||
+                  currentTitle === item.enLabel;
                 return (
                   <TouchableOpacity
                     key={item.id}
@@ -1826,47 +1946,83 @@ export default function Profile() {
                       styles.titleOptionRow,
                       isCurrent && styles.titleOptionRowActive,
                     ]}
-                    onPress={() => handleSelectTitle(item.id)}
-                    activeOpacity={0.7}
+                    onPress={() => handleSelectTitle(language === 'vi' ? item.id : item.enLabel)}
+                    activeOpacity={0.75}
                   >
                     <View style={{ flex: 1, paddingRight: 10 }}>
-                      <Text style={[styles.titleOptionName, isCurrent && styles.titleOptionNameActive]}>
-                        {language === 'vi' ? item.label : (item.enLabel || item.label)}
+                      <Text
+                        style={[
+                          styles.titleOptionName,
+                          isCurrent && styles.titleOptionNameActive,
+                        ]}
+                      >
+                        {language === 'vi' ? item.label : item.enLabel || item.label}
                       </Text>
                       <Text style={styles.titleOptionDesc}>
-                        {language === 'vi' ? item.desc : (item.enDesc || item.desc)}
+                        {language === 'vi' ? item.desc : item.enDesc || item.desc}
                       </Text>
                     </View>
-                    <View style={[styles.titleRadioCircle, isCurrent && styles.titleRadioCircleActive]}>
-                      {isCurrent && <Check size={12} color="#050505" strokeWidth={3.5} />}
+                    <View
+                      style={[
+                        styles.titleRadioCircle,
+                        isCurrent && styles.titleRadioCircleActive,
+                      ]}
+                    >
+                      {isCurrent && <Check size={12} color="#050506" strokeWidth={3.5} />}
                     </View>
                   </TouchableOpacity>
                 );
               })}
             </ScrollView>
           </AnimatedReanimated.View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* ============================================================ */}
       {/* 8. Streak Info Modal */}
       {/* ============================================================ */}
       <Modal visible={isStreakModalVisible} transparent animationType="fade" onRequestClose={() => setIsStreakModalVisible(false)}>
-        <View style={styles.modalOverlayCenter}>
-          <View style={styles.streakModalContent}>
+        <TouchableOpacity
+          style={styles.modalOverlayCenter}
+          activeOpacity={1}
+          onPress={() => setIsStreakModalVisible(false)}
+        >
+          <TouchableOpacity activeOpacity={1} style={styles.streakModalContent}>
             <View style={styles.streakModalHeader}>
-              <Flame size={44} color="#FF6820" fill="#FF6820" />
-              <Text style={styles.streakModalTitle}>Hành Trình Streak</Text>
-              <Text style={styles.streakModalNumber}>{profile.streak} ngày tập luyện liên tục</Text>
+              <View style={{
+                width: 64,
+                height: 64,
+                borderRadius: 32,
+                backgroundColor: 'rgba(255, 104, 32, 0.14)',
+                borderWidth: 1,
+                borderColor: 'rgba(255, 159, 10, 0.28)',
+                justifyContent: 'center',
+                alignItems: 'center',
+                marginBottom: 8,
+              }}>
+                <Flame size={34} color="#FF9F0A" fill="#FF6820" />
+              </View>
+              <Text style={styles.streakModalTitle}>
+                {language === 'vi' ? 'Chuỗi Tập Luyện' : 'Training Streak'}
+              </Text>
+              <Text style={styles.streakModalNumber}>
+                {language === 'vi'
+                  ? `${profile.streak} ngày tập luyện liên tiếp`
+                  : `${profile.streak} consecutive training days`}
+              </Text>
             </View>
             <Text style={styles.streakModalText}>
-              Chuỗi Streak ghi nhận số ngày bạn kiên trì rèn luyện liên tục. Để duy trì chuỗi, hãy hoàn thành ít nhất 1 buổi tập cách nhau không quá 72 giờ!
+              {language === 'vi'
+                ? 'Chuỗi tập ghi nhận số ngày bạn kiên trì rèn luyện liên tục. Hãy hoàn thành ít nhất 1 buổi tập trong vòng 72 giờ để giữ vững ngọn lửa kỷ luật.'
+                : 'Your streak tracks consecutive training discipline. Complete at least 1 workout within 72 hours to keep the flame alive.'}
             </Text>
-            <TouchableOpacity style={styles.modalCloseButton} onPress={() => setIsStreakModalVisible(false)}>
-              <Text style={styles.modalCloseButtonText}>Đồng Ý</Text>
+            <TouchableOpacity style={styles.modalCloseButton} onPress={() => setIsStreakModalVisible(false)} activeOpacity={0.85}>
+              <Text style={styles.modalCloseButtonText}>
+                {language === 'vi' ? 'Đã hiểu' : 'Got it'}
+              </Text>
             </TouchableOpacity>
-          </View>
-        </View>
+          </TouchableOpacity>
+        </TouchableOpacity>
       </Modal>
 
       {/* ============================================================ */}
@@ -1960,94 +2116,20 @@ export default function Profile() {
                 </View>
               </View>
 
-              {/* Single-Tier 3-Tab Navigation with Sliding Active Pill (matching plan.tsx) */}
-              <View style={styles.modalSegmentContainer}>
-                <AnimatedReanimated.View style={[styles.modalSlidingPill, modalSlidingPillStyle]} />
-
-                <TouchableOpacity
-                  style={styles.modalSegmentBtn}
-                  onLayout={(e) => {
-                    const { x, width } = e.nativeEvent.layout;
-                    setModalTabLayouts((prev) => {
-                      if (prev[0]?.x === x && prev[0]?.width === width) return prev;
-                      const next = [...prev];
-                      next[0] = { x, width };
-                      return next;
-                    });
-                  }}
-                  onPress={() => {
-                    Keyboard.dismiss();
-                    if (Platform.OS !== 'web') {
-                      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-                    }
-                    setMeasurementActiveTab('input');
-                  }}
-                  activeOpacity={0.8}
-                >
-                  <Text
-                    style={[styles.modalSegmentBtnText, measurementActiveTab === 'input' && styles.modalSegmentBtnTextActive]}
-                    numberOfLines={1}
-                  >
-                    {language === 'vi' ? 'Cập Nhật' : 'Input'}
-                  </Text>
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  style={styles.modalSegmentBtn}
-                  onLayout={(e) => {
-                    const { x, width } = e.nativeEvent.layout;
-                    setModalTabLayouts((prev) => {
-                      if (prev[1]?.x === x && prev[1]?.width === width) return prev;
-                      const next = [...prev];
-                      next[1] = { x, width };
-                      return next;
-                    });
-                  }}
-                  onPress={() => {
-                    Keyboard.dismiss();
-                    if (Platform.OS !== 'web') {
-                      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-                    }
-                    setMeasurementActiveTab('analysis');
-                  }}
-                  activeOpacity={0.8}
-                >
-                  <Text
-                    style={[styles.modalSegmentBtnText, measurementActiveTab === 'analysis' && styles.modalSegmentBtnTextActive]}
-                    numberOfLines={1}
-                  >
-                    {language === 'vi' ? 'Phân Tích' : 'Analysis'}
-                  </Text>
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  style={styles.modalSegmentBtn}
-                  onLayout={(e) => {
-                    const { x, width } = e.nativeEvent.layout;
-                    setModalTabLayouts((prev) => {
-                      if (prev[2]?.x === x && prev[2]?.width === width) return prev;
-                      const next = [...prev];
-                      next[2] = { x, width };
-                      return next;
-                    });
-                  }}
-                  onPress={() => {
-                    Keyboard.dismiss();
-                    if (Platform.OS !== 'web') {
-                      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-                    }
-                    setMeasurementActiveTab('history');
-                  }}
-                  activeOpacity={0.8}
-                >
-                  <Text
-                    style={[styles.modalSegmentBtnText, measurementActiveTab === 'history' && styles.modalSegmentBtnTextActive]}
-                    numberOfLines={1}
-                  >
-                    {language === 'vi' ? 'Lịch Sử' : 'History'}
-                  </Text>
-                </TouchableOpacity>
-              </View>
+              {/* Unified 60fps Sliding Pill Navigation */}
+              <SegmentedControl
+                style={{ marginBottom: 14 }}
+                value={measurementActiveTab}
+                onChange={(nextTab) => {
+                  Keyboard.dismiss();
+                  setMeasurementActiveTab(nextTab);
+                }}
+                options={[
+                  { id: 'input', label: language === 'vi' ? 'Cập Nhật' : 'Input' },
+                  { id: 'analysis', label: language === 'vi' ? 'Phân Tích' : 'Analysis' },
+                  { id: 'history', label: language === 'vi' ? 'Lịch Sử' : 'History' },
+                ]}
+              />
 
               <ScrollView
                 style={{ flex: 1 }}
@@ -3443,8 +3525,8 @@ const styles = StyleSheet.create({
     padding: Spacing.lg,
   },
   streakModalContent: {
-    width: '85%',
-    backgroundColor: '#111111',
+    width: '86%',
+    backgroundColor: '#111216',
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.08)',
     borderRadius: 24,
@@ -3453,18 +3535,19 @@ const styles = StyleSheet.create({
   },
   streakModalHeader: {
     alignItems: 'center',
-    marginBottom: 16,
+    marginBottom: 14,
   },
   streakModalTitle: {
     color: '#FFFFFF',
-    fontSize: FontSize.md + 1,
-    fontWeight: FontWeight.bold,
-    marginTop: 8,
+    fontSize: 18,
+    fontWeight: '800',
+    marginTop: 4,
+    letterSpacing: -0.2,
   },
   streakModalNumber: {
-    color: Colors.gold,
-    fontSize: FontSize.sm,
-    fontWeight: 'bold',
+    color: '#FF9F0A',
+    fontSize: 13,
+    fontWeight: '700',
     marginTop: 4,
     textAlign: 'center',
   },
@@ -3530,6 +3613,39 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  titleModalRoot: {
+    flex: 1,
+    justifyContent: 'flex-end',
+    paddingTop: Platform.OS === 'ios' ? 68 : 36,
+  },
+  titleSheetContainer: {
+    flexShrink: 1,
+    maxHeight: '100%',
+  },
+  titleModalBackdrop: {
+    backgroundColor: 'rgba(0, 0, 0, 0.72)',
+  },
+  customTitleSection: {
+    paddingHorizontal: 20,
+    marginBottom: 14,
+  },
+  customTitleLabelRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 6,
+  },
+  customTitleSectionLabel: {
+    color: '#71717A',
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 0.9,
+  },
+  customTitleCharCount: {
+    color: '#636366',
+    fontSize: 10.5,
+    fontWeight: '600',
+  },
   customTitleInputBox: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -3537,23 +3653,46 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.1)',
-    paddingHorizontal: 12,
-    height: 44,
-    marginBottom: 14,
+    paddingLeft: 14,
+    paddingRight: 6,
+    height: 48,
+    gap: 8,
+  },
+  customTitleInputBoxFocused: {
+    borderColor: 'rgba(255, 255, 255, 0.35)',
+    backgroundColor: 'rgba(255, 255, 255, 0.07)',
   },
   customTitleInput: {
     flex: 1,
     color: '#FFFFFF',
-    fontSize: 13,
+    fontSize: 14,
     fontWeight: '600',
   },
   customTitleSaveBtn: {
-    backgroundColor: '#00F5D4',
-    width: 28,
-    height: 28,
-    borderRadius: 14,
+    backgroundColor: '#FFFFFF',
+    paddingHorizontal: 14,
+    height: 36,
+    borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  customTitleSaveBtnDisabled: {
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+  },
+  customTitleSaveText: {
+    color: '#050506',
+    fontSize: 12.5,
+    fontWeight: '800',
+  },
+  customTitleSaveTextDisabled: {
+    color: 'rgba(255, 255, 255, 0.3)',
+  },
+  presetSectionLabel: {
+    color: '#71717A',
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 0.9,
+    marginBottom: 8,
   },
   titleOptionRow: {
     flexDirection: 'row',
@@ -3568,17 +3707,18 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   titleOptionRowActive: {
-    backgroundColor: 'rgba(255, 255, 255, 0.08)',
-    borderColor: 'rgba(255, 255, 255, 0.25)',
+    backgroundColor: 'rgba(255, 255, 255, 0.09)',
+    borderColor: 'rgba(255, 255, 255, 0.28)',
   },
   titleOptionName: {
-    color: '#FFFFFF',
+    color: '#E4E4E7',
     fontSize: 14,
     fontWeight: '700',
     marginBottom: 2,
   },
   titleOptionNameActive: {
-    color: '#00F5D4',
+    color: '#FFFFFF',
+    fontWeight: '800',
   },
   titleOptionDesc: {
     color: '#8E8E93',
@@ -3595,8 +3735,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   titleRadioCircleActive: {
-    backgroundColor: '#00F5D4',
-    borderColor: '#00F5D4',
+    backgroundColor: '#FFFFFF',
+    borderColor: '#FFFFFF',
   },
   sheetOptionRow: {
     flexDirection: 'row',

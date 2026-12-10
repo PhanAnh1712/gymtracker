@@ -42,7 +42,7 @@ import {
   type RoutineExercise,
   type Exercise,
 } from '@/database/db';
-import { CoreCard, PrimaryButton, ScreenTransition, SwipeableRow, SwapExerciseSheet, PopUpItem, AddExerciseSheet, ExerciseDetailSheet, SuccessToast, AddRoutineSkeleton } from '@/components/core';
+import { CoreCard, PrimaryButton, ScreenTransition, SwipeableRow, SwapExerciseSheet, PopUpItem, AddExerciseSheet, ExerciseDetailSheet, SuccessToast, AddRoutineSkeleton, SegmentedControl } from '@/components/core';
 import { useLanguage } from '@/context/LanguageContext';
 import { Image as ExpoImage } from 'expo-image';
 import { getExerciseMedia } from '@/constants/exerciseMedia';
@@ -787,11 +787,13 @@ export default function Plan() {
 
   useFocusEffect(
     React.useCallback(() => {
-      // Reset animations
-      contentOpacity.value = 0;
-      contentTranslateY.value = 12;
-      setDataReady(false);
-      
+      if (isFirstLoad.current) {
+        isFirstLoad.current = false;
+        contentOpacity.value = 0;
+        contentTranslateY.value = 12;
+        setDataReady(false);
+      }
+
       const task = InteractionManager.runAfterInteractions(() => {
         loadPlanData();
       });
@@ -991,91 +993,17 @@ export default function Plan() {
           </View>
         </View>
 
-        {/* Single-Tier 3-Tab Navigation with Sliding Active Pill */}
-        <View style={styles.segmentContainer}>
-          <Animated.View style={[styles.slidingPill, slidingPillStyle]} />
-
-          <TouchableOpacity
-            style={styles.segmentBtn}
-            onLayout={(e) => {
-              const { x, width } = e.nativeEvent.layout;
-              setTabLayouts((prev) => {
-                if (prev[0]?.x === x && prev[0]?.width === width) return prev;
-                const next = [...prev];
-                next[0] = { x, width };
-                return next;
-              });
-            }}
-            onPress={() => {
-              if (Platform.OS !== 'web') {
-                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-              }
-              setMainTab('weekly');
-            }}
-            activeOpacity={0.8}
-          >
-            <Text 
-              style={[styles.segmentBtnText, mainTab === 'weekly' && styles.segmentBtnTextActive]}
-              numberOfLines={1}
-            >
-              {language === 'vi' ? 'Lịch Tuần' : 'Weekly'}
-            </Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={styles.segmentBtn}
-            onLayout={(e) => {
-              const { x, width } = e.nativeEvent.layout;
-              setTabLayouts((prev) => {
-                if (prev[1]?.x === x && prev[1]?.width === width) return prev;
-                const next = [...prev];
-                next[1] = { x, width };
-                return next;
-              });
-            }}
-            onPress={() => {
-              if (Platform.OS !== 'web') {
-                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-              }
-              setMainTab('templates');
-            }}
-            activeOpacity={0.8}
-          >
-            <Text 
-              style={[styles.segmentBtnText, mainTab === 'templates' && styles.segmentBtnTextActive]}
-              numberOfLines={1}
-            >
-              {language === 'vi' ? 'Đề Xuất' : 'Curated'}
-            </Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={styles.segmentBtn}
-            onLayout={(e) => {
-              const { x, width } = e.nativeEvent.layout;
-              setTabLayouts((prev) => {
-                if (prev[2]?.x === x && prev[2]?.width === width) return prev;
-                const next = [...prev];
-                next[2] = { x, width };
-                return next;
-              });
-            }}
-            onPress={() => {
-              if (Platform.OS !== 'web') {
-                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-              }
-              setMainTab('exercises');
-            }}
-            activeOpacity={0.8}
-          >
-            <Text 
-              style={[styles.segmentBtnText, mainTab === 'exercises' && styles.segmentBtnTextActive]}
-              numberOfLines={1}
-            >
-              {language === 'vi' ? 'Thư Viện' : 'Exercises'}
-            </Text>
-          </TouchableOpacity>
-        </View>
+        {/* Unified 60fps Sliding Pill Navigation */}
+        <SegmentedControl
+          style={{ marginHorizontal: Spacing.lg, marginBottom: Spacing.md }}
+          value={mainTab}
+          onChange={setMainTab}
+          options={[
+            { id: 'weekly', label: language === 'vi' ? 'Lịch Tuần' : 'Weekly' },
+            { id: 'templates', label: language === 'vi' ? 'Đề Xuất' : 'Curated' },
+            { id: 'exercises', label: language === 'vi' ? 'Thư Viện' : 'Exercises' },
+          ]}
+        />
 
         {/* Slim Vertical Pill Calendar Strip (T2 -> CN) */}
         {mainTab === 'weekly' && (

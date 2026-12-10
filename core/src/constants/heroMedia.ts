@@ -39,14 +39,16 @@ export type HeroCategory = 'rest' | 'push' | 'pull' | 'legs' | 'upper_full';
 export function detectRoutineCategory(
   name: string = '',
   desc: string = '',
-  isRest: boolean = false
+  isRest: boolean = false,
+  targetMuscles: string[] = []
 ): HeroCategory {
   if (isRest) return 'rest';
 
   const title = name.toLowerCase();
   const text = `${name} ${desc}`.toLowerCase();
 
-  if (/(rest|nghỉ|phục hồi|recovery)/.test(title) || /(rest|nghỉ|phục hồi|recovery)/.test(text)) {
+  // Only check title for rest keywords so descriptions mentioning "nghỉ 90s" don't misclassify workout days
+  if (/(rest|nghỉ|phục hồi|recovery)/.test(title)) {
     return 'rest';
   }
   if (/(upper|thân trên|full body|toàn thân)/.test(title)) {
@@ -70,6 +72,15 @@ export function detectRoutineCategory(
   if (/(leg|chân|đùi|mông|squat|quad|hamstring|glute|calf|bắp chân|cardio|core|bụng)/.test(text)) {
     return 'legs';
   }
+
+  // Fallback to actual targeted muscles if routine has a generic name (e.g. "Day 1")
+  if (targetMuscles.length > 0) {
+    const mText = targetMuscles.join(' ').toLowerCase();
+    if (/(back|lat|bicep|trap|forearm|rear delt|lưng|xô|tay trước)/.test(mText)) return 'pull';
+    if (/(chest|pec|shoulder|delt|tricep|ngực|vai|tay sau)/.test(mText)) return 'push';
+    if (/(leg|quad|hamstring|glute|calf|calves|chân|đùi|mông)/.test(mText)) return 'legs';
+  }
+
   return 'upper_full';
 }
 
@@ -98,8 +109,9 @@ export function getHeroImageForRoutine(
   desc: string,
   isRest: boolean,
   dayIndex: number,
-  seed: number = 0
+  seed: number = 0,
+  targetMuscles: string[] = []
 ) {
-  const category = detectRoutineCategory(name, desc, isRest);
+  const category = detectRoutineCategory(name, desc, isRest, targetMuscles);
   return getHeroImageByCategory(category, dayIndex, seed);
 }

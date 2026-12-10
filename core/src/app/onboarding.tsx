@@ -50,7 +50,7 @@ import {
 } from '@/utils/onboardingGenerator';
 
 import PrimaryButton from '@/components/core/PrimaryButton';
-import { RulerPicker } from '@/components/core';
+import { RulerPicker, EffortSlider } from '@/components/core';
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
 
@@ -889,34 +889,18 @@ export default function Onboarding() {
                   </Text>
                 )}
 
-                <Text style={[styles.inputLabel, { marginTop: 18 }]}>THỜI LƯỢNG MỖI BUỔI</Text>
-                <View style={{ flexDirection: 'row', gap: 8 }}>
-                  {[
-                    { min: 30, sub: '3–4 bài' },
-                    { min: 45, sub: '4–5 bài' },
-                    { min: 60, sub: '5–6 bài' },
-                    { min: 75, sub: '6–7 bài' },
-                  ].map((item) => {
-                    const active = durationMinutes === item.min;
-                    return (
-                      <TouchableOpacity
-                        key={item.min}
-                        style={[styles.durationPill, active && styles.freqPillSelected]}
-                        onPress={() => {
-                          if (Platform.OS !== 'web') Haptics.selectionAsync().catch(() => {});
-                          setDurationMinutes(item.min);
-                        }}
-                        activeOpacity={0.8}
-                      >
-                        <Text style={[styles.durationMainText, active && styles.freqPillTextSelected]}>
-                          {item.min}p
-                        </Text>
-                        <Text style={[styles.durationSubText, active && { color: '#27272A' }]}>
-                          {item.sub}
-                        </Text>
-                      </TouchableOpacity>
-                    );
-                  })}
+                <View style={{ marginTop: 18 }}>
+                  <EffortSlider
+                    overline="THỜI LƯỢNG MỖI BUỔI"
+                    value={durationMinutes}
+                    onChange={setDurationMinutes}
+                    steps={[
+                      { value: 30, label: '30p', displayValue: '30 phút · 3–4 bài' },
+                      { value: 45, label: '45p', displayValue: '45 phút · 4–5 bài' },
+                      { value: 60, label: '60p', displayValue: '60 phút · 5–6 bài' },
+                      { value: 75, label: '75p', displayValue: '75 phút · 6–7 bài' },
+                    ]}
+                  />
                 </View>
               </View>
             </ScrollView>

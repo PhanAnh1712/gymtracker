@@ -11,7 +11,7 @@ import {
   ActivityIndicator,
   Dimensions,
 } from 'react-native';
-import Svg, { Circle } from 'react-native-svg';
+import Svg, { Circle, Defs, RadialGradient, Stop } from 'react-native-svg';
 import Animated, {
   useSharedValue,
   useAnimatedStyle,
@@ -20,6 +20,7 @@ import Animated, {
   runOnJS,
 } from 'react-native-reanimated';
 import * as Haptics from 'expo-haptics';
+import SegmentedControl from './SegmentedControl';
 import {
   Footprints,
   Flame,
@@ -313,9 +314,6 @@ export default function DailyStepsCard({
 
   const handleSwitchTab = (tab: PeriodTab) => {
     if (tab === activeTab) return;
-    if (Platform.OS !== 'web') {
-      Haptics.selectionAsync().catch(() => {});
-    }
     setSelectedIdx(null);
     setActiveTab(tab);
   };
@@ -360,8 +358,8 @@ export default function DailyStepsCard({
     (activeTab === 'month' && monthOffset < 0);
 
   // Mini SVG Ring constants for Month calendar
-  const calRingSize = 36;
-  const calStroke = 2.8;
+  const calRingSize = 34;
+  const calStroke = 2.6;
   const calRadius = (calRingSize - calStroke) / 2;
   const calCircumference = 2 * Math.PI * calRadius;
 
@@ -459,9 +457,6 @@ export default function DailyStepsCard({
                   <Text style={styles.subMetricText}>~{activeKcal} kcal</Text>
                 </View>
               </View>
-              <Text style={styles.tapHintText}>
-                {isVi ? 'Chạm để xem biểu đồ Ngày · Tuần · Tháng' : 'Tap for Day · Week · Month trends'}
-              </Text>
             </View>
           </View>
         ) : status === 'can_ask' || status === 'denied' ? (
@@ -518,13 +513,13 @@ export default function DailyStepsCard({
         onRequestClose={closeSheet}
       >
         <View style={styles.sheetOverlay}>
-          <Animated.View style={[StyleSheet.absoluteFill, styles.backdropDim, animatedBackdropStyle]}>
-            <Pressable style={StyleSheet.absoluteFill} onPress={closeSheet} />
-          </Animated.View>
+          <Animated.View
+            pointerEvents="none"
+            style={[StyleSheet.absoluteFill, styles.backdropDim, animatedBackdropStyle]}
+          />
+          <Pressable style={StyleSheet.absoluteFill} onPress={closeSheet} />
 
           <Animated.View style={[styles.sheetContainer, animatedSheetStyle]}>
-            <View style={styles.sheetDragHandle} />
-
             {/* Clean Header (No Reload Icon, No Subtitle) */}
             <View style={styles.sheetHeader}>
               <Text style={styles.sheetTitle}>
@@ -539,42 +534,17 @@ export default function DailyStepsCard({
               </TouchableOpacity>
             </View>
 
-            {/* Sliding Pill Segmented Control (transform-only 60fps) */}
-            <View
-              style={styles.segmentContainer}
-              onLayout={(e) => setSegmentWidth(e.nativeEvent.layout.width)}
-            >
-              {tabSlotWidth > 0 && (
-                <Animated.View
-                  style={[
-                    styles.segmentSlidingPill,
-                    { width: tabSlotWidth },
-                    animatedPillStyle,
-                  ]}
-                />
-              )}
-              {(
-                [
-                  { id: 'day', label: isVi ? 'Ngày' : 'Day' },
-                  { id: 'week', label: isVi ? 'Tuần' : 'Week' },
-                  { id: 'month', label: isVi ? 'Tháng' : 'Month' },
-                ] as { id: PeriodTab; label: string }[]
-              ).map((tab) => {
-                const active = activeTab === tab.id;
-                return (
-                  <TouchableOpacity
-                    key={tab.id}
-                    onPress={() => handleSwitchTab(tab.id)}
-                    style={styles.segmentBtn}
-                    activeOpacity={0.8}
-                  >
-                    <Text style={[styles.segmentText, active && styles.segmentTextActive]}>
-                      {tab.label}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
+            {/* Unified 60fps Sliding Pill Segmented Control */}
+            <SegmentedControl
+              style={{ marginBottom: 14 }}
+              value={activeTab}
+              onChange={handleSwitchTab}
+              options={[
+                { id: 'day', label: isVi ? 'Ngày' : 'Day' },
+                { id: 'week', label: isVi ? 'Tuần' : 'Week' },
+                { id: 'month', label: isVi ? 'Tháng' : 'Month' },
+              ]}
+            />
 
             <ScrollView
               showsVerticalScrollIndicator={false}
@@ -912,29 +882,64 @@ export default function DailyStepsCard({
                                 style={styles.calendarDayCell}
                               >
                                 <View style={styles.calendarRingWrap}>
-                                  <Svg width={calRingSize} height={calRingSize}>
+                                  <Svg width={calRingSize + 8} height={calRingSize + 8}>
+                                    {entry.isToday && !isSelected && (
+                                      <Defs>
+                                        <RadialGradient id="stepsTodayGlow" cx="50%" cy="50%" r="50%">
+                                          <Stop
+                                            offset="0%"
+                                            stopColor={metGoal ? '#34C759' : '#38BDF8'}
+                                            stopOpacity="0.42"
+                                          />
+                                          <Stop
+                                            offset="68%"
+                                            stopColor={metGoal ? '#34C759' : '#38BDF8'}
+                                            stopOpacity="0.14"
+                                          />
+                                          <Stop
+                                            offset="100%"
+                                            stopColor={metGoal ? '#34C759' : '#38BDF8'}
+                                            stopOpacity="0"
+                                          />
+                                        </RadialGradient>
+                                      </Defs>
+                                    )}
+                                    {entry.isToday && !isSelected && (
+                                      <Circle
+                                        cx={(calRingSize + 8) / 2}
+                                        cy={(calRingSize + 8) / 2}
+                                        r={(calRingSize + 8) / 2}
+                                        fill="url(#stepsTodayGlow)"
+                                      />
+                                    )}
                                     <Circle
-                                      cx={calRingSize / 2}
-                                      cy={calRingSize / 2}
+                                      cx={(calRingSize + 8) / 2}
+                                      cy={(calRingSize + 8) / 2}
                                       r={calRadius}
                                       stroke={
                                         entry.isFuture
                                           ? 'rgba(255, 255, 255, 0.04)'
-                                          : 'rgba(255, 255, 255, 0.1)'
+                                          : entry.isToday && !isSelected
+                                            ? 'rgba(255, 255, 255, 0.36)'
+                                            : 'rgba(255, 255, 255, 0.1)'
                                       }
                                       strokeWidth={calStroke}
                                       fill={
                                         isSelected
                                           ? '#FFFFFF'
-                                          : metGoal
-                                            ? 'rgba(52, 199, 89, 0.14)'
-                                            : 'transparent'
+                                          : entry.isToday
+                                            ? metGoal
+                                              ? 'rgba(52, 199, 89, 0.18)'
+                                              : 'rgba(56, 189, 248, 0.14)'
+                                            : metGoal
+                                              ? 'rgba(52, 199, 89, 0.12)'
+                                              : 'transparent'
                                       }
                                     />
                                     {pct > 0 && !isSelected && (
                                       <Circle
-                                        cx={calRingSize / 2}
-                                        cy={calRingSize / 2}
+                                        cx={(calRingSize + 8) / 2}
+                                        cy={(calRingSize + 8) / 2}
                                         r={calRadius}
                                         stroke={ringColor}
                                         strokeWidth={calStroke}
@@ -942,7 +947,7 @@ export default function DailyStepsCard({
                                         strokeDasharray={`${calCircumference} ${calCircumference}`}
                                         strokeDashoffset={dashOffset}
                                         strokeLinecap="round"
-                                        transform={`rotate(-90 ${calRingSize / 2} ${calRingSize / 2})`}
+                                        transform={`rotate(-90 ${(calRingSize + 8) / 2} ${(calRingSize + 8) / 2})`}
                                       />
                                     )}
                                   </Svg>
@@ -952,7 +957,7 @@ export default function DailyStepsCard({
                                         styles.calendarDayNum,
                                         entry.isFuture && styles.calendarDayNumFuture,
                                         entry.isToday && !isSelected && styles.calendarDayNumToday,
-                                        metGoal && !isSelected && styles.calendarDayNumDone,
+                                        metGoal && !isSelected && !entry.isToday && styles.calendarDayNumDone,
                                         isSelected && styles.calendarDayNumSelected,
                                       ]}
                                     >
@@ -960,9 +965,6 @@ export default function DailyStepsCard({
                                     </Text>
                                   </View>
                                 </View>
-                                {entry.isToday && !isSelected && (
-                                  <View style={styles.calendarTodayDot} />
-                                )}
                               </TouchableOpacity>
                             );
                           })}
@@ -1258,19 +1260,22 @@ const styles = StyleSheet.create({
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,
     paddingHorizontal: 18,
-    paddingTop: 12,
+    paddingTop: 20,
     paddingBottom: Platform.OS === 'ios' ? 24 : 16,
     height: SHEET_HEIGHT,
     borderTopWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.08)',
   },
+  sheetDragHandleArea: {
+    paddingTop: 6,
+    paddingBottom: 12,
+    alignItems: 'center',
+  },
   sheetDragHandle: {
-    width: 38,
+    width: 40,
     height: 4,
     borderRadius: 2,
-    backgroundColor: 'rgba(255, 255, 255, 0.2)',
-    alignSelf: 'center',
-    marginBottom: 12,
+    backgroundColor: 'rgba(255, 255, 255, 0.22)',
   },
   sheetHeader: {
     flexDirection: 'row',
@@ -1501,9 +1506,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   calendarPadCircle: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 34,
+    height: 34,
+    borderRadius: 17,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: 'rgba(255, 255, 255, 0.025)',
@@ -1514,10 +1519,25 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   calendarRingWrap: {
-    width: 36,
-    height: 36,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  calendarTodayHalo: {
+    shadowColor: '#38BDF8',
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.75,
+    shadowRadius: 8,
+    elevation: 4,
+  },
+  calendarTodayHaloDone: {
+    shadowColor: '#34C759',
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.75,
+    shadowRadius: 8,
+    elevation: 4,
   },
   calendarNumCenter: {
     position: 'absolute',

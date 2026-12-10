@@ -55,6 +55,8 @@ import {
   logCalories,
   deleteCalorieLog,
   getCalorieLogsForDate,
+  getDailyStepsRange,
+  getWorkoutBurnedCaloriesByDateRange,
   type UserProfile,
   type Routine,
   type WorkoutSession,
@@ -237,7 +239,6 @@ const CountUpText = ({
 export default function Home() {
   const { t, language } = useLanguage();
   const SCREEN_WIDTH = Dimensions.get('window').width;
-  const [heroSeed] = useState(() => Math.floor(Math.random() * 100));
   const [dataReady, setDataReady] = useState(false);
   const [profile, setProfile] = useState<UserProfile>(DEFAULT_PROFILE);
   const dailySteps = useDailySteps({
@@ -247,6 +248,12 @@ export default function Home() {
   });
   const refreshStepsRef = useRef(dailySteps.refreshSteps);
   refreshStepsRef.current = dailySteps.refreshSteps;
+  const dailyStepsActiveKcalRef = useRef(dailySteps.activeKcal);
+  dailyStepsActiveKcalRef.current = dailySteps.activeKcal;
+  const computeActiveKcalRef = useRef(dailySteps.computeActiveKcal);
+  computeActiveKcalRef.current = dailySteps.computeActiveKcal;
+  const hasInitialScrolledRef = useRef(false);
+  const hasLoadedOnceRef = useRef(false);
   const [todayRoutine, setTodayRoutine] = useState<Routine | null>(null);
   const [exercisesCount, setExercisesCount] = useState(0);
   const [activeSession, setActiveSession] = useState<WorkoutSession | null>(null);
@@ -440,20 +447,20 @@ export default function Home() {
   }, []);
 
   useEffect(() => {
-    if (weeklyRoutinesWithStats.length > 0) {
+    if (weeklyRoutinesWithStats.length > 0 && !hasInitialScrolledRef.current) {
+      hasInitialScrolledRef.current = true;
       const today = new Date().getDay();
       const todayIdx = today === 0 ? 6 : today - 1; // 0=Mon, 6=Sun
-      const SCREEN_WIDTH = Dimensions.get('window').width;
       const CARD_WIDTH = SCREEN_WIDTH * 0.82;
       const CARD_GAP = 16;
-      setTimeout(() => {
+      requestAnimationFrame(() => {
         scrollViewRef.current?.scrollTo({
           x: todayIdx * (CARD_WIDTH + CARD_GAP),
-          animated: false
+          animated: false,
         });
-      }, 20);
+      });
     }
-  }, [weeklyRoutinesWithStats]);
+  }, [weeklyRoutinesWithStats, SCREEN_WIDTH]);
 
   const streakAnimatedStyle = useAnimatedStyle(() => ({
     transform: [{ scale: streakScale.value }],
@@ -689,21 +696,42 @@ export default function Home() {
       const targetDays = profile?.training_days_per_week || 4;
       const totalLifetimeWorkouts = lifetimeRes?.count || curWeeklyCount;
 
+      // Fetch today's active burned calories (steps + workouts) for Quick Insight
+      const todayStr = getLocalDateString(new Date());
+      const [todayWorkoutBurnMap, todayStepMap] = await Promise.all([
+        getWorkoutBurnedCaloriesByDateRange(todayStr, todayStr, userProfile.weight || 70),
+        getDailyStepsRange(todayStr, todayStr),
+      ]);
+      const todayWorkoutBurn = todayWorkoutBurnMap[todayStr]?.workoutKcal || 0;
+      const dbTodaySteps = todayStepMap[todayStr]?.steps || 0;
+      const dbTodayStepsBurn = dbTodaySteps > 0 ? computeActiveKcalRef.current(dbTodaySteps) : 0;
+      const todayStepsBurn = Math.max(dailyStepsActiveKcalRef.current || 0, dbTodayStepsBurn);
+      const todayTotalBurnKcal = Math.round(todayStepsBurn + todayWorkoutBurn);
+
       const dataDrivenCandidates: Array<{ prefix: string; highlight: string; suffix: string }> = [];
       const encouragingCandidates: Array<{ prefix: string; highlight: string; suffix: string }> = [];
+
+      // 0. Data-Driven: Today's Active Burned Calories
+      if (todayTotalBurnKcal > 0) {
+        dataDrivenCandidates.push({
+          prefix: isVi ? 'Năng lượng tiêu hao hôm nay: ' : 'Active burn today: ',
+          highlight: `${todayTotalBurnKcal.toLocaleString()} kcal`,
+          suffix: '',
+        });
+      }
 
       // 1. Data-Driven: Weekly Volume Progression (Natural & <= 6 words)
       if (curWeeklyVol > 0 && prevVol > 0) {
         const diffPct = Math.round(((curWeeklyVol - prevVol) / prevVol) * 100);
         dataDrivenCandidates.push({
           prefix: isVi ? 'Đã nâng ' : 'Lifted ',
-          highlight: `${currentVolTon} tấn tạ`,
+          highlight: isVi ? `${currentVolTon} tấn tạ` : `${currentVolTon}t`,
           suffix: ` (${diffPct >= 0 ? '+' : ''}${diffPct}%)`,
         });
       } else if (curWeeklyVol > 0) {
         dataDrivenCandidates.push({
           prefix: isVi ? 'Tuần này đã nâng ' : 'Lifted ',
-          highlight: `${currentVolTon} tấn`,
+          highlight: isVi ? `${currentVolTon} tấn` : `${currentVolTon}t`,
           suffix: isVi ? ' tạ' : ' this week',
         });
       }
@@ -722,7 +750,7 @@ export default function Home() {
       if (recentPRCount > 1) {
         dataDrivenCandidates.push({
           prefix: isVi ? 'Đạt ' : 'Set ',
-          highlight: `${recentPRCount} kỷ lục mới`,
+          highlight: isVi ? `${recentPRCount} kỷ lục mới` : `${recentPRCount} new PRs`,
           suffix: isVi ? ' tuần này!' : ' this week!',
         });
       }
@@ -743,7 +771,7 @@ export default function Home() {
         const sTon = (lastSession.total_volume / 1000).toFixed(1);
         dataDrivenCandidates.push({
           prefix: isVi ? 'Buổi trước nâng ' : 'Last workout lifted ',
-          highlight: `${sTon} tấn tạ`,
+          highlight: isVi ? `${sTon} tấn tạ` : `${sTon}t`,
           suffix: '',
         });
       }
@@ -752,16 +780,16 @@ export default function Home() {
       if (curWeeklyCount > 0) {
         dataDrivenCandidates.push({
           prefix: isVi ? 'Đã hoàn thành ' : 'Completed ',
-          highlight: `${curWeeklyCount}/${targetDays} buổi`,
+          highlight: isVi ? `${curWeeklyCount}/${targetDays} buổi` : `${curWeeklyCount}/${targetDays} sessions`,
           suffix: isVi ? ' tuần này' : ' this week',
         });
       }
 
       // 7. Data-Driven: Streak (Natural & <= 6 words)
-      if (profile?.streak && profile.streak > 1) {
+      if (userProfile?.streak && userProfile.streak > 1) {
         dataDrivenCandidates.push({
           prefix: isVi ? 'Duy trì chuỗi ' : 'Active streak: ',
-          highlight: `${profile.streak} ngày`,
+          highlight: isVi ? `${userProfile.streak} ngày` : `${userProfile.streak} days`,
           suffix: isVi ? ' liên tiếp!' : ' in a row!',
         });
       }
@@ -770,26 +798,26 @@ export default function Home() {
       if (totalLifetimeWorkouts >= 5) {
         dataDrivenCandidates.push({
           prefix: isVi ? 'Đã hoàn thành ' : 'Reached ',
-          highlight: `${totalLifetimeWorkouts} buổi tập`,
-          suffix: isVi ? ' tích lũy' : ' total workouts',
+          highlight: isVi ? `${totalLifetimeWorkouts} buổi tập` : `${totalLifetimeWorkouts} workouts`,
+          suffix: isVi ? ' tích lũy' : ' total',
         });
       }
 
       // 9. Encouraging / Motivational Pool (Natural & <= 6 words)
       encouragingCandidates.push({
         prefix: isVi ? 'Sẵn sàng cho ' : 'Ready for ',
-        highlight: isVi ? 'buổi tập mới' : 'today workout',
+        highlight: isVi ? 'buổi tập mới' : "today's workout",
         suffix: '?',
       });
       encouragingCandidates.push({
         prefix: isVi ? 'Mục tiêu tuần: ' : 'Weekly goal: ',
-        highlight: `${targetDays} buổi tập`,
-        suffix: isVi ? ' nhé!' : ' sessions',
+        highlight: isVi ? `${targetDays} buổi tập` : `${targetDays} sessions`,
+        suffix: isVi ? ' nhé!' : '',
       });
       encouragingCandidates.push({
         prefix: isVi ? 'Khởi động và ' : 'Warm up and ',
         highlight: isVi ? 'tập luyện thôi' : 'crush it',
-        suffix: ' nào!',
+        suffix: isVi ? ' nào!' : '!',
       });
 
       const finalPool = dataDrivenCandidates.length > 0 ? dataDrivenCandidates : encouragingCandidates;
@@ -810,7 +838,6 @@ export default function Home() {
       }
 
       // Fetch water & calorie stats
-      const todayStr = getLocalDateString(new Date());
       const waterIntake = await getDailyWaterIntake(todayStr);
       setDailyWater(waterIntake);
 
@@ -829,6 +856,7 @@ export default function Home() {
     } catch (e) {
       console.error(e);
     } finally {
+      hasLoadedOnceRef.current = true;
       setDataReady(true);
       triggerContentAnimation();
     }
@@ -836,8 +864,10 @@ export default function Home() {
 
   useFocusEffect(
     React.useCallback(() => {
-      contentOpacity.value = 0;
-      contentTranslateY.value = 4;
+      if (!hasLoadedOnceRef.current) {
+        contentOpacity.value = 0;
+        contentTranslateY.value = 4;
+      }
       const task = InteractionManager.runAfterInteractions(() => {
         loadData();
         refreshStepsRef.current();
@@ -895,13 +925,13 @@ export default function Home() {
 
   const getNextMilestone = (currentStreak: number) => {
     const milestones = [
-      { days: 3, name: language === 'vi' ? 'Consistency Rookie' : 'Consistency Rookie' },
-      { days: 7, name: language === 'vi' ? 'Weekly Warrior' : 'Weekly Warrior' },
-      { days: 14, name: language === 'vi' ? 'Fortnight Titan' : 'Fortnight Titan' },
-      { days: 30, name: language === 'vi' ? 'Consistency King' : 'Consistency King' },
-      { days: 45, name: language === 'vi' ? 'Unstoppable' : 'Unstoppable' },
-      { days: 60, name: language === 'vi' ? 'Unbreakable Spirit' : 'Unbreakable Spirit' },
-      { days: 90, name: language === 'vi' ? 'Olympian Devotion' : 'Olympian Devotion' }
+      { days: 3, name: language === 'vi' ? 'Tân Binh Kỷ Luật' : 'Consistency Rookie' },
+      { days: 7, name: language === 'vi' ? 'Chiến Binh Tuần' : 'Weekly Warrior' },
+      { days: 14, name: language === 'vi' ? 'Bền Bỉ 14 Ngày' : 'Fortnight Titan' },
+      { days: 30, name: language === 'vi' ? 'Bậc Thầy Kỷ Luật' : 'Consistency King' },
+      { days: 45, name: language === 'vi' ? 'Không Thể Cản Phá' : 'Unstoppable' },
+      { days: 60, name: language === 'vi' ? 'Tinh Thần Thép' : 'Unbreakable Spirit' },
+      { days: 90, name: language === 'vi' ? 'Huyền Thoại Kiên Trì' : 'Olympian Devotion' }
     ];
     const next = milestones.find(m => m.days > currentStreak);
     return next || null;
@@ -1159,23 +1189,28 @@ export default function Home() {
               <SafeAreaView style={styles.streakModalContainer}>
                 {/* Header */}
                 <View style={styles.streakModalHeader}>
-                  <TouchableOpacity onPress={() => setShowStreakModal(false)} style={styles.streakModalHeaderBtn}>
+                  <TouchableOpacity
+                    onPress={() => setShowStreakModal(false)}
+                    style={styles.streakModalHeaderBtn}
+                    activeOpacity={0.75}
+                  >
                     <ArrowLeft size={20} color="#FFFFFF" />
                   </TouchableOpacity>
                   <Text style={styles.streakModalHeaderTitle}>
-                    {language === 'vi' ? 'Hành Trình Chuỗi' : 'Streak Journey'}
+                    {language === 'vi' ? 'Chuỗi Tập Luyện' : 'Training Streak'}
                   </Text>
                   <View style={{ width: 40 }} />
                 </View>
 
                 <ScrollView contentContainerStyle={styles.streakModalScroll} showsVerticalScrollIndicator={false}>
-                  {/* Combined Hero & Next Milestone Card */}
-                  <LinearGradient
-                    colors={['#1C120B', '#0A0705']}
-                    start={{ x: 0, y: 0 }}
-                    end={{ x: 1, y: 1 }}
-                    style={styles.streakModalHeroCard}
-                  >
+                  {/* Unified Dark Obsidian Hero & Next Milestone Card */}
+                  <View style={styles.streakModalHeroCard}>
+                    <LinearGradient
+                      colors={['rgba(255, 104, 32, 0.14)', 'rgba(255, 159, 10, 0.04)', 'rgba(17, 18, 22, 0)']}
+                      start={{ x: 1, y: 0 }}
+                      end={{ x: 0, y: 1 }}
+                      style={StyleSheet.absoluteFill}
+                    />
                     <View style={styles.streakHeroTopRow}>
                       <View style={{ flex: 1, paddingRight: Spacing.xs }}>
                         <Text style={styles.streakModalLabelAbove}>
@@ -1184,13 +1219,17 @@ export default function Home() {
                         <Text style={styles.streakModalBigNumber}>
                           {profile.streak}
                           <Text style={styles.streakModalBigNumberSuffix}>
-                            {language === 'vi' ? ' NGÀY' : ' DAYS'}
+                            {language === 'vi' ? ' NGÀY' : ' DAYS'}
                           </Text>
                         </Text>
                         <Text style={styles.streakModalSubLabel}>
-                          {language === 'vi' 
-                            ? 'Bạn đang giữ ngọn lửa kỷ luật rất tốt!' 
-                            : "You're keeping the fire burning strong!"}
+                          {profile.streak > 0
+                            ? (language === 'vi'
+                                ? 'Ngọn lửa kỷ luật đang cháy rất bền bỉ.'
+                                : 'Your discipline flame is burning strong.')
+                            : (language === 'vi'
+                                ? 'Hoàn thành buổi tập hôm nay để thắp lửa chuỗi!'
+                                : 'Complete today’s workout to ignite your streak!')}
                         </Text>
                       </View>
                       <Animated.View style={[styles.streakModalBigFlameContainer, animatedFlameContainerStyle]}>
@@ -1204,35 +1243,35 @@ export default function Home() {
                       </Animated.View>
                     </View>
 
-                    {/* Bottom Section: Progress to next milestone integrated in Hero */}
+                    {/* Progress to next milestone integrated in Hero */}
                     {(() => {
                       const next = getNextMilestone(profile.streak);
                       if (!next) return null;
                       const diff = next.days - profile.streak;
                       const prevMilestoneDays = profile.streak < 3 ? 0 : profile.streak < 7 ? 3 : profile.streak < 14 ? 7 : profile.streak < 30 ? 14 : profile.streak < 45 ? 30 : profile.streak < 60 ? 45 : 60;
-                      const progressPercent = Math.min(1, (profile.streak - prevMilestoneDays) / (next.days - prevMilestoneDays));
+                      const progressPercent = Math.max(0.04, Math.min(1, (profile.streak - prevMilestoneDays) / (next.days - prevMilestoneDays)));
                       return (
                         <View style={styles.streakHeroProgressSection}>
                           <View style={styles.streakHeroProgressDivider} />
                           <View style={styles.streakHeroMilestoneHeader}>
-                            <Text style={styles.streakHeroMilestoneText}>
-                              {language === 'vi' ? `Mốc tiếp theo: ${next.name}` : `Next: ${next.name}`}
+                            <Text style={styles.streakHeroMilestoneText} numberOfLines={1}>
+                              {language === 'vi' ? `Mốc kế tiếp: ${next.name}` : `Next: ${next.name}`}
                             </Text>
                             <Text style={styles.streakHeroMilestoneDays}>
-                              {language === 'vi' ? `Còn ${diff} ngày` : `${diff} days left`}
+                              {language === 'vi' ? `Còn ${diff} ngày` : `${diff}d left`}
                             </Text>
                           </View>
                           <View style={styles.progressBarContainer}>
-                            <LinearGradient 
-                              colors={['#FF9500', '#FFCC00']}
+                            <LinearGradient
+                              colors={['#FF6820', '#FF9F0A']}
                               start={{ x: 0, y: 0 }}
                               end={{ x: 1, y: 0 }}
-                              style={[styles.progressBarActive, { width: `${progressPercent * 100}%` }]} 
+                              style={[styles.progressBarActive, { width: `${progressPercent * 100}%` }]}
                             />
                           </View>
                           <View style={styles.progressLabels}>
                             <Text style={styles.progressLabelText}>
-                              {language === 'vi' ? 'Tiến trình' : 'Progress'}
+                              {language === 'vi' ? 'Tiến độ cột mốc' : 'Milestone progress'}
                             </Text>
                             <Text style={styles.progressLabelTextActive}>
                               {profile.streak} / {next.days} {language === 'vi' ? 'ngày' : 'days'} ({Math.round(progressPercent * 100)}%)
@@ -1241,178 +1280,198 @@ export default function Home() {
                         </View>
                       );
                     })()}
-                  </LinearGradient>
+                  </View>
 
-                  {/* 2-Column Stats Grid Row */}
+                  {/* 2x2 Unified Obsidian Stats Grid */}
                   <View style={styles.streakStatsGridRow}>
-                    {/* Column 1: Consistency */}
-                    <LinearGradient
-                      colors={['#101318', '#090B0F']}
-                      start={{ x: 0, y: 0 }}
-                      end={{ x: 1, y: 1 }}
-                      style={styles.streakStatGridCol}
-                    >
+                    <View style={styles.streakStatGridCol}>
                       <View style={styles.streakStatHeader}>
-                        <Activity size={15} color="#5E92F3" />
-                        <Text style={[styles.streakStatLabel, { color: '#5E92F3' }]}>
-                          {language === 'vi' ? 'ĐỘ ỔN ĐỊNH' : 'CONSISTENCY'}
+                        <Activity size={14} color="#38BDF8" />
+                        <Text style={[styles.streakStatLabel, { color: '#38BDF8' }]}>
+                          {language === 'vi' ? 'ĐỘ ĐỀU ĐẶN' : 'CONSISTENCY'}
                         </Text>
                       </View>
-                      <Text style={styles.streakStatValue}>
-                        {consistencyScore}%
-                      </Text>
+                      <Text style={styles.streakStatValue}>{consistencyScore}%</Text>
                       <Text style={styles.streakStatSub}>
                         {language === 'vi' ? 'Tỉ lệ hoàn thành 30 ngày' : '30-day completion rate'}
                       </Text>
-                    </LinearGradient>
+                    </View>
 
-                    {/* Column 2: Freeze Days */}
-                    <LinearGradient
-                      colors={['#0F1511', '#080C09']}
-                      start={{ x: 0, y: 0 }}
-                      end={{ x: 1, y: 1 }}
-                      style={styles.streakStatGridCol}
-                    >
+                    <View style={styles.streakStatGridCol}>
                       <View style={styles.streakStatHeader}>
-                        <Moon size={15} color="#34C759" />
+                        <Moon size={14} color="#34C759" />
                         <Text style={[styles.streakStatLabel, { color: '#34C759' }]}>
-                          {language === 'vi' ? 'NGÀY BĂNG GIÁ' : 'FREEZE DAYS'}
+                          {language === 'vi' ? 'BẢO VỆ CHUỖI' : 'FREEZE CARDS'}
                         </Text>
                       </View>
                       <Text style={styles.streakStatValue}>
                         {profile.freeze_days_available !== undefined ? profile.freeze_days_available : 2}
                       </Text>
                       <Text style={styles.streakStatSub}>
-                        {language === 'vi' ? 'Số thẻ hỗ trợ còn lại' : 'Freeze cards available'}
+                        {language === 'vi' ? 'Thẻ bảo lưu khả dụng' : 'Freeze cards available'}
                       </Text>
-                    </LinearGradient>
-                  </View>
-
-                  {/* Week tracker labels */}
-                  <View style={styles.weekLabelsRow}>
-                    {['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'].map((lbl, idx) => (
-                      <Text key={idx} style={styles.weekLabelText}>
-                        {lbl}
-                      </Text>
-                    ))}
-                  </View>
-
-                  {/* Week tracker circles with connecting lines */}
-                  <View style={styles.weekCirclesContainer}>
-                    <View style={styles.weekLineBackground} />
-                    
-                    {(() => {
-                      const weekDays = getCurrentWeekDays();
-                      return [0, 1, 2, 3, 4, 5].map(i => {
-                        const d1 = weekDays[i];
-                        const d2 = weekDays[i + 1];
-                        const d1Str = getLocalDateString(d1);
-                        const d2Str = getLocalDateString(d2);
-                        const isComp1 = allCompletedWorkouts.some(w => w.local_date === d1Str || (w.start_time && w.start_time.substring(0, 10) === d1Str));
-                        const isComp2 = allCompletedWorkouts.some(w => w.local_date === d2Str || (w.start_time && w.start_time.substring(0, 10) === d2Str));
-                        if (isComp1 && isComp2) {
-                          return (
-                            <View 
-                              key={i} 
-                              style={[
-                                styles.weekLineActiveSegment,
-                                { left: `${(i * 14.28) + 7.14}%` }
-                              ]} 
-                            />
-                          );
-                        }
-                        return null;
-                      });
-                    })()}
-
-                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', zIndex: 2 }}>
-                      {getCurrentWeekDays().map((d, idx) => {
-                        const dayStr = getLocalDateString(d);
-                        const isFuture = d.getTime() > new Date().setHours(23, 59, 59, 999);
-                        const isCompleted = allCompletedWorkouts.some(w => w.local_date === dayStr || (w.start_time && w.start_time.substring(0, 10) === dayStr));
-                        const weekday = (d.getDay() + 6) % 7;
-                        const routine = weeklyRoutines.find(r => r.day_of_week === weekday);
-                        const isRest = !routine || routine.is_rest === 1;
-
-                        if (isCompleted) {
-                          return (
-                            <TouchableOpacity 
-                              key={idx} 
-                              activeOpacity={0.7} 
-                              onPress={() => handleDayPress(dayStr)}
-                              style={styles.weekCircleCompleted}
-                            >
-                              <Check size={18} color="#000000" strokeWidth={3} />
-                            </TouchableOpacity>
-                          );
-                        } else if (isRest && !isFuture) {
-                          return (
-                            <View key={idx} style={styles.weekCircleRest}>
-                              <Moon size={16} color="rgba(255,255,255,0.7)" fill="rgba(255,255,255,0.7)" />
-                            </View>
-                          );
-                        } else if (isFuture) {
-                          return (
-                            <View key={idx} style={styles.weekCircleFuture}>
-                              <Dumbbell size={16} color="rgba(255,255,255,0.15)" />
-                            </View>
-                          );
-                        } else {
-                          return (
-                            <View key={idx} style={styles.weekCircleSkipped}>
-                              <Dumbbell size={16} color="rgba(255,255,255,0.25)" />
-                            </View>
-                          );
-                        }
-                      })}
                     </View>
                   </View>
 
-                  {/* Metrics cards row */}
                   <View style={styles.metricsRow}>
-                    <View style={[styles.metricCard, { marginRight: 8 }]}>
-                      <View style={styles.metricCardIconContainer}>
-                        <Moon size={18} color="#5E92F3" fill="#5E92F3" />
+                    <View style={[styles.metricCard, { marginRight: 6 }]}>
+                      <View style={styles.streakStatHeader}>
+                        <Moon size={14} color="#A1A1AA" />
+                        <Text style={[styles.streakStatLabel, { color: '#A1A1AA' }]}>
+                          {language === 'vi' ? 'PHỤC HỒI TUẦN' : 'RESTED'}
+                        </Text>
                       </View>
-                      <Text style={styles.metricCardText}>
-                        <Text style={styles.metricCardValue}>{getDaysRestedThisWeek()}</Text>
-                        <Text style={styles.metricCardLabel}> {language === 'vi' ? 'Ngày nghỉ' : 'Days rested'}</Text>
+                      <Text style={styles.metricCardValue}>
+                        {getDaysRestedThisWeek()}
+                        <Text style={styles.metricCardLabel}> {language === 'vi' ? 'ngày' : 'days'}</Text>
                       </Text>
                     </View>
-                    <View style={[styles.metricCard, { marginLeft: 8 }]}>
-                      <View style={styles.metricCardIconContainer}>
-                        <SafeLottieView
-                          source={require('../../../assets/images/fire.json')}
-                          style={{ width: 22, height: 22 }}
-                          autoPlay
-                          loop
-                        />
+                    <View style={[styles.metricCard, { marginLeft: 6 }]}>
+                      <View style={styles.streakStatHeader}>
+                        <Flame size={14} color="#FF9F0A" />
+                        <Text style={[styles.streakStatLabel, { color: '#FF9F0A' }]}>
+                          {language === 'vi' ? 'KỶ LỤC CHUỖI' : 'BEST STREAK'}
+                        </Text>
                       </View>
-                      <Text style={styles.metricCardText}>
-                        <Text style={styles.metricCardValue}>{bestStreakVal}</Text>
-                        <Text style={styles.metricCardLabel}> {language === 'vi' ? 'Kỷ lục chuỗi' : 'Best streak'}</Text>
+                      <Text style={styles.metricCardValue}>
+                        {bestStreakVal}
+                        <Text style={styles.metricCardLabel}> {language === 'vi' ? 'ngày' : 'days'}</Text>
                       </Text>
                     </View>
                   </View>
 
-                  {/* Calendar container */}
+                  {/* This Week Tracker Card */}
+                  <View style={styles.streakWeekCard}>
+                    <Text style={styles.streakSectionTitle}>
+                      {language === 'vi' ? 'TIẾN ĐỘ TUẦN NÀY' : 'THIS WEEK'}
+                    </Text>
+
+                    <View style={styles.weekLabelsRow}>
+                      {(language === 'vi'
+                        ? ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN']
+                        : ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
+                      ).map((lbl, idx) => (
+                        <Text key={idx} style={styles.weekLabelText}>
+                          {lbl}
+                        </Text>
+                      ))}
+                    </View>
+
+                    {/* Week tracker circles with connecting lines */}
+                    <View style={styles.weekCirclesContainer}>
+                      <View style={styles.weekLineBackground} />
+
+                      {(() => {
+                        const weekDays = getCurrentWeekDays();
+                        return [0, 1, 2, 3, 4, 5].map(i => {
+                          const d1Str = getLocalDateString(weekDays[i]);
+                          const d2Str = getLocalDateString(weekDays[i + 1]);
+                          const isComp1 = allCompletedWorkouts.some(w => w.local_date === d1Str || (w.start_time && w.start_time.substring(0, 10) === d1Str));
+                          const isComp2 = allCompletedWorkouts.some(w => w.local_date === d2Str || (w.start_time && w.start_time.substring(0, 10) === d2Str));
+                          if (isComp1 && isComp2) {
+                            return (
+                              <View
+                                key={i}
+                                style={[
+                                  styles.weekLineActiveSegment,
+                                  { left: `${(i * 14.28) + 7.14}%` }
+                                ]}
+                              />
+                            );
+                          }
+                          return null;
+                        });
+                      })()}
+
+                      <View style={{ flexDirection: 'row', justifyContent: 'space-between', zIndex: 2 }}>
+                        {getCurrentWeekDays().map((d, idx) => {
+                          const dayStr = getLocalDateString(d);
+                          const todayKey = getLocalDateString(new Date());
+                          const isTodayCell = dayStr === todayKey;
+                          const isFuture = d.getTime() > new Date().setHours(23, 59, 59, 999);
+                          const isCompleted = allCompletedWorkouts.some(w => w.local_date === dayStr || (w.start_time && w.start_time.substring(0, 10) === dayStr));
+                          const weekday = (d.getDay() + 6) % 7;
+                          const routine = weeklyRoutines.find(r => r.day_of_week === weekday);
+                          const isRest = !routine || routine.is_rest === 1;
+
+                          if (isCompleted) {
+                            return (
+                              <TouchableOpacity
+                                key={idx}
+                                activeOpacity={0.75}
+                                onPress={() => handleDayPress(dayStr)}
+                                style={styles.weekCircleCompleted}
+                              >
+                                <Check size={17} color="#050506" strokeWidth={3} />
+                              </TouchableOpacity>
+                            );
+                          } else if (isRest && !isFuture) {
+                            return (
+                              <View key={idx} style={[styles.weekCircleRest, isTodayCell && styles.weekCircleToday]}>
+                                <Moon size={15} color={isTodayCell ? '#FFFFFF' : 'rgba(255,255,255,0.55)'} />
+                              </View>
+                            );
+                          } else if (isFuture) {
+                            return (
+                              <View key={idx} style={styles.weekCircleFuture}>
+                                <Dumbbell size={14} color="rgba(255,255,255,0.16)" />
+                              </View>
+                            );
+                          } else {
+                            return (
+                              <View key={idx} style={[styles.weekCircleSkipped, isTodayCell && styles.weekCircleToday]}>
+                                <Dumbbell size={14} color={isTodayCell ? '#FF9F0A' : 'rgba(255,255,255,0.28)'} />
+                              </View>
+                            );
+                          }
+                        })}
+                      </View>
+                    </View>
+                  </View>
+
+                  {/* Monthly Calendar Container */}
                   <View style={styles.calendarCard}>
                     <View style={styles.calendarHeader}>
                       <Text style={styles.calendarMonthText}>
                         {formatMonthYear(currentCalendarMonth)}
                       </Text>
                       <View style={styles.calendarNavRow}>
-                        <TouchableOpacity onPress={handlePrevMonth} style={styles.calendarNavBtn}>
-                          <ChevronLeft size={20} color="#FFFFFF" />
+                        <TouchableOpacity onPress={handlePrevMonth} style={styles.calendarNavBtn} activeOpacity={0.75}>
+                          <ChevronLeft size={18} color="#FFFFFF" />
                         </TouchableOpacity>
-                        <TouchableOpacity onPress={handleNextMonth} style={styles.calendarNavBtn}>
-                          <ChevronRight size={20} color="#FFFFFF" />
+                        <TouchableOpacity onPress={handleNextMonth} style={styles.calendarNavBtn} activeOpacity={0.75}>
+                          <ChevronRight size={18} color="#FFFFFF" />
                         </TouchableOpacity>
                       </View>
                     </View>
 
+                    {/* Compact Legend */}
+                    <View style={styles.calendarLegendRow}>
+                      <View style={styles.calendarLegendItem}>
+                        <View style={[styles.calendarLegendDot, { backgroundColor: '#FFFFFF' }]} />
+                        <Text style={styles.calendarLegendText}>
+                          {language === 'vi' ? 'Đã tập' : 'Completed'}
+                        </Text>
+                      </View>
+                      <View style={styles.calendarLegendItem}>
+                        <View style={[styles.calendarLegendDot, { backgroundColor: '#2C2C32' }]} />
+                        <Text style={styles.calendarLegendText}>
+                          {language === 'vi' ? 'Ngày nghỉ' : 'Rest'}
+                        </Text>
+                      </View>
+                      <View style={styles.calendarLegendItem}>
+                        <View style={[styles.calendarLegendDot, { backgroundColor: 'transparent', borderWidth: 1.5, borderColor: '#FF9F0A' }]} />
+                        <Text style={styles.calendarLegendText}>
+                          {language === 'vi' ? 'Hôm nay' : 'Today'}
+                        </Text>
+                      </View>
+                    </View>
+
                     <View style={styles.calendarWeekdaysRow}>
-                      {['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((day, idx) => (
+                      {(language === 'vi'
+                        ? ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN']
+                        : ['M', 'T', 'W', 'T', 'F', 'S', 'S']
+                      ).map((day, idx) => (
                         <Text key={idx} style={styles.calendarWeekdayText}>
                           {day}
                         </Text>
@@ -1422,6 +1481,7 @@ export default function Home() {
                     {/* Calendar grid */}
                     {(() => {
                       const calendarDays = getCalendarDays();
+                      const todayKey = getLocalDateString(new Date());
                       const rows = [];
                       for (let i = 0; i < calendarDays.length; i += 7) {
                         rows.push(calendarDays.slice(i, i + 7));
@@ -1434,6 +1494,7 @@ export default function Home() {
                             }
 
                             const dayStr = getLocalDateString(day.date);
+                            const isTodayCell = dayStr === todayKey;
                             const isFuture = day.date.getTime() > new Date().setHours(23, 59, 59, 999);
                             const isCompleted = allCompletedWorkouts.some(w => w.local_date === dayStr || (w.start_time && w.start_time.substring(0, 10) === dayStr));
                             const weekday = (day.date.getDay() + 6) % 7;
@@ -1442,19 +1503,19 @@ export default function Home() {
 
                             if (isCompleted) {
                               return (
-                                <TouchableOpacity 
-                                  key={dayIdx} 
-                                  activeOpacity={0.7} 
+                                <TouchableOpacity
+                                  key={dayIdx}
+                                  activeOpacity={0.75}
                                   onPress={() => handleDayPress(dayStr)}
-                                  style={styles.calendarDayCompleted}
+                                  style={[styles.calendarDayCompleted, isTodayCell && styles.calendarDayTodayRing]}
                                 >
-                                  <Check size={16} color="#000000" strokeWidth={3} />
+                                  <Check size={15} color="#050506" strokeWidth={3} />
                                 </TouchableOpacity>
                               );
                             } else if (isRest && !isFuture) {
                               return (
-                                <View key={dayIdx} style={styles.calendarDayRest}>
-                                  <Moon size={16} color="rgba(255,255,255,0.7)" fill="rgba(255,255,255,0.7)" />
+                                <View key={dayIdx} style={[styles.calendarDayRest, isTodayCell && styles.calendarDayTodayRing]}>
+                                  <Moon size={14} color={isTodayCell ? '#FFFFFF' : 'rgba(255,255,255,0.55)'} />
                                 </View>
                               );
                             } else if (isFuture) {
@@ -1465,8 +1526,10 @@ export default function Home() {
                               );
                             } else {
                               return (
-                                <View key={dayIdx} style={styles.calendarDaySkipped}>
-                                  <Dumbbell size={15} color="rgba(255,255,255,0.25)" />
+                                <View key={dayIdx} style={[styles.calendarDaySkipped, isTodayCell && styles.calendarDayTodayRing]}>
+                                  <Text style={[styles.calendarDaySkippedText, isTodayCell && { color: '#FF9F0A', fontWeight: '800' }]}>
+                                    {day.dayNumber}
+                                  </Text>
                                 </View>
                               );
                             }
@@ -1481,9 +1544,9 @@ export default function Home() {
                 {activeSheetWorkout && (
                   <View style={StyleSheet.absoluteFill}>
                     <Animated.View style={[styles.sheetBackdrop, animatedBackdropStyle]}>
-                      <TouchableOpacity 
-                        style={{ flex: 1 }} 
-                        activeOpacity={1} 
+                      <TouchableOpacity
+                        style={{ flex: 1 }}
+                        activeOpacity={1}
                         onPress={closeWorkoutSheet}
                       />
                     </Animated.View>
@@ -1494,15 +1557,15 @@ export default function Home() {
                             {translateRoutineName(activeSheetWorkout.name, language)}
                           </Text>
                           <TouchableOpacity onPress={closeWorkoutSheet} style={styles.sheetCloseBtn}>
-                            <X size={18} color="rgba(255,255,255,0.4)" />
+                            <X size={18} color="rgba(255,255,255,0.6)" />
                           </TouchableOpacity>
                         </View>
-                        
+
                         <Text style={styles.sheetDateText}>
                           {(() => {
                             const parsedDate = parseSafeDate(activeSheetWorkout.start_time);
                             return parsedDate ? parsedDate.toLocaleDateString(
-                              language === 'vi' ? 'vi-VN' : 'en-US', 
+                              language === 'vi' ? 'vi-VN' : 'en-US',
                               { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }
                             ) : '';
                           })()}
@@ -1514,21 +1577,21 @@ export default function Home() {
                               {(() => {
                                 const start = parseSafeDate(activeSheetWorkout.start_time);
                                 const end = parseSafeDate(activeSheetWorkout.end_time);
-                                return start && end 
-                                  ? `${Math.max(1, Math.round((end.getTime() - start.getTime()) / 60000))}m`
+                                return start && end
+                                  ? `${Math.max(1, Math.round((end.getTime() - start.getTime()) / 60000))}${language === 'vi' ? ' phút' : 'm'}`
                                   : '--';
                               })()}
                             </Text>
                             <Text style={styles.sheetStatLabel}>
-                              {language === 'vi' ? 'Thời gian' : 'Duration'}
+                              {language === 'vi' ? 'Thời lượng' : 'Duration'}
                             </Text>
                           </View>
                           <View style={styles.sheetStatCol}>
                             <Text style={styles.sheetStatVal}>
-                              {activeSheetWorkout.total_volume ? `${activeSheetWorkout.total_volume} kg` : '--'}
+                              {activeSheetWorkout.total_volume ? `${activeSheetWorkout.total_volume.toLocaleString()} kg` : '--'}
                             </Text>
                             <Text style={styles.sheetStatLabel}>
-                              {language === 'vi' ? 'Sản lượng' : 'Volume'}
+                              {language === 'vi' ? 'Khối lượng' : 'Volume'}
                             </Text>
                           </View>
                           <View style={styles.sheetStatCol}>
@@ -1536,7 +1599,7 @@ export default function Home() {
                               {`${activeSheetWorkout.total_sets || 0}`}
                             </Text>
                             <Text style={styles.sheetStatLabel}>
-                              {language === 'vi' ? 'Tổng sets' : 'Total Sets'}
+                              {language === 'vi' ? 'Tổng số hiệp' : 'Total Sets'}
                             </Text>
                           </View>
                         </View>
@@ -1618,6 +1681,8 @@ export default function Home() {
                 const CARD_WIDTH = SCREEN_WIDTH * 0.82;
                 const CARD_GAP = 16;
                 const CARD_SPACER = (SCREEN_WIDTH - CARD_WIDTH) / 2;
+                const todayDow = new Date().getDay();
+                const todayIndex = todayDow === 0 ? 6 : todayDow - 1;
                 // snapToOffsets: for card i to be centered, scroll offset = i*(CARD_WIDTH+CARD_GAP)
                 const snapToOffsets = weeklyRoutinesWithStats.map((_, i) => i * (CARD_WIDTH + CARD_GAP));
 
@@ -1628,6 +1693,7 @@ export default function Home() {
                     showsHorizontalScrollIndicator={false}
                     snapToOffsets={snapToOffsets}
                     decelerationRate="fast"
+                    contentOffset={{ x: todayIndex * (CARD_WIDTH + CARD_GAP), y: 0 }}
                     contentContainerStyle={{ paddingHorizontal: CARD_SPACER, paddingVertical: 12, gap: CARD_GAP }}
                   >
                     {weeklyRoutinesWithStats.map((item, idx) => {
@@ -1684,11 +1750,12 @@ export default function Home() {
                       {/* Background Image - Native 4:5 anchored at top so character stays clear above bottom text */}
                       <ExpoImage
                         source={getHeroImageForRoutine(
-                          item.routine?.name || '',
-                          item.routine?.description || '',
+                          item.name || '',
+                          item.description || '',
                           isRest,
-                          idx,
-                          heroSeed
+                          dayOfWeek,
+                          0,
+                          item.targetMuscles || []
                         )}
                         style={{
                           position: 'absolute',
@@ -1699,6 +1766,9 @@ export default function Home() {
                         }}
                         contentFit="cover"
                         contentPosition="top"
+                        transition={0}
+                        cachePolicy="memory-disk"
+                        recyclingKey={`hero-${item.id}-${isRest ? 'rest' : 'work'}`}
                       />
 
                       {/* Seamless Dark Gradient - Blends 4:5 image bottom edge into solid #0B0B0C text zone */}
@@ -1828,7 +1898,7 @@ export default function Home() {
                   </View>
                   <View style={{ flex: 1 }}>
                     <Text style={styles.altWorkoutQuickTitle}>{language === 'vi' ? 'Hồi Phục & Thể Thao Khác' : 'Active Recovery & Cardio'}</Text>
-                    <Text style={styles.altWorkoutQuickDesc}>{language === 'vi' ? 'Ghi nhận chạy bộ, bơi lội, đạp xe... giữ Streak!' : 'Log outdoor cardio to keep your streak active!'}</Text>
+                    <Text style={styles.altWorkoutQuickDesc}>{language === 'vi' ? 'Ghi nhận chạy bộ, bơi lội, đạp xe để giữ chuỗi!' : 'Log outdoor cardio to keep your streak active!'}</Text>
                   </View>
                 </View>
                 <View style={styles.altWorkoutQuickBtn}>
@@ -1842,7 +1912,10 @@ export default function Home() {
             <PopUpItem index={3} style={{ marginTop: Spacing.xs }}>
               <Text style={styles.sectionTitle}>{language === 'vi' ? 'TIẾN TRÌNH TUẦN NÀY' : 'WEEKLY PROGRESS'}</Text>
               <View style={styles.weeklyTrackerCard}>
-                {['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'].map((dayName, idx) => {
+                {(language === 'vi'
+                  ? ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN']
+                  : ['M', 'T', 'W', 'T', 'F', 'S', 'S']
+                ).map((dayName, idx) => {
                   const isCompleted = completedDays.includes(idx);
                   const routine = weeklyRoutines.find(r => r.day_of_week === idx);
                   const isRest = routine?.is_rest === 1;
@@ -2501,40 +2574,42 @@ const styles = StyleSheet.create({
   },
   streakModalContainer: {
     flex: 1,
-    backgroundColor: '#060608',
+    backgroundColor: '#050506',
   },
   streakModalHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
     paddingHorizontal: Spacing.lg,
-    paddingVertical: Spacing.md,
+    paddingVertical: 12,
   },
   streakModalHeaderBtn: {
     width: 40,
     height: 40,
     borderRadius: 20,
-    backgroundColor: '#121214',
+    backgroundColor: '#111216',
     justifyContent: 'center',
     alignItems: 'center',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.06)',
+    borderColor: 'rgba(255,255,255,0.08)',
   },
   streakModalHeaderTitle: {
     color: '#FFFFFF',
-    fontSize: 16,
-    fontWeight: '700',
+    fontSize: 17,
+    fontWeight: '800',
+    letterSpacing: -0.2,
   },
   streakModalScroll: {
-    paddingHorizontal: Spacing.xl,
+    paddingHorizontal: Spacing.lg,
     paddingBottom: 40,
   },
   streakModalHeroCard: {
     padding: 20,
     borderRadius: 24,
-    borderWidth: 1.5,
-    borderColor: 'rgba(255, 149, 0, 0.15)',
-    marginTop: 15,
+    backgroundColor: '#111216',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 104, 32, 0.22)',
+    marginTop: 8,
     marginBottom: 12,
     overflow: 'hidden',
   },
@@ -2544,7 +2619,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   streakHeroProgressSection: {
-    marginTop: 15,
+    marginTop: 16,
   },
   streakHeroProgressDivider: {
     height: 1,
@@ -2565,7 +2640,7 @@ const styles = StyleSheet.create({
     flexShrink: 1,
   },
   streakHeroMilestoneDays: {
-    color: '#FF9500',
+    color: '#FF9F0A',
     fontSize: 12,
     fontWeight: '700',
     flexShrink: 0,
@@ -2579,8 +2654,9 @@ const styles = StyleSheet.create({
     flex: 1,
     padding: 16,
     borderRadius: 20,
-    borderWidth: 1.5,
-    borderColor: 'rgba(255, 255, 255, 0.04)',
+    backgroundColor: '#111216',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
   },
   streakStatHeader: {
     flexDirection: 'row',
@@ -2591,19 +2667,70 @@ const styles = StyleSheet.create({
   streakStatLabel: {
     fontSize: 10,
     fontWeight: '800',
-    letterSpacing: 0.5,
+    letterSpacing: 0.6,
   },
   streakStatValue: {
     color: '#FFFFFF',
-    fontSize: 24,
+    fontSize: 26,
     fontWeight: '900',
-    letterSpacing: -0.5,
+    letterSpacing: -0.6,
+    fontVariant: ['tabular-nums'],
   },
   streakStatSub: {
-    color: 'rgba(255, 255, 255, 0.35)',
-    fontSize: 10,
+    color: 'rgba(255, 255, 255, 0.42)',
+    fontSize: 11,
     fontWeight: '500',
     marginTop: 4,
+  },
+  streakWeekCard: {
+    backgroundColor: '#111216',
+    borderRadius: 22,
+    padding: 18,
+    marginBottom: 12,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+  },
+  streakSectionTitle: {
+    color: 'rgba(255, 255, 255, 0.45)',
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 1,
+    marginBottom: 14,
+  },
+  weekCircleToday: {
+    borderWidth: 1.5,
+    borderColor: '#FF9F0A',
+    borderStyle: 'solid',
+  },
+  calendarLegendRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 16,
+    marginBottom: 16,
+  },
+  calendarLegendItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  calendarLegendDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+  },
+  calendarLegendText: {
+    color: 'rgba(255,255,255,0.48)',
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  calendarDayTodayRing: {
+    borderWidth: 1.5,
+    borderColor: '#FF9F0A',
+  },
+  calendarDaySkippedText: {
+    color: 'rgba(255,255,255,0.45)',
+    fontSize: 13,
+    fontWeight: '600',
   },
   streakModalHero: {
     flexDirection: 'row',
@@ -2760,147 +2887,151 @@ const styles = StyleSheet.create({
     width: '100%',
     height: 44,
     justifyContent: 'center',
-    marginBottom: 30,
+    marginBottom: 4,
   },
   weekLineBackground: {
     position: 'absolute',
     left: 19,
     right: 19,
-    height: 5,
-    backgroundColor: 'rgba(255, 255, 255, 0.06)',
-    borderRadius: 2.5,
-    top: 19.5,
+    height: 4,
+    backgroundColor: 'rgba(255, 255, 255, 0.07)',
+    borderRadius: 2,
+    top: 20,
   },
   weekLineActiveSegment: {
     position: 'absolute',
     width: '14.28%',
-    height: 5,
-    backgroundColor: '#FF9500',
-    top: 19.5,
+    height: 4,
+    backgroundColor: '#FF9F0A',
+    top: 20,
     zIndex: 1,
   },
   weekCircleCompleted: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     backgroundColor: '#FFFFFF',
     justifyContent: 'center',
     alignItems: 'center',
-    shadowColor: '#FF9500',
+    shadowColor: '#FF9F0A',
     shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: 0.6,
+    shadowOpacity: 0.45,
     shadowRadius: 8,
     elevation: 4,
   },
   weekCircleRest: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: '#121214',
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: '#1A1B20',
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.06)',
+    borderColor: 'rgba(255, 255, 255, 0.08)',
     justifyContent: 'center',
     alignItems: 'center',
   },
   weekCircleFuture: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: '#121214',
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: 'rgba(255, 255, 255, 0.03)',
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.06)',
     justifyContent: 'center',
     alignItems: 'center',
   },
   weekCircleSkipped: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: '#121214',
-    borderWidth: 1.5,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: '#16171C',
+    borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.12)',
-    borderStyle: 'dashed',
     justifyContent: 'center',
     alignItems: 'center',
   },
   metricsRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    marginBottom: 16,
+    marginBottom: 12,
   },
   metricCard: {
     flex: 1,
-    backgroundColor: '#121214',
-    borderRadius: 18,
+    backgroundColor: '#111216',
+    borderRadius: 20,
     padding: 16,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.05)',
+    borderColor: 'rgba(255, 255, 255, 0.08)',
   },
   metricCardIconContainer: {
     width: 36,
     height: 36,
     borderRadius: 18,
-    backgroundColor: 'rgba(255, 255, 255, 0.03)',
+    backgroundColor: 'rgba(255, 255, 255, 0.04)',
     justifyContent: 'center',
     alignItems: 'center',
-    marginBottom: 12,
+    marginBottom: 10,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.05)',
+    borderColor: 'rgba(255, 255, 255, 0.06)',
   },
   metricCardText: {
     marginTop: 4,
   },
   metricCardValue: {
     fontSize: 24,
-    fontWeight: '800',
+    fontWeight: '900',
     color: '#FFFFFF',
+    fontVariant: ['tabular-nums'],
   },
   metricCardLabel: {
-    color: 'rgba(255, 255, 255, 0.5)',
+    color: 'rgba(255, 255, 255, 0.45)',
     fontSize: 13,
     fontWeight: '600',
   },
   calendarCard: {
-    backgroundColor: '#121214',
+    backgroundColor: '#111216',
     borderRadius: 24,
     padding: 18,
-    marginTop: 8,
+    marginTop: 0,
     marginBottom: 20,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.05)',
+    borderColor: 'rgba(255, 255, 255, 0.08)',
   },
   calendarHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 18,
+    marginBottom: 14,
   },
   calendarMonthText: {
     color: '#FFFFFF',
-    fontSize: 20,
+    fontSize: 18,
     fontWeight: '800',
+    letterSpacing: -0.2,
   },
   calendarNavRow: {
     flexDirection: 'row',
     gap: 8,
   },
   calendarNavBtn: {
-    padding: 6,
-    backgroundColor: 'rgba(255,255,255,0.04)',
-    borderRadius: 8,
+    width: 32,
+    height: 32,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: 'rgba(255,255,255,0.05)',
+    borderRadius: 10,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.05)',
+    borderColor: 'rgba(255,255,255,0.08)',
   },
   calendarWeekdaysRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    marginBottom: 12,
+    marginBottom: 10,
   },
   calendarWeekdayText: {
-    color: 'rgba(255, 255, 255, 0.4)',
-    fontSize: 12,
+    color: 'rgba(255, 255, 255, 0.42)',
+    fontSize: 11,
     fontWeight: '700',
-    width: 38,
+    width: 36,
     textAlign: 'center',
   },
   calendarGridRow: {
@@ -2909,55 +3040,54 @@ const styles = StyleSheet.create({
     marginBottom: 10,
   },
   calendarDayEmpty: {
-    width: 38,
-    height: 38,
+    width: 36,
+    height: 36,
   },
   calendarDayCompleted: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     backgroundColor: '#FFFFFF',
     justifyContent: 'center',
     alignItems: 'center',
-    shadowColor: '#FF9500',
+    shadowColor: '#FF9F0A',
     shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: 0.6,
+    shadowOpacity: 0.45,
     shadowRadius: 8,
     elevation: 4,
   },
   calendarDayRest: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: '#1E1E22',
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: '#1A1B20',
     justifyContent: 'center',
     alignItems: 'center',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.05)',
+    borderColor: 'rgba(255,255,255,0.07)',
   },
   calendarDayFuture: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: '#121214',
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: 'rgba(255,255,255,0.02)',
     justifyContent: 'center',
     alignItems: 'center',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.03)',
+    borderColor: 'rgba(255,255,255,0.04)',
   },
   calendarDayFutureText: {
     color: 'rgba(255, 255, 255, 0.3)',
-    fontSize: 14,
+    fontSize: 13,
     fontWeight: '600',
   },
   calendarDaySkipped: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: '#121214',
-    borderWidth: 1.5,
-    borderColor: 'rgba(255, 255, 255, 0.1)',
-    borderStyle: 'dashed',
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: '#16171C',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
     justifyContent: 'center',
     alignItems: 'center',
   },

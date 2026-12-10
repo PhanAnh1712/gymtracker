@@ -26,3 +26,5 @@ export { default as RulerPicker } from './RulerPicker';
 export { default as PhotoViewerModal } from './PhotoViewerModal';
 export { default as DailyStepsCard } from './DailyStepsCard';
 export { default as BurnedCaloriesCard } from './BurnedCaloriesCard';
+export { default as EffortSlider } from './EffortSlider';
+export { default as SegmentedControl } from './SegmentedControl';

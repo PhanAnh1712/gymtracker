@@ -13,6 +13,7 @@ import {
   Dimensions,
   Platform,
   Pressable,
+  Keyboard,
   KeyboardAvoidingView,
 } from 'react-native';
 import { router } from 'expo-router';
@@ -33,6 +34,8 @@ import {
   Flame,
   Droplets,
   Footprints,
+  Minus,
+  Plus,
 } from 'lucide-react-native';
 import Animated, { 
   FadeIn, 
@@ -61,12 +64,12 @@ import {
   scheduleMeasurementReminder,
 } from '@/utils/notifications';
 import { useLanguage } from '@/context/LanguageContext';
-import { ScreenTransition, RulerPicker } from '@/components/core';
+import { ScreenTransition, RulerPicker, EffortSlider } from '@/components/core';
 import PrimaryButton from '@/components/core/PrimaryButton';
 import { playSFX } from '@/utils/audio';
-import * as FileSystem from 'expo-file-system/legacy';
+import { File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
-import * as MediaLibrary from 'expo-media-library';
+import { Asset, requestPermissionsAsync } from 'expo-media-library';
 import * as DocumentPicker from 'expo-document-picker';
 import * as Notifications from 'expo-notifications';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -267,43 +270,68 @@ export default function SettingsScreen() {
   const handleExportData = async () => {
     try {
       if (Platform.OS !== 'web') {
-        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
       }
       playSFX('bading_success').catch(() => {});
-      
+
       const db = await getDatabase();
-      const exportPayload = {
-        exported_at: new Date().toISOString(),
-        profile: await db.getAllAsync('SELECT * FROM user_profile'),
-        routines: await db.getAllAsync('SELECT * FROM routines'),
-        routine_exercises: await db.getAllAsync('SELECT * FROM routine_exercises'),
-        workout_sessions: await db.getAllAsync('SELECT * FROM workout_sessions'),
-        set_logs: await db.getAllAsync('SELECT * FROM set_logs'),
-        personal_records: await db.getAllAsync('SELECT * FROM personal_records'),
-        user_milestones: await db.getAllAsync('SELECT * FROM user_milestones'),
+      const safeSelectAll = async (tableName: string) => {
+        try {
+          return await db.getAllAsync(`SELECT * FROM ${tableName}`);
+        } catch {
+          return [];
+        }
       };
-      
+
+      const exportPayload = {
+        version: 2,
+        exported_at: new Date().toISOString(),
+        profile: await safeSelectAll('user_profile'),
+        routines: await safeSelectAll('routines'),
+        routine_exercises: await safeSelectAll('routine_exercises'),
+        workout_sessions: await safeSelectAll('workout_sessions'),
+        set_logs: await safeSelectAll('set_logs'),
+        personal_records: await safeSelectAll('personal_records'),
+        user_milestones: await safeSelectAll('user_milestones'),
+        daily_steps: await safeSelectAll('daily_steps'),
+        water_logs: await safeSelectAll('water_logs'),
+        calorie_logs: await safeSelectAll('calorie_logs'),
+        weight_logs: await safeSelectAll('weight_logs'),
+        body_measurements: await safeSelectAll('body_measurements'),
+        workout_session_unlocks: await safeSelectAll('workout_session_unlocks'),
+        preferences: {
+          daily_step_goal: dailyStepGoal,
+          reminder_time: reminderTime,
+        },
+      };
+
       const jsonStr = JSON.stringify(exportPayload, null, 2);
-      const fileUri = FileSystem.documentDirectory + 'kinetix_workout_backup.json';
-      await FileSystem.writeAsStringAsync(fileUri, jsonStr, { encoding: FileSystem.EncodingType.UTF8 });
-      
+      const dateStamp = new Date().toISOString().slice(0, 10);
+      const backupFile = new File(Paths.cache, `core_workout_backup_${dateStamp}.json`);
+      backupFile.create({ overwrite: true });
+      await backupFile.write(jsonStr);
+
       if (await Sharing.isAvailableAsync()) {
-        await Sharing.shareAsync(fileUri, {
+        await Sharing.shareAsync(backupFile.uri, {
           mimeType: 'application/json',
           dialogTitle: language === 'vi' ? 'Xuất dữ liệu tập luyện' : 'Export Workout Data',
-          UTI: 'public.json'
+          UTI: 'public.json',
         });
       } else {
         Alert.alert(
           language === 'vi' ? 'Không hỗ trợ' : 'Not Supported',
-          language === 'vi' ? 'Thiết bị không hỗ trợ tính năng chia sẻ tệp.' : 'Sharing is not supported on this device.'
+          language === 'vi'
+            ? 'Thiết bị không hỗ trợ tính năng chia sẻ tệp.'
+            : 'Sharing is not supported on this device.'
         );
       }
     } catch (e: any) {
       console.error('Failed to export data:', e);
       Alert.alert(
         language === 'vi' ? 'Lỗi' : 'Error',
-        language === 'vi' ? 'Không thể xuất dữ liệu: ' + e.message : 'Failed to export data: ' + e.message
+        language === 'vi'
+          ? 'Không thể xuất dữ liệu: ' + (e?.message || 'Unknown error')
+          : 'Failed to export data: ' + (e?.message || 'Unknown error')
       );
     }
   };
@@ -311,11 +339,11 @@ export default function SettingsScreen() {
   const handleImportData = async () => {
     try {
       if (Platform.OS !== 'web') {
-        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
       }
-      
+
       const result = await DocumentPicker.getDocumentAsync({
-        type: 'application/json',
+        type: ['application/json', 'text/plain', '*/*'],
         copyToCacheDirectory: true,
       });
 
@@ -324,16 +352,20 @@ export default function SettingsScreen() {
       }
 
       const fileUri = result.assets[0].uri;
-      const fileContent = await FileSystem.readAsStringAsync(fileUri, {
-        encoding: FileSystem.EncodingType.UTF8,
-      });
+      let fileContent = '';
+      try {
+        fileContent = await new File(fileUri).text();
+      } catch {
+        const resp = await fetch(fileUri);
+        fileContent = await resp.text();
+      }
 
       const importPayload = JSON.parse(fileContent);
 
       if (!importPayload.profile || !importPayload.routines) {
         throw new Error(
-          language === 'vi' 
-            ? 'Định dạng file sao lưu không hợp lệ.' 
+          language === 'vi'
+            ? 'Định dạng file sao lưu không hợp lệ.'
             : 'Invalid backup file format.'
         );
       }
@@ -361,25 +393,50 @@ export default function SettingsScreen() {
                   { name: 'set_logs', data: importPayload.set_logs },
                   { name: 'personal_records', data: importPayload.personal_records },
                   { name: 'user_milestones', data: importPayload.user_milestones },
+                  { name: 'daily_steps', data: importPayload.daily_steps },
+                  { name: 'water_logs', data: importPayload.water_logs },
+                  { name: 'calorie_logs', data: importPayload.calorie_logs },
+                  { name: 'weight_logs', data: importPayload.weight_logs },
+                  { name: 'body_measurements', data: importPayload.body_measurements },
+                  { name: 'workout_session_unlocks', data: importPayload.workout_session_unlocks },
                 ];
 
                 await db.withTransactionAsync(async () => {
                   for (const table of tables) {
                     if (table.data && Array.isArray(table.data)) {
+                      const colRows = await db
+                        .getAllAsync<{ name: string }>(`PRAGMA table_info(${table.name})`)
+                        .catch(() => []);
+                      if (colRows.length === 0) continue;
+                      const validCols = new Set(colRows.map((c) => c.name));
+
                       await db.runAsync(`DELETE FROM ${table.name}`);
                       for (const row of table.data) {
-                        const keys = Object.keys(row);
-                        const values = Object.values(row);
+                        if (!row || typeof row !== 'object') continue;
+                        const keys = Object.keys(row).filter((k) => validCols.has(k));
+                        if (keys.length === 0) continue;
+                        const values = keys.map((k) => row[k]);
                         const placeholders = keys.map(() => '?').join(', ');
-                        const sql = `INSERT INTO ${table.name} (${keys.join(', ')}) VALUES (${placeholders})`;
+                        const sql = `INSERT OR REPLACE INTO ${table.name} (${keys.join(', ')}) VALUES (${placeholders})`;
                         await db.runAsync(sql, values as any[]);
                       }
                     }
                   }
                 });
 
+                const restoredStepGoal = Number(importPayload.preferences?.daily_step_goal);
+                if (
+                  Number.isFinite(restoredStepGoal) &&
+                  restoredStepGoal >= 1000 &&
+                  restoredStepGoal <= 50000
+                ) {
+                  const clampedGoal = Math.round(restoredStepGoal);
+                  setDailyStepGoal(clampedGoal);
+                  await AsyncStorage.setItem('daily_step_goal', String(clampedGoal));
+                }
+
                 if (Platform.OS !== 'web') {
-                  Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+                  Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
                 }
                 playSFX('badading_celebration').catch(() => {});
 
@@ -395,14 +452,14 @@ export default function SettingsScreen() {
                 Alert.alert(
                   language === 'vi' ? 'Lỗi' : 'Error',
                   language === 'vi'
-                    ? 'Khôi phục dữ liệu thất bại: ' + err.message
-                    : 'Restore failed: ' + err.message
+                    ? 'Khôi phục dữ liệu thất bại: ' + (err?.message || 'Unknown error')
+                    : 'Restore failed: ' + (err?.message || 'Unknown error')
                 );
               } finally {
                 setLoading(false);
               }
-            }
-          }
+            },
+          },
         ]
       );
     } catch (e: any) {
@@ -410,8 +467,8 @@ export default function SettingsScreen() {
       Alert.alert(
         language === 'vi' ? 'Lỗi' : 'Error',
         language === 'vi'
-          ? 'Không thể mở hoặc phân tích file: ' + e.message
-          : 'Cannot open or parse file: ' + e.message
+          ? 'Không thể mở hoặc phân tích file: ' + (e?.message || 'Unknown error')
+          : 'Cannot open or parse file: ' + (e?.message || 'Unknown error')
       );
     }
   };
@@ -419,66 +476,70 @@ export default function SettingsScreen() {
   const handleExportPhotos = async () => {
     try {
       if (Platform.OS !== 'web') {
-        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
       }
       playSFX('bading_success').catch(() => {});
-      
+
       const db = await getDatabase();
       const sessions = await db.getAllAsync<{ photo_uri: string }>(
         'SELECT photo_uri FROM workout_sessions WHERE photo_uri IS NOT NULL AND photo_uri != ""'
       );
-      
-      const validPhotos = sessions.filter(s => s.photo_uri);
-      
+
+      const validPhotos = sessions.filter((s) => s.photo_uri);
+
       if (validPhotos.length === 0) {
         Alert.alert(
           language === 'vi' ? 'Thông báo' : 'Notice',
-          language === 'vi' 
-            ? 'Bạn chưa lưu ảnh kỷ niệm tập luyện nào để xuất!' 
+          language === 'vi'
+            ? 'Bạn chưa lưu ảnh kỷ niệm tập luyện nào để xuất!'
             : 'You have not saved any workout photos to export!'
         );
         return;
       }
-      
-      const { status } = await MediaLibrary.requestPermissionsAsync();
+
+      const { status } = await requestPermissionsAsync(true);
       if (status !== 'granted') {
         Alert.alert(
           language === 'vi' ? 'Quyền truy cập' : 'Permission Required',
-          language === 'vi' 
-            ? 'Vui lòng cấp quyền truy cập Thư viện ảnh để tải ảnh về.' 
+          language === 'vi'
+            ? 'Vui lòng cấp quyền lưu vào Thư viện ảnh để tải ảnh về.'
             : 'Photo library permission is required to save photos.'
         );
         return;
       }
-      
+
       let savedCount = 0;
       for (const session of validPhotos) {
         try {
-          await MediaLibrary.saveToLibraryAsync(session.photo_uri);
+          await Asset.create(session.photo_uri);
           savedCount++;
         } catch (e) {
           console.error('Failed to save photo:', session.photo_uri, e);
         }
       }
-      
+
       if (savedCount > 0) {
         Alert.alert(
           language === 'vi' ? 'Thành công' : 'Success',
-          language === 'vi' 
-            ? `Đã tải thành công ${savedCount} ảnh kỷ niệm vào Album ảnh của bạn.` 
+          language === 'vi'
+            ? `Đã tải thành công ${savedCount} ảnh kỷ niệm vào Album ảnh của bạn.`
             : `Successfully saved ${savedCount} workout photos to your Photo Album.`
         );
       } else {
         Alert.alert(
           language === 'vi' ? 'Thất bại' : 'Failed',
-          language === 'vi' ? 'Không thể lưu ảnh vào album.' : 'Failed to save photos to album.'
+          language === 'vi'
+            ? 'Không thể lưu ảnh vào album.'
+            : 'Failed to save photos to album.'
         );
       }
     } catch (e: any) {
       console.error('Failed to export photos:', e);
       Alert.alert(
         language === 'vi' ? 'Lỗi' : 'Error',
-        language === 'vi' ? 'Không thể xuất ảnh: ' + e.message : 'Failed to export photos: ' + e.message
+        language === 'vi'
+          ? 'Không thể xuất ảnh: ' + (e?.message || 'Unknown error')
+          : 'Failed to export photos: ' + (e?.message || 'Unknown error')
       );
     }
   };
@@ -497,7 +558,8 @@ export default function SettingsScreen() {
       setWeight(p.weight > 0 ? p.weight.toString() : '');
       setGoal(p.goal || 'muscle');
       setExperience(p.experience_level || 'intermediate');
-      setUnit(p.unit || 'kg');
+      const savedWeightUnit = await AsyncStorage.getItem('weight_unit');
+      setUnit(savedWeightUnit === 'lbs' ? 'lbs' : (p.unit || 'kg'));
       setTrainingDays(p.training_days_per_week || 4);
       setDuration(p.preferred_duration || 60);
       
@@ -625,8 +687,10 @@ export default function SettingsScreen() {
       hasChanged = true;
     } else if (sheetType === 'unit' && resolveValue !== unit) {
       setUnit(resolveValue);
-      updateFields.unit = resolveValue;
-      hasChanged = true;
+      await AsyncStorage.setItem('weight_unit', resolveValue);
+      if (Platform.OS !== 'web') {
+        Haptics.selectionAsync().catch(() => {});
+      }
     } else if (sheetType === 'duration' && resolveValue !== duration) {
       setDuration(resolveValue);
       updateFields.preferred_duration = resolveValue;
@@ -1119,26 +1183,36 @@ export default function SettingsScreen() {
         visible={sheetVisible}
         transparent
         animationType="fade"
-        onRequestClose={() => setSheetVisible(false)}
+        statusBarTranslucent
+        onRequestClose={() => {
+          Keyboard.dismiss();
+          setSheetVisible(false);
+        }}
       >
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-          style={StyleSheet.absoluteFill}
-        >
-          {/* [Animation Polish] Backdrop dimming overlay opacity: 0 -> 0.6 */}
+        <View style={{ flex: 1 }}>
+          {/* Fullscreen Backdrop OUTSIDE KeyboardAvoidingView so nothing behind ever peeks through */}
           <Pressable 
-            style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0, 0, 0, 0.6)' }]} 
-            onPress={() => setSheetVisible(false)} 
+            style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0, 0, 0, 0.72)' }]} 
+            onPress={() => {
+              Keyboard.dismiss();
+              setSheetVisible(false);
+            }} 
           />
 
-          {/* [Animation Polish] Bottom Sheet critically damped spring */}
-          <Animated.View 
-            entering={SlideInDown.springify().damping(32).stiffness(350).mass(0.8)} 
-            style={[styles.sheetContainer, { position: 'absolute', bottom: 0, left: 0, right: 0 }]}
+          <KeyboardAvoidingView
+            behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+            style={{ flex: 1, justifyContent: 'flex-end', paddingTop: Platform.OS === 'ios' ? 64 : 32 }}
+            pointerEvents="box-none"
           >
-            <View style={styles.sheetContent}>
-              <View style={styles.sheetDragHandle} />
-              
+            {/* [Animation Polish] Bottom Sheet critically damped spring */}
+            <Animated.View 
+              entering={SlideInDown.springify().damping(32).stiffness(350).mass(0.8)} 
+              style={[
+                styles.sheetContainer,
+                { flexShrink: 1, maxHeight: '100%' },
+              ]}
+            >
+              <View style={styles.sheetContent}>
               <View style={styles.sheetHeader}>
                 <Text style={styles.sheetTitle}>
                   {sheetType === 'goal' && t('settings.workout_goal')}
@@ -1154,7 +1228,12 @@ export default function SettingsScreen() {
                   {sheetType === 'reminderTime' && t('settings.reminder_time')}
                   {sheetType === 'stepGoal' && (language === 'vi' ? 'Mục tiêu bước chân' : 'Daily Step Goal')}
                 </Text>
-                <TouchableOpacity onPress={() => setSheetVisible(false)}>
+                <TouchableOpacity
+                  onPress={() => {
+                    Keyboard.dismiss();
+                    setSheetVisible(false);
+                  }}
+                >
                   <X size={18} color="#FFFFFF" />
                 </TouchableOpacity>
               </View>
@@ -1371,7 +1450,7 @@ export default function SettingsScreen() {
                         onChange={setTempWeight}
                         unit={unit}
                         themeColor={Colors.gold}
-                        step={unit === 'kg' ? 0.1 : 1}
+                        step={unit === 'kg' ? 0.5 : 1}
                       />
                     </View>
 
@@ -1414,27 +1493,40 @@ export default function SettingsScreen() {
                       <View style={styles.wheelColumn}>
                         <ScrollView
                           ref={hourScrollRef}
+                          nestedScrollEnabled
                           showsVerticalScrollIndicator={false}
                           snapToInterval={44}
                           decelerationRate="fast"
+                          contentOffset={{ x: 0, y: pickerHours * 44 }}
                           contentContainerStyle={styles.wheelScrollContent}
                           onScrollEndDrag={(e) => {
                             const idx = Math.max(0, Math.min(23, Math.round(e.nativeEvent.contentOffset.y / 44)));
+                            if (idx !== pickerHours && Platform.OS !== 'web') Haptics.selectionAsync().catch(() => {});
                             setPickerHours(idx);
                           }}
                           onMomentumScrollEnd={(e) => {
                             const idx = Math.max(0, Math.min(23, Math.round(e.nativeEvent.contentOffset.y / 44)));
+                            if (idx !== pickerHours && Platform.OS !== 'web') Haptics.selectionAsync().catch(() => {});
                             setPickerHours(idx);
                           }}
                         >
                           <View style={styles.wheelPaddingItem} />
                           <View style={styles.wheelPaddingItem} />
                           {Array.from({ length: 24 }).map((_, i) => (
-                            <View key={`h-${i}`} style={styles.wheelItem}>
+                            <TouchableOpacity
+                              key={`h-${i}`}
+                              activeOpacity={0.7}
+                              onPress={() => {
+                                if (Platform.OS !== 'web') Haptics.selectionAsync().catch(() => {});
+                                setPickerHours(i);
+                                hourScrollRef.current?.scrollTo({ y: i * 44, animated: true });
+                              }}
+                              style={styles.wheelItem}
+                            >
                               <Text style={[styles.wheelItemText, pickerHours === i && styles.wheelItemTextActive]}>
                                 {i.toString().padStart(2, '0')}h
                               </Text>
-                            </View>
+                            </TouchableOpacity>
                           ))}
                           <View style={styles.wheelPaddingItem} />
                           <View style={styles.wheelPaddingItem} />
@@ -1445,27 +1537,40 @@ export default function SettingsScreen() {
                       <View style={styles.wheelColumn}>
                         <ScrollView
                           ref={minScrollRef}
+                          nestedScrollEnabled
                           showsVerticalScrollIndicator={false}
                           snapToInterval={44}
                           decelerationRate="fast"
+                          contentOffset={{ x: 0, y: pickerMinutes * 44 }}
                           contentContainerStyle={styles.wheelScrollContent}
                           onScrollEndDrag={(e) => {
                             const idx = Math.max(0, Math.min(59, Math.round(e.nativeEvent.contentOffset.y / 44)));
+                            if (idx !== pickerMinutes && Platform.OS !== 'web') Haptics.selectionAsync().catch(() => {});
                             setPickerMinutes(idx);
                           }}
                           onMomentumScrollEnd={(e) => {
                             const idx = Math.max(0, Math.min(59, Math.round(e.nativeEvent.contentOffset.y / 44)));
+                            if (idx !== pickerMinutes && Platform.OS !== 'web') Haptics.selectionAsync().catch(() => {});
                             setPickerMinutes(idx);
                           }}
                         >
                           <View style={styles.wheelPaddingItem} />
                           <View style={styles.wheelPaddingItem} />
                           {Array.from({ length: 60 }).map((_, i) => (
-                            <View key={`m-${i}`} style={styles.wheelItem}>
+                            <TouchableOpacity
+                              key={`m-${i}`}
+                              activeOpacity={0.7}
+                              onPress={() => {
+                                if (Platform.OS !== 'web') Haptics.selectionAsync().catch(() => {});
+                                setPickerMinutes(i);
+                                minScrollRef.current?.scrollTo({ y: i * 44, animated: true });
+                              }}
+                              style={styles.wheelItem}
+                            >
                               <Text style={[styles.wheelItemText, pickerMinutes === i && styles.wheelItemTextActive]}>
                                 {i.toString().padStart(2, '0')}m
                               </Text>
-                            </View>
+                            </TouchableOpacity>
                           ))}
                           <View style={styles.wheelPaddingItem} />
                           <View style={styles.wheelPaddingItem} />
@@ -1480,63 +1585,116 @@ export default function SettingsScreen() {
                   </View>
                 )}
 
-                {/* Step Goal Option (Presets + Custom Number Input) */}
-                {sheetType === 'stepGoal' && (
-                  <View style={styles.sheetForm}>
-                    <Text style={styles.formLabel}>
-                      {language === 'vi' ? 'CHỌN NHANH MỤC TIÊU' : 'QUICK PRESETS'}
-                    </Text>
-                    <View style={styles.chipsContainer}>
-                      {[5000, 8000, 10000, 12000, 15000].map((preset) => {
-                        const active = parseInt(tempStepGoalInput.replace(/[^0-9]/g, ''), 10) === preset;
-                        return (
-                          <TouchableOpacity
-                            key={preset}
-                            style={[styles.chipItem, active && styles.chipItemActive]}
-                            onPress={() => {
-                              if (Platform.OS !== 'web') Haptics.selectionAsync().catch(() => {});
-                              setTempStepGoalInput(String(preset));
-                            }}
-                            activeOpacity={0.8}
-                          >
-                            <Text style={[styles.chipText, active && styles.chipTextActive]}>
-                              {preset.toLocaleString()}
-                            </Text>
-                          </TouchableOpacity>
-                        );
-                      })}
-                    </View>
+                {/* Step Goal Option (Redesigned Apple Fitness-Style UI) */}
+                {sheetType === 'stepGoal' && (() => {
+                  const parsedSteps = parseInt(tempStepGoalInput.replace(/[^0-9]/g, ''), 10) || 0;
+                  const clampedDisplay = Math.max(0, Math.min(50000, parsedSteps));
+                  const heightCm = parseFloat(height) || 0;
+                  const weightKg = parseFloat(weight) || 0;
+                  const strideM = heightCm > 100 ? (heightCm * 0.415) / 100 : 0.72;
+                  const estKm = ((clampedDisplay * strideM) / 1000).toFixed(1);
+                  const estKcal = Math.round(
+                    clampedDisplay * (weightKg > 30 ? weightKg * 0.00057 : 0.04)
+                  );
 
-                    <Text style={styles.formLabel}>
-                      {language === 'vi' ? 'HOẶC NHẬP SỐ TÙY CHỈNH (1.000 – 50.000)' : 'OR ENTER CUSTOM GOAL (1,000 – 50,000)'}
-                    </Text>
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                      <TextInput
-                        style={[styles.formInput, { flex: 1 }]}
-                        value={tempStepGoalInput}
-                        onChangeText={(txt) => setTempStepGoalInput(txt.replace(/[^0-9]/g, ''))}
-                        placeholder="8000"
-                        placeholderTextColor="#6B6B6B"
-                        keyboardType="number-pad"
-                        maxLength={5}
-                        returnKeyType="done"
+                  const tier =
+                    clampedDisplay < 6000
+                      ? {
+                          label: language === 'vi' ? 'NHẸ NHÀNG' : 'LIGHT',
+                          color: '#38BDF8',
+                        }
+                      : clampedDisplay < 10000
+                        ? {
+                            label: language === 'vi' ? 'CÂN BẰNG' : 'BALANCED',
+                            color: '#34C759',
+                          }
+                        : clampedDisplay < 14000
+                          ? {
+                              label: language === 'vi' ? 'NĂNG ĐỘNG' : 'ACTIVE',
+                              color: '#FF9F0A',
+                            }
+                          : {
+                              label: language === 'vi' ? 'VẬN ĐỘNG VIÊN' : 'ATHLETE',
+                              color: '#FF6820',
+                            };
+
+                  const adjustStepGoal = (delta: number) => {
+                    if (Platform.OS !== 'web') Haptics.selectionAsync().catch(() => {});
+                    const base = parsedSteps >= 1000 ? parsedSteps : dailyStepGoal;
+                    const next = Math.max(1000, Math.min(50000, Math.round((base + delta) / 500) * 500));
+                    setTempStepGoalInput(String(next));
+                  };
+
+                  return (
+                    <View style={styles.stepSheetWrap}>
+                      {/* Glowing Effort Slider for Quick Targets */}
+                      <EffortSlider
+                        overline={language === 'vi' ? 'MỨC MỤC TIÊU PHỔ BIẾN' : 'POPULAR TARGETS'}
+                        value={
+                          [5000, 8000, 10000, 12000, 15000].reduce((prev, curr) =>
+                            Math.abs(curr - clampedDisplay) < Math.abs(prev - clampedDisplay) ? curr : prev
+                          )
+                        }
+                        onChange={(val) => setTempStepGoalInput(String(val))}
+                        steps={[
+                          { value: 5000, label: '5k', displayValue: '5.000 bước' },
+                          { value: 8000, label: '8k', displayValue: '8.000 bước' },
+                          { value: 10000, label: '10k', displayValue: '10.000 bước' },
+                          { value: 12000, label: '12k', displayValue: '12.000 bước' },
+                          { value: 15000, label: '15k', displayValue: '15.000 bước' },
+                        ]}
                       />
-                      <Text style={{ color: Colors.textSecondary, fontSize: 13, fontWeight: '700' }}>
-                        {language === 'vi' ? 'bước / ngày' : 'steps / day'}
-                      </Text>
-                    </View>
 
-                    <PrimaryButton
-                      title={t('save')}
-                      onPress={() => handleApplyOption()}
-                    />
-                  </View>
-                )}
+                      {/* Custom Numeric Input */}
+                      <View style={{ gap: 8 }}>
+                        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                          <Text style={styles.formLabel}>
+                            {language === 'vi'
+                              ? 'NHẬP SỐ BƯỚC TÙY CHỈNH'
+                              : 'CUSTOM STEP TARGET'}
+                          </Text>
+                          <Text style={{ color: '#8E8E93', fontSize: 11, fontWeight: '600' }}>
+                            ~{estKm} km · ~{estKcal.toLocaleString()} kcal
+                          </Text>
+                        </View>
+                        <View style={styles.stepInputBox}>
+                          <Footprints size={16} color="#38BDF8" />
+                          <TextInput
+                            style={styles.stepCustomInput}
+                            value={tempStepGoalInput}
+                            onChangeText={(txt) => setTempStepGoalInput(txt.replace(/[^0-9]/g, ''))}
+                            placeholder="8000"
+                            placeholderTextColor="#6B6B6B"
+                            keyboardType="number-pad"
+                            maxLength={5}
+                            returnKeyType="done"
+                            onSubmitEditing={() => {
+                              Keyboard.dismiss();
+                              handleApplyOption();
+                            }}
+                          />
+                          <Text style={styles.stepInputUnit}>
+                            {language === 'vi' ? 'bước' : 'steps'}
+                          </Text>
+                        </View>
+                      </View>
+
+                      <PrimaryButton
+                        title={t('save')}
+                        onPress={() => {
+                          Keyboard.dismiss();
+                          handleApplyOption();
+                        }}
+                      />
+                    </View>
+                  );
+                })()}
 
               </View>
             </View>
           </Animated.View>
         </KeyboardAvoidingView>
+        </View>
       </Modal>
 
       {/* Confirmation Modals */}
@@ -2090,6 +2248,139 @@ const styles = StyleSheet.create({
   wheelItemTextActive: {
     color: '#FFFFFF',
     fontSize: 20,
+    fontWeight: '700',
+  },
+  stepSheetWrap: {
+    gap: 16,
+  },
+  stepHeroCard: {
+    backgroundColor: 'rgba(255, 255, 255, 0.03)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+    borderRadius: 20,
+    paddingVertical: 16,
+    paddingHorizontal: 14,
+    alignItems: 'center',
+    gap: 12,
+  },
+  stepTierPill: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  stepTierText: {
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 0.9,
+  },
+  stepStepperRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    width: '100%',
+    gap: 10,
+  },
+  stepAdjustBtn: {
+    width: 54,
+    height: 54,
+    borderRadius: 27,
+    backgroundColor: 'rgba(255, 255, 255, 0.07)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.12)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 1,
+  },
+  stepAdjustSub: {
+    color: '#A1A1AA',
+    fontSize: 9.5,
+    fontWeight: '800',
+  },
+  stepCenterValueBox: {
+    flex: 1,
+    alignItems: 'center',
+  },
+  stepBigNumber: {
+    color: '#FFFFFF',
+    fontSize: 34,
+    fontWeight: '900',
+    letterSpacing: -0.8,
+  },
+  stepBigUnit: {
+    color: '#8E8E93',
+    fontSize: 12.5,
+    fontWeight: '600',
+    marginTop: 2,
+  },
+  stepImpactRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  stepImpactChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  stepImpactDot: {
+    width: 3,
+    height: 3,
+    borderRadius: 1.5,
+    backgroundColor: 'rgba(255, 255, 255, 0.25)',
+  },
+  stepImpactText: {
+    color: '#D4D4D8',
+    fontSize: 12.5,
+    fontWeight: '700',
+  },
+  stepPresetRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  stepPresetPill: {
+    flex: 1,
+    height: 40,
+    borderRadius: 12,
+    backgroundColor: 'rgba(255, 255, 255, 0.03)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stepPresetPillActive: {
+    backgroundColor: '#FFFFFF',
+    borderColor: '#FFFFFF',
+  },
+  stepPresetText: {
+    color: '#A1A1AA',
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  stepPresetTextActive: {
+    color: '#050506',
+  },
+  stepInputBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: 'rgba(255, 255, 255, 0.04)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.1)',
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    height: 50,
+  },
+  stepCustomInput: {
+    flex: 1,
+    color: '#FFFFFF',
+    fontSize: 16,
+    fontWeight: '700',
+    paddingVertical: 0,
+  },
+  stepInputUnit: {
+    color: '#8E8E93',
+    fontSize: 13,
     fontWeight: '700',
   },
 });

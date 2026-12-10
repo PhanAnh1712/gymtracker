@@ -81,6 +81,7 @@ export function useDailySteps({
   const [isRefreshing, setIsRefreshing] = useState(false);
 
   const baseStepsRef = useRef(0);
+  const latestStepsRef = useRef(0);
   const goalRef = useRef(DEFAULT_STEP_GOAL);
   const lastSavedStepsRef = useRef(-1);
   const subscriptionRef = useRef<{ remove: () => void } | null>(null);
@@ -185,6 +186,7 @@ export function useDailySteps({
 
         const baseToday = todayRes?.steps || 0;
         baseStepsRef.current = baseToday;
+        latestStepsRef.current = baseToday;
         lastSavedStepsRef.current = baseToday;
         setSteps(baseToday);
 
@@ -240,6 +242,7 @@ export function useDailySteps({
           dbMap[todayKey]?.steps || 0
         );
         baseStepsRef.current = baseToday;
+        latestStepsRef.current = baseToday;
         lastSavedStepsRef.current = baseToday;
         setSteps(baseToday);
         setWeeklySteps([
@@ -256,13 +259,28 @@ export function useDailySteps({
       // Subscribe to live incremental step updates while app is open
       subscriptionRef.current = Pedometer.watchStepCount((result) => {
         if (!isMountedRef.current) return;
+        const currentKey = toDateKey(new Date());
+        if (currentKey !== todayKey) {
+          // Crossed midnight while app was open: flush yesterday and re-sync new day
+          if (latestStepsRef.current > 0) {
+            upsertDailyStepsBatch([
+              { date: todayKey, steps: latestStepsRef.current, goal: goalRef.current },
+            ]).catch(() => {});
+          }
+          syncStepsAndHistory();
+          return;
+        }
         const nextTotal = baseStepsRef.current + (result?.steps || 0);
+        latestStepsRef.current = nextTotal;
         setSteps(nextTotal);
         setWeeklySteps((prev) =>
           prev.map((day) => (day.isToday ? { ...day, steps: nextTotal } : day))
         );
 
-        if (nextTotal - lastSavedStepsRef.current >= 15 || nextTotal > 0 && lastSavedStepsRef.current === 0) {
+        if (
+          nextTotal - lastSavedStepsRef.current >= 5 ||
+          (nextTotal > 0 && lastSavedStepsRef.current === 0)
+        ) {
           lastSavedStepsRef.current = nextTotal;
           upsertDailyStepsBatch([
             { date: todayKey, steps: nextTotal, goal: goalRef.current },
@@ -327,6 +345,7 @@ export function useDailySteps({
 
       // Backfill recent 7 days directly from iOS Core Motion if missing in SQLite
       const days: PeriodStepEntry[] = [];
+      const backfillBatch: { date: string; steps: number; goal: number }[] = [];
       const sevenDaysAgoMs = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6).getTime();
 
       for (let i = 0; i < 7; i++) {
@@ -336,6 +355,7 @@ export function useDailySteps({
         const isFuture = d.getTime() > new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59).getTime();
 
         let count = dbMap[key]?.steps || 0;
+        const dayGoal = dbMap[key]?.goal || goalRef.current;
         if (Platform.OS === 'ios' && !isFuture && d.getTime() >= sevenDaysAgoMs) {
           const dStart = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0, 0, 0, 0);
           const dEnd = isToday
@@ -344,6 +364,7 @@ export function useDailySteps({
           const sensorRes = await Pedometer.getStepCountAsync(dStart, dEnd).catch(() => null);
           if (sensorRes && sensorRes.steps > count) {
             count = sensorRes.steps;
+            backfillBatch.push({ date: key, steps: count, goal: dayGoal });
           }
         }
 
@@ -352,10 +373,14 @@ export function useDailySteps({
           shortLabel: getWeekdayShortLabel(d, language),
           fullDateLabel: formatFullDateLabel(d, language),
           steps: isFuture ? 0 : count,
-          goal: dbMap[key]?.goal || goalRef.current,
+          goal: dayGoal,
           isToday,
           isFuture,
         });
+      }
+
+      if (backfillBatch.length > 0) {
+        upsertDailyStepsBatch(backfillBatch).catch(() => {});
       }
 
       const rangeLabel =
@@ -385,6 +410,7 @@ export function useDailySteps({
       const dbMap = await getDailyStepsRange(startKey, endKey).catch(() => ({} as Record<string, { steps: number; goal: number }>));
 
       const days: PeriodStepEntry[] = [];
+      const backfillBatch: { date: string; steps: number; goal: number }[] = [];
       const sevenDaysAgoMs = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6).getTime();
       const endOfTodayMs = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59).getTime();
 
@@ -395,7 +421,8 @@ export function useDailySteps({
         const isFuture = d.getTime() > endOfTodayMs;
 
         let count = dbMap[key]?.steps || 0;
-        if (Platform.OS === 'ios' && !isFuture && d.getTime() >= sevenDaysAgoMs && count === 0) {
+        const dayGoal = dbMap[key]?.goal || goalRef.current;
+        if (Platform.OS === 'ios' && !isFuture && d.getTime() >= sevenDaysAgoMs) {
           const dStart = new Date(year, month, dayNum, 0, 0, 0, 0);
           const dEnd = isToday
             ? now
@@ -403,6 +430,7 @@ export function useDailySteps({
           const sensorRes = await Pedometer.getStepCountAsync(dStart, dEnd).catch(() => null);
           if (sensorRes && sensorRes.steps > count) {
             count = sensorRes.steps;
+            backfillBatch.push({ date: key, steps: count, goal: dayGoal });
           }
         }
 
@@ -411,10 +439,14 @@ export function useDailySteps({
           shortLabel: String(dayNum),
           fullDateLabel: formatFullDateLabel(d, language),
           steps: isFuture ? 0 : count,
-          goal: dbMap[key]?.goal || goalRef.current,
+          goal: dayGoal,
           isToday,
           isFuture,
         });
+      }
+
+      if (backfillBatch.length > 0) {
+        upsertDailyStepsBatch(backfillBatch).catch(() => {});
       }
 
       const monthLabel =
@@ -471,6 +503,18 @@ export function useDailySteps({
     const appStateSub = AppState.addEventListener('change', (nextState) => {
       if (nextState === 'active') {
         syncStepsAndHistory();
+      } else if (nextState === 'background' || nextState === 'inactive') {
+        const latest = latestStepsRef.current;
+        if (latest > 0 && latest !== lastSavedStepsRef.current) {
+          lastSavedStepsRef.current = latest;
+          const todayKey = toDateKey(new Date());
+          upsertDailyStepsBatch([
+            { date: todayKey, steps: latest, goal: goalRef.current },
+          ]).catch(() => {});
+          if (Platform.OS === 'android') {
+            AsyncStorage.setItem(`daily_steps_cache_${todayKey}`, String(latest)).catch(() => {});
+          }
+        }
       }
     });
 

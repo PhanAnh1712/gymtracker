@@ -120,8 +120,9 @@ const styles = StyleSheet.create({
   value: {
     color: '#FFFFFF',
     fontSize: 32, // Large metric
-    fontWeight: '300', // Slender weight
-    letterSpacing: -0.5,
+    fontWeight: '800',
+    fontVariant: ['tabular-nums'],
+    letterSpacing: -0.6,
   },
   label: {
     color: '#A3A3A3', // Secondary text
