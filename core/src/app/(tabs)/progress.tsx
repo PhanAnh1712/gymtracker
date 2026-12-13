@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
   StyleSheet,
@@ -137,16 +137,23 @@ const CountUpText = ({
   prefix?: string;
   style?: any;
 }) => {
-  const [displayValue, setDisplayValue] = useState(0);
+  const [displayValue, setDisplayValue] = useState(value);
+  const prevValueRef = useRef(value);
 
   useEffect(() => {
-    let start = 0;
+    const start = prevValueRef.current;
     const end = value;
+    prevValueRef.current = value;
+
+    if (start === end) {
+      setDisplayValue(end);
+      return;
+    }
     if (end === 0) {
       setDisplayValue(0);
       return;
     }
-    const duration = 650; // ms
+    const duration = 380; // ms
     const startTime = performance.now();
 
     let animationFrameId: number;
@@ -154,7 +161,6 @@ const CountUpText = ({
     const updateNumber = (now: number) => {
       const elapsed = now - startTime;
       const progress = Math.min(elapsed / duration, 1);
-      // Easing out cubic
       const easeProgress = 1 - Math.pow(1 - progress, 3);
       const current = Math.round(start + (end - start) * easeProgress);
 
@@ -198,18 +204,27 @@ const ChartBar = ({
   hasGlow?: boolean;
   barWidth?: number;
 }) => {
-  const heightPercent = useSharedValue(0);
+  const targetPercent = Math.max(percent, 5);
+  const heightPercent = useSharedValue(targetPercent);
+  const prevTargetRef = useRef(targetPercent);
+  const prevMetricRef = useRef(activeMetric);
 
   useEffect(() => {
+    const metricChanged = prevMetricRef.current !== activeMetric;
+    const valueChanged = Math.abs(prevTargetRef.current - targetPercent) > 0.1;
+    prevMetricRef.current = activeMetric;
+    prevTargetRef.current = targetPercent;
+
+    if (!metricChanged && !valueChanged) return;
+
     heightPercent.value = withDelay(
-      delay,
-      withSpring(Math.max(percent, 5), {
-        damping: 16,
-        stiffness: 220,
-        mass: 0.7,
+      metricChanged ? Math.min(delay, 160) : 0,
+      withSpring(targetPercent, {
+        duration: 340,
+        dampingRatio: 0.88,
       })
     );
-  }, [percent, delay, activeMetric]);
+  }, [targetPercent, delay, activeMetric]);
 
   const animatedStyle = useAnimatedStyle(() => ({
     height: `${heightPercent.value}%`,
@@ -321,10 +336,7 @@ const TimelineRow = ({
   }
 
   return (
-    <Animated.View
-      entering={FadeInDown.duration(320).delay(idx * 50)}
-      style={styles.timelineRow}
-    >
+    <View style={styles.timelineRow}>
       <View style={styles.timelineLeftCol}>
         {!isLast && <View style={styles.timelineLine} />}
         <Animated.View
@@ -392,7 +404,7 @@ const TimelineRow = ({
           </Animated.View>
         </Pressable>
       </View>
-    </Animated.View>
+    </View>
   );
 };
 
@@ -552,30 +564,28 @@ export default function Progress() {
   const [prRecords, setPrRecords] = useState<PersonalRecord[]>([]);
   const [history, setHistory] = useState<WorkoutHistory[]>([]);
 
-  // [Animation Polish] Reanimated shared values for subtle 4px crossfade
-  const cardOpacity = useSharedValue(0);
-  const cardTranslateY = useSharedValue(4);
+  // Per expo-animation: tabs are peers (100+ switches/day) -> never blank or replay entrance on tab switch
+  const cardOpacity = useSharedValue(1);
+  const cardTranslateY = useSharedValue(0);
 
   const animatedCardStyle = useAnimatedStyle(() => ({
     opacity: cardOpacity.value,
     transform: [{ translateY: cardTranslateY.value }],
   }));
 
-  // Shared value for the entire scrollable content fade-in
-  const contentOpacity = useSharedValue(0);
-  const contentTranslateY = useSharedValue(4);
+  const contentOpacity = useSharedValue(1);
+  const contentTranslateY = useSharedValue(0);
 
   const animatedContentStyle = useAnimatedStyle(() => ({
     opacity: contentOpacity.value,
     transform: [{ translateY: contentTranslateY.value }],
   }));
 
-  // [Animation Polish] Content crossfade: opacity: 0 -> 1, translateY: 4 -> 0 (250ms, Easing.bezier(0.16, 1, 0.3, 1))
   const triggerCardAnimation = () => {
-    cardOpacity.value = withTiming(1, { duration: 250, easing: Easing.bezier(0.16, 1, 0.3, 1) });
-    cardTranslateY.value = withTiming(0, { duration: 250, easing: Easing.bezier(0.16, 1, 0.3, 1) });
-    contentOpacity.value = withTiming(1, { duration: 250, easing: Easing.bezier(0.16, 1, 0.3, 1) });
-    contentTranslateY.value = withTiming(0, { duration: 250, easing: Easing.bezier(0.16, 1, 0.3, 1) });
+    cardOpacity.value = 1;
+    cardTranslateY.value = 0;
+    contentOpacity.value = 1;
+    contentTranslateY.value = 0;
   };
 
   const loadProgressData = async () => {
@@ -1087,22 +1097,22 @@ export default function Progress() {
     }
   };
 
-  const hasLoadedOnceRef = React.useRef(false);
+  const lastFetchTimeRef = useRef(0);
 
   useFocusEffect(
     React.useCallback(() => {
-      if (!hasLoadedOnceRef.current) {
-        hasLoadedOnceRef.current = true;
-        cardOpacity.value = 0;
-        cardTranslateY.value = 4;
-        contentOpacity.value = 0;
-        contentTranslateY.value = 4;
+      const now = Date.now();
+      const isInitial = lastFetchTimeRef.current === 0;
+      if (!isInitial && now - lastFetchTimeRef.current < 3000) {
+        return;
       }
-      // Defer DB fetch until after the tab transition animation finishes
-      const task = InteractionManager.runAfterInteractions(() => {
+      // Run immediately on first mount; on tab switches defer until after the 180ms GPU transition
+      const delay = isInitial ? 0 : 220;
+      const timer = setTimeout(() => {
+        lastFetchTimeRef.current = Date.now();
         loadProgressData();
-      });
-      return () => task.cancel();
+      }, delay);
+      return () => clearTimeout(timer);
     }, [])
   );
 
@@ -2469,11 +2479,12 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   scrollContent: {
-    paddingHorizontal: Spacing.lg,
-    paddingBottom: 150, // margin space for floating nav
+    paddingHorizontal: 20,
+    paddingBottom: 136, // margin space for floating nav
   },
   analyticsCard: {
     borderRadius: 30, // Hero/analytics card radius 30-32
+    borderCurve: 'continuous',
     padding: 24,
     shadowColor: '#000000',
     shadowOffset: { width: 0, height: 12 },
@@ -2556,6 +2567,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     backgroundColor: '#0E0F13',
     borderRadius: 10,
+    borderCurve: 'continuous',
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.08)',
     padding: 2,
@@ -2565,6 +2577,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: 8,
+    borderCurve: 'continuous',
   },
   monthHalfBtnActive: {
     backgroundColor: '#1E2028',
@@ -2746,14 +2759,14 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   sectionHeader: {
-    marginTop: 32, // clear spacing
-    marginBottom: 14,
+    marginTop: 24, // unified 8pt grid section rhythm
+    marginBottom: 10,
   },
   sectionTitle: {
     color: Colors.textTertiary,
-    fontSize: FontSize.xs,
+    fontSize: 12,
     fontWeight: FontWeight.bold,
-    letterSpacing: 1.5,
+    letterSpacing: 1.3,
     textTransform: 'uppercase',
   },
   listContainer: {

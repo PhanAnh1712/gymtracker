@@ -6,10 +6,10 @@ import Animated, {
   withTiming,
   withSpring,
   Easing,
+  useReducedMotion,
 } from 'react-native-reanimated';
 import * as Haptics from 'expo-haptics';
 import { Colors } from '@/constants/theme';
-import { Radius, Spacing } from '@/constants/design';
 
 interface CoreCardProps {
   children: React.ReactNode;
@@ -20,62 +20,52 @@ interface CoreCardProps {
 }
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
+const PRESS_EASE = Easing.bezier(0.23, 1, 0.32, 1);
 
-export default function CoreCard({ children, onPress, style, variant = 'main' }: CoreCardProps) {
+const CARD_RADIUS_MAP = {
+  hero: 28,
+  main: 22,
+  standard: 18,
+  inner: 14,
+} as const;
+
+function CoreCard({ children, onPress, style, variant = 'main' }: CoreCardProps) {
+  const reducedMotion = useReducedMotion();
   const scale = useSharedValue(1);
   const opacity = useSharedValue(1);
 
-  const animatedStyle = useAnimatedStyle(() => {
-    return {
-      transform: [{ scale: scale.value }],
-      opacity: opacity.value,
-    };
-  });
+  const animatedStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: scale.value }],
+    opacity: opacity.value,
+  }));
 
   const handlePressIn = () => {
-    if (onPress) {
-      if (Platform.OS !== 'web') {
-        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-      }
-      // [Animation Polish] scale: 1 -> 0.97 in 100ms
-      scale.value = withTiming(0.97, {
-        duration: 100,
-        easing: Easing.out(Easing.quad),
-      });
-      opacity.value = withTiming(0.92, { duration: 100 });
+    if (!onPress) return;
+    if (Platform.OS !== 'web') {
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
     }
+    if (!reducedMotion) {
+      scale.value = withTiming(0.975, { duration: 100, easing: PRESS_EASE });
+    }
+    opacity.value = withTiming(0.92, { duration: 100 });
   };
 
   const handlePressOut = () => {
-    if (onPress) {
-      // [Animation Polish] Spring back to 1 (damping: 25, stiffness: 400)
-      scale.value = withSpring(1, {
-        damping: 25,
-        stiffness: 400,
-      });
-      opacity.value = withTiming(1, { duration: 150 });
+    if (!onPress) return;
+    if (!reducedMotion) {
+      scale.value = withSpring(1, { duration: 280, dampingRatio: 0.9 });
     }
-  };
-
-  const cardRadiusMap = {
-    hero: 28,
-    main: 22,
-    standard: 18,
-    inner: 14,
+    opacity.value = withTiming(1, { duration: 140 });
   };
 
   const cardStyle = [
     styles.card,
-    { borderRadius: cardRadiusMap[variant] },
+    { borderRadius: CARD_RADIUS_MAP[variant] },
     style,
   ];
 
   if (!onPress) {
-    return (
-      <View style={cardStyle}>
-        {children}
-      </View>
-    );
+    return <View style={cardStyle}>{children}</View>;
   }
 
   return (
@@ -83,6 +73,7 @@ export default function CoreCard({ children, onPress, style, variant = 'main' }:
       onPress={onPress}
       onPressIn={handlePressIn}
       onPressOut={handlePressOut}
+      pressRetentionOffset={12}
       style={[cardStyle, animatedStyle]}
     >
       {children}
@@ -90,14 +81,16 @@ export default function CoreCard({ children, onPress, style, variant = 'main' }:
   );
 }
 
+export default React.memo(CoreCard);
+
 const styles = StyleSheet.create({
   card: {
-    backgroundColor: '#121215',
+    backgroundColor: Colors.card,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.06)',
+    borderColor: Colors.borderLight,
+    borderCurve: 'continuous',
     padding: 20,
     position: 'relative',
     overflow: 'hidden',
   },
 });
-

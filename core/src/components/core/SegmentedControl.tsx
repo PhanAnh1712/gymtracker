@@ -12,6 +12,7 @@ import {
 import Animated, {
   Easing,
   useAnimatedStyle,
+  useReducedMotion,
   useSharedValue,
   withTiming,
 } from 'react-native-reanimated';
@@ -40,6 +41,7 @@ function SegmentedControlInner<T extends string>({
   style,
   haptic = true,
 }: SegmentedControlProps<T>) {
+  const reducedMotion = useReducedMotion();
   const [trackWidth, setTrackWidth] = useState(0);
   const pillX = useSharedValue(0);
   const hasMeasuredRef = useRef(false);
@@ -54,7 +56,7 @@ function SegmentedControlInner<T extends string>({
   useEffect(() => {
     if (slotWidth <= 0) return;
     const targetX = activeIndex * slotWidth;
-    if (!hasMeasuredRef.current) {
+    if (!hasMeasuredRef.current || reducedMotion) {
       hasMeasuredRef.current = true;
       pillX.value = targetX;
     } else {
@@ -63,7 +65,7 @@ function SegmentedControlInner<T extends string>({
         easing: SLIDE_EASING,
       });
     }
-  }, [activeIndex, slotWidth, pillX]);
+  }, [activeIndex, slotWidth, pillX, reducedMotion]);
 
   const handleLayout = (e: LayoutChangeEvent) => {
     const w = e.nativeEvent.layout.width;
@@ -127,6 +129,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     backgroundColor: '#0E0F13',
     borderRadius: 16,
+    borderCurve: 'continuous',
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.08)',
     padding: TRACK_PADDING,
@@ -139,6 +142,7 @@ const styles = StyleSheet.create({
     bottom: TRACK_PADDING,
     left: TRACK_PADDING,
     borderRadius: 12,
+    borderCurve: 'continuous',
     backgroundColor: '#1E2028',
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.14)',

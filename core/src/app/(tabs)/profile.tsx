@@ -274,8 +274,8 @@ export default function Profile() {
   }));
 
   const triggerContentAnimation = () => {
-    contentOpacity.value = withTiming(1, { duration: 150 });
-    contentTranslateY.value = withTiming(0, { duration: 150 });
+    contentOpacity.value = 1;
+    contentTranslateY.value = 0;
   };
 
   const handleSelectTitle = async (rawTitle: string) => {
@@ -504,13 +504,27 @@ export default function Profile() {
     );
   };
 
-  // Load profile and workout history data
+  // Load profile and workout history data in parallel (react-best-practices: Eliminating Waterfalls)
   const loadProfileData = async () => {
     try {
-      const userProfile = await getUserProfile();
-      setProfile(userProfile);
+      const db = await getDatabase();
+      const [
+        userProfile,
+        completedList,
+        prs,
+        consistencyRes,
+        latestMeas,
+        measHist,
+      ] = await Promise.all([
+        getUserProfile(),
+        getCompletedWorkouts(),
+        db.getAllAsync<any>('SELECT * FROM personal_records'),
+        getRollingConsistencyScore(),
+        getLatestBodyMeasurement(),
+        getBodyMeasurementHistory(20),
+      ]);
 
-      const completedList = await getCompletedWorkouts();
+      setProfile(userProfile);
       setHistory(completedList);
       setTotalWorkouts(completedList.length);
       setSelectedWorkout((prev) => {
@@ -521,20 +535,9 @@ export default function Profile() {
         if (!prev.length) return prev;
         return prev.map((item) => completedList.find((w) => w.id === item.id) || item);
       });
-
-      // Lấy toàn bộ PR để phục vụ đếm tổng PR & thống kê
-      const db = await getDatabase();
-      const prs = await db.getAllAsync<any>('SELECT * FROM personal_records');
       setAllPRs(prs);
-
-      // Fetch rolling consistency
-      const consistencyRes = await getRollingConsistencyScore();
       setConsistencyScore(consistencyRes.score);
-
-      // Fetch body measurements
-      const latestMeas = await getLatestBodyMeasurement();
       setLatestMeasurement(latestMeas);
-      const measHist = await getBodyMeasurementHistory(20);
       setMeasurementHistory(measHist);
     } catch (e) {
       console.error(e);
@@ -544,9 +547,21 @@ export default function Profile() {
     }
   };
 
+  const lastFetchTimeRef = useRef(0);
+
   useFocusEffect(
     React.useCallback(() => {
-      loadProfileData();
+      const now = Date.now();
+      const isInitial = lastFetchTimeRef.current === 0;
+      if (!isInitial && now - lastFetchTimeRef.current < 3000) {
+        return;
+      }
+      const delay = isInitial ? 0 : 220;
+      const timer = setTimeout(() => {
+        lastFetchTimeRef.current = Date.now();
+        loadProfileData();
+      }, delay);
+      return () => clearTimeout(timer);
     }, [language])
   );
 
@@ -2577,9 +2592,9 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255,255,255,0.06)',
   },
   scrollContent: {
-    paddingHorizontal: Spacing.lg,
-    paddingTop: Spacing.md,
-    paddingBottom: 110, // bar padding
+    paddingHorizontal: 20,
+    paddingTop: 16,
+    paddingBottom: 132, // room for floating bottom nav
   },
 
   // Athlete Hero Card styles
@@ -2966,15 +2981,15 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'baseline',
-    marginTop: 20,
-    marginBottom: Spacing.sm,
+    marginTop: 24,
+    marginBottom: 10,
     paddingHorizontal: 2,
   },
   sectionTitle: {
     color: Colors.textTertiary,
-    fontSize: FontSize.xs,
+    fontSize: 12,
     fontWeight: FontWeight.bold,
-    letterSpacing: 1.5,
+    letterSpacing: 1.3,
   },
   logCountText: {
     color: Colors.textSecondary,

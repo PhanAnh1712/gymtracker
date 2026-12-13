@@ -69,24 +69,23 @@ export default function RootLayout() {
     init();
   }, []);
 
-  // Điều hướng ngầm sang onboarding nếu chưa hoàn thành
+  // Điều hướng ngầm sang onboarding nếu chưa hoàn thành (chỉ check khi chưa hoàn thành để tránh query SQLite thừa mỗi lần chuyển tab)
   useEffect(() => {
+    if (!isReady || isOnboardingCompleted === true || pathname === '/onboarding') return;
     const checkOnboardingStatus = async () => {
-      if (isReady && pathname !== '/onboarding') {
-        try {
-          const profile = await getUserProfile();
-          const completed = profile?.onboarding_completed === 1;
-          setIsOnboardingCompleted(completed);
-          if (!completed) {
-            router.replace('/onboarding');
-          }
-        } catch (e) {
-          console.error(e);
+      try {
+        const profile = await getUserProfile();
+        const completed = profile?.onboarding_completed === 1;
+        setIsOnboardingCompleted(completed);
+        if (!completed) {
+          router.replace('/onboarding');
         }
+      } catch (e) {
+        console.error(e);
       }
     };
     checkOnboardingStatus();
-  }, [isReady, pathname]);
+  }, [isReady, pathname, isOnboardingCompleted]);
 
   // Giải phóng tấm che phủ sau khi đã chuyển màn thành công
   useEffect(() => {
@@ -134,6 +133,7 @@ export default function RootLayout() {
                 contentStyle: { backgroundColor: '#050506' },
                 animation: 'simple_push',
                 gestureEnabled: true,
+                fullScreenGestureEnabled: true,
                 fullScreenGestureShadowEnabled: true,
               }}
             >

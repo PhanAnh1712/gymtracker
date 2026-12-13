@@ -6,6 +6,7 @@ import Animated, {
   withTiming,
   withSpring,
   Easing,
+  useReducedMotion,
 } from 'react-native-reanimated';
 import * as Haptics from 'expo-haptics';
 import { Colors } from '@/constants/theme';
@@ -23,7 +24,7 @@ interface SecondaryButtonProps {
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
-export default function SecondaryButton({
+function SecondaryButton({
   title,
   onPress,
   disabled = false,
@@ -31,33 +32,34 @@ export default function SecondaryButton({
   style,
   textStyle,
 }: SecondaryButtonProps) {
+  const reducedMotion = useReducedMotion();
   const scale = useSharedValue(1);
 
-  const animatedStyle = useAnimatedStyle(() => {
-    return {
-      transform: [{ scale: scale.value }],
-    };
-  });
+  const animatedStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: scale.value }],
+  }));
 
   const handlePressIn = () => {
     if (!disabled && !loading) {
       if (Platform.OS !== 'web') {
-        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
       }
-      // [Animation Polish] scale: 1 -> 0.97 in 100ms
-      scale.value = withTiming(0.97, {
-        duration: 100,
-        easing: Easing.out(Easing.quad),
-      });
+      if (!reducedMotion) {
+        scale.value = withTiming(0.97, {
+          duration: 100,
+          easing: Easing.bezier(0.23, 1, 0.32, 1),
+        });
+      }
     }
   };
 
   const handlePressOut = () => {
-    // [Animation Polish] Spring back to 1 (damping: 25, stiffness: 400)
-    scale.value = withSpring(1, {
-      damping: 25,
-      stiffness: 400,
-    });
+    if (!reducedMotion) {
+      scale.value = withSpring(1, {
+        duration: 280,
+        dampingRatio: 0.9,
+      });
+    }
   };
 
   const handlePress = () => {
@@ -72,6 +74,7 @@ export default function SecondaryButton({
       onPress={handlePress}
       onPressIn={handlePressIn}
       onPressOut={handlePressOut}
+      pressRetentionOffset={12}
       disabled={disabled || loading}
       style={[
         styles.button,
@@ -89,6 +92,8 @@ export default function SecondaryButton({
   );
 }
 
+export default React.memo(SecondaryButton);
+
 const styles = StyleSheet.create({
   button: {
     height: ButtonHeight.secondary,
@@ -96,6 +101,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: Colors.borderLight,
     borderRadius: Radius.button,
+    borderCurve: 'continuous',
     justifyContent: 'center',
     alignItems: 'center',
     flexDirection: 'row',

@@ -7,8 +7,10 @@ export default function TabsLayout() {
   return (
     <Tabs
       tabBar={(props) => <FloatingBottomNav {...props} />}
+      detachInactiveScreens={false}
       screenOptions={{
         headerShown: false,
+        animation: 'none',
         sceneStyle: { backgroundColor: '#050506' },
       }}
     >

@@ -1,14 +1,13 @@
-import React, { useCallback } from 'react';
+import React, { useEffect, useRef } from 'react';
 import Animated, {
   useSharedValue,
   useAnimatedStyle,
   withTiming,
   withDelay,
   Easing,
-  cancelAnimation,
+  useReducedMotion,
 } from 'react-native-reanimated';
-import { ViewStyle } from 'react-native';
-import { useFocusEffect } from 'expo-router';
+import { StyleProp, ViewStyle } from 'react-native';
 import { MotionTokens } from '@/constants/design';
 
 interface PopUpItemProps {
@@ -16,62 +15,59 @@ interface PopUpItemProps {
   index?: number;
   delay?: number;
   duration?: number;
-  style?: ViewStyle | ViewStyle[];
+  style?: StyleProp<ViewStyle>;
 }
 
-// [Animation Polish] Steep ease-out cubic-bezier strictly 300ms (0.16, 1, 0.3, 1)
-const STAGGER_EASING = Easing.bezier(0.16, 1, 0.3, 1);
+const STAGGER_EASING = Easing.bezier(0.23, 1, 0.32, 1);
 
-export default function PopUpItem({
+/**
+ * Subtle one-time entrance reveal on initial mount.
+ * Per Apple HIG / expo-animation: never re-animate on tab switches (high-frequency action).
+ */
+function PopUpItem({
   children,
   index,
   delay,
-  duration = MotionTokens.staggerDuration,
+  duration = 260,
   style,
 }: PopUpItemProps) {
-  // [Animation Polish] Sequential staggered delay: index * 40ms
-  const computedDelay = delay !== undefined 
-    ? delay 
-    : (index !== undefined ? Math.min(index, MotionTokens.staggerMaxItems - 1) * MotionTokens.staggerInterval : 0);
+  const reducedMotion = useReducedMotion();
+  const hasAnimatedRef = useRef(false);
 
-  const opacity = useSharedValue<number>(0);
-  const translateY = useSharedValue<number>(MotionTokens.staggerLift);
+  const computedDelay =
+    delay !== undefined
+      ? delay
+      : index !== undefined
+      ? Math.min(index, MotionTokens.staggerMaxItems - 1) * 32
+      : 0;
 
-  useFocusEffect(
-    useCallback(() => {
-      cancelAnimation(opacity);
-      cancelAnimation(translateY);
+  const opacity = useSharedValue<number>(reducedMotion ? 1 : 0);
+  const translateY = useSharedValue<number>(reducedMotion ? 0 : 6);
 
-      opacity.value = 0;
-      translateY.value = MotionTokens.staggerLift;
+  useEffect(() => {
+    if (hasAnimatedRef.current) return;
+    hasAnimatedRef.current = true;
 
-      // [Animation Polish] Combine opacity: 0 -> 1 and translateY: 8 -> 0 over 300ms
-      opacity.value = withDelay(
-        computedDelay,
-        withTiming(1, { duration, easing: STAGGER_EASING })
-      );
-      translateY.value = withDelay(
-        computedDelay,
-        withTiming(0, { duration, easing: STAGGER_EASING })
-      );
+    if (reducedMotion) {
+      opacity.value = 1;
+      translateY.value = 0;
+      return;
+    }
 
-      return () => {
-        cancelAnimation(opacity);
-        cancelAnimation(translateY);
-        opacity.value = 0;
-        translateY.value = MotionTokens.staggerLift;
-      };
-    }, [computedDelay, duration])
-  );
+    opacity.value = withDelay(
+      computedDelay,
+      withTiming(1, { duration, easing: STAGGER_EASING })
+    );
+    translateY.value = withDelay(
+      computedDelay,
+      withTiming(0, { duration, easing: STAGGER_EASING })
+    );
+  }, [computedDelay, duration, opacity, translateY, reducedMotion]);
 
-  const animatedStyle = useAnimatedStyle(() => {
-    return {
-      opacity: opacity.value,
-      transform: [
-        { translateY: translateY.value },
-      ],
-    };
-  });
+  const animatedStyle = useAnimatedStyle(() => ({
+    opacity: opacity.value,
+    transform: [{ translateY: translateY.value }],
+  }));
 
   return (
     <Animated.View style={[style, animatedStyle]}>
@@ -79,3 +75,5 @@ export default function PopUpItem({
     </Animated.View>
   );
 }
+
+export default React.memo(PopUpItem);

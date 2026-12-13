@@ -11,6 +11,7 @@ import {
   Image,
   Platform,
   Dimensions,
+  useWindowDimensions,
   TextInput,
   Pressable,
   KeyboardAvoidingView,
@@ -238,7 +239,7 @@ const CountUpText = ({
 
 export default function Home() {
   const { t, language } = useLanguage();
-  const SCREEN_WIDTH = Dimensions.get('window').width;
+  const { width: SCREEN_WIDTH } = useWindowDimensions();
   const [dataReady, setDataReady] = useState(false);
   const [profile, setProfile] = useState<UserProfile>(DEFAULT_PROFILE);
   const dailySteps = useDailySteps({
@@ -401,9 +402,8 @@ export default function Home() {
     }
   };
 
-  const contentOpacity = useSharedValue(0);
-  // [Animation Polish] Subtle 4px vertical lift
-  const contentTranslateY = useSharedValue(4);
+  const contentOpacity = useSharedValue(1);
+  const contentTranslateY = useSharedValue(0);
 
   const animatedContentStyle = useAnimatedStyle(() => ({
     opacity: contentOpacity.value,
@@ -522,10 +522,9 @@ export default function Home() {
     }
   };
 
-  // [Animation Polish] Content crossfade: opacity: 0 -> 1, translateY: 4 -> 0 (250ms, Easing.bezier(0.16, 1, 0.3, 1))
   const triggerContentAnimation = () => {
-    contentOpacity.value = withTiming(1, { duration: 250, easing: Easing.bezier(0.16, 1, 0.3, 1) });
-    contentTranslateY.value = withTiming(0, { duration: 250, easing: Easing.bezier(0.16, 1, 0.3, 1) });
+    contentOpacity.value = 1;
+    contentTranslateY.value = 0;
   };
 
   const loadData = async () => {
@@ -541,12 +540,21 @@ export default function Home() {
         return;
       }
 
-      // Load all completed workouts
-      const completed = await getCompletedWorkouts();
+      // Parallelize independent DB queries (react-best-practices: Eliminating Waterfalls)
+      const [completed, active, routine, recentCompleted, routinesInDb] = await Promise.all([
+        getCompletedWorkouts(),
+        getActiveWorkoutSession(),
+        getTodayRoutine(),
+        db.getAllAsync<{ start_time: string }>(
+          "SELECT start_time FROM workout_sessions WHERE status = 'completed' AND start_time >= datetime('now', '-7 days')"
+        ),
+        db.getAllAsync<Routine>(
+          'SELECT * FROM routines WHERE day_of_week >= 0 AND day_of_week <= 6 ORDER BY day_of_week ASC, id DESC'
+        ),
+      ]);
+
       setAllCompletedWorkouts(completed);
 
-      // Check for active session
-      const active = await getActiveWorkoutSession();
       if (active) {
         setActiveSession(active);
         setIsResumeModalVisible(true);
@@ -555,8 +563,6 @@ export default function Home() {
         setIsResumeModalVisible(false);
       }
 
-      // Load routine
-      const routine = await getTodayRoutine();
       setTodayRoutine(routine);
 
       if (routine) {
@@ -569,20 +575,12 @@ export default function Home() {
         setTargetMuscles([]);
       }
 
-      // Check completed workouts this week
-      const recentCompleted = await db.getAllAsync<{ start_time: string }>(
-        "SELECT start_time FROM workout_sessions WHERE status = 'completed' AND start_time >= datetime('now', '-7 days')"
-      );
-
       const compDays = recentCompleted.map(session => {
         const date = new Date(session.start_time);
         const day = date.getDay(); // 0=Sun, 1=Mon...
         return day === 0 ? 6 : day - 1; // map to 0=Mon, 6=Sun
       });
       setCompletedDays(compDays);
-
-      // Load weekly routines & clean up duplicate day_of_week entries
-      const routinesInDb = await db.getAllAsync<Routine>('SELECT * FROM routines WHERE day_of_week >= 0 AND day_of_week <= 6 ORDER BY day_of_week ASC, id DESC');
       const seenDays = new Set<number>();
       const idsToDelete: number[] = [];
       const allRoutines: Routine[] = [];
@@ -611,82 +609,86 @@ export default function Home() {
 
       setWeeklyRoutines(allRoutines);
 
-      const routinesWithStats = [];
-      for (const r of allRoutines) {
-        const exercises = await getRoutineExercises(r.id!);
-        
-        // Dynamic duration estimation: set active time (~45s) + rest_seconds between sets + transition time
+      // Fetch routine exercises in parallel instead of sequential loop waterfall
+      const allRoutineExercises = await Promise.all(
+        allRoutines.map((r) => getRoutineExercises(r.id!))
+      );
+
+      const routinesWithStats = allRoutines.map((r, rIdx) => {
+        const exercises = allRoutineExercises[rIdx];
         let totalSeconds = 0;
         exercises.forEach((ex, idx) => {
           const sets = ex.sets_target || 3;
           const rest = ex.rest_seconds || 90;
           totalSeconds += (sets * 45) + ((sets - 1) * rest);
           if (idx > 0) {
-            totalSeconds += 120; // 2 minutes transition time between exercises
+            totalSeconds += 120;
           }
         });
         const estimatedDuration = exercises.length > 0 ? Math.max(15, Math.round(totalSeconds / 60)) : 0;
 
-        routinesWithStats.push({
+        return {
           ...r,
           exercisesCount: exercises.length,
           targetMuscles: Array.from(new Set(exercises.map(e => e.primary_muscle))),
-          estimatedDuration
-        });
-      }
+          estimatedDuration,
+        };
+      });
       setWeeklyRoutinesWithStats(routinesWithStats);
 
-      // Load weekly stats (workouts count and total volume)
-      const weekStats = await db.getFirstAsync<{ count: number; vol: number }>(
-        `SELECT COUNT(*) as count, COALESCE(SUM(total_volume), 0) as vol 
-         FROM workout_sessions 
-         WHERE status = 'completed' AND start_time >= datetime('now', '-7 days')`
-      );
+      // Parallelize all independent analytics & insight queries (react-best-practices)
+      const [
+        weekStats,
+        consistencyRes,
+        strengthRes,
+        prevWeekStats,
+        prStats,
+        latestPR,
+        lastSession,
+        topMuscle,
+        lifetimeRes,
+      ] = await Promise.all([
+        db.getFirstAsync<{ count: number; vol: number }>(
+          `SELECT COUNT(*) as count, COALESCE(SUM(total_volume), 0) as vol 
+           FROM workout_sessions 
+           WHERE status = 'completed' AND start_time >= datetime('now', '-7 days')`
+        ),
+        getRollingConsistencyScore(),
+        getStrengthProgress(),
+        db.getFirstAsync<{ vol: number }>(
+          `SELECT COALESCE(SUM(total_volume), 0) as vol
+           FROM workout_sessions
+           WHERE status = 'completed' AND start_time >= datetime('now', '-14 days') AND start_time < datetime('now', '-7 days')`
+        ),
+        db.getFirstAsync<{ count: number }>(
+          `SELECT COUNT(*) as count FROM personal_records WHERE date >= datetime('now', '-7 days')`
+        ),
+        db.getFirstAsync<{ exercise_name: string; weight: number }>(
+          `SELECT exercise_name, weight FROM personal_records ORDER BY date DESC LIMIT 1`
+        ),
+        db.getFirstAsync<{ name: string; total_volume: number; total_sets: number }>(
+          `SELECT name, total_volume, total_sets FROM workout_sessions WHERE status = 'completed' ORDER BY start_time DESC LIMIT 1`
+        ),
+        db.getFirstAsync<{ primary_muscle: string; vol: number }>(
+          `SELECT e.primary_muscle, SUM(s.weight * s.reps) as vol 
+           FROM set_logs s 
+           JOIN exercises e ON s.exercise_id = e.id 
+           JOIN workout_sessions w ON s.session_id = w.id 
+           WHERE s.completed = 1 AND w.status = 'completed' AND w.start_time >= datetime('now', '-7 days')
+           GROUP BY e.primary_muscle 
+           ORDER BY vol DESC LIMIT 1`
+        ),
+        db.getFirstAsync<{ count: number }>(
+          "SELECT COUNT(*) as count FROM workout_sessions WHERE status = 'completed'"
+        ),
+      ]);
+
       setWeeklyWorkouts(weekStats?.count || 0);
       setWeeklyVolume(Math.round(weekStats?.vol || 0));
-
-      // Fetch gamification metrics
-      const consistencyRes = await getRollingConsistencyScore();
       setConsistencyScore(consistencyRes.score);
-
-      const strengthRes = await getStrengthProgress();
       setStrengthProgressList(strengthRes);
-
-      // Previous week volume for performance comparison
-      const prevWeekStats = await db.getFirstAsync<{ vol: number }>(
-        `SELECT COALESCE(SUM(total_volume), 0) as vol
-         FROM workout_sessions
-         WHERE status = 'completed' AND start_time >= datetime('now', '-14 days') AND start_time < datetime('now', '-7 days')`
-      );
       const prevVol = prevWeekStats?.vol || 0;
-
-      // Recent PRs
-      const prStats = await db.getFirstAsync<{ count: number }>(
-        `SELECT COUNT(*) as count FROM personal_records WHERE date >= datetime('now', '-7 days')`
-      );
       const recentPRCount = prStats?.count || 0;
-
-      const latestPR = await db.getFirstAsync<{ exercise_name: string; weight: number }>(
-        `SELECT exercise_name, weight FROM personal_records ORDER BY date DESC LIMIT 1`
-      );
-
-      const lastSession = await db.getFirstAsync<{ name: string; total_volume: number; total_sets: number }>(
-        `SELECT name, total_volume, total_sets FROM workout_sessions WHERE status = 'completed' ORDER BY start_time DESC LIMIT 1`
-      );
-
-      const topMuscle = await db.getFirstAsync<{ primary_muscle: string; vol: number }>(
-        `SELECT e.primary_muscle, SUM(s.weight * s.reps) as vol 
-         FROM set_logs s 
-         JOIN exercises e ON s.exercise_id = e.id 
-         JOIN workout_sessions w ON s.session_id = w.id 
-         WHERE s.completed = 1 AND w.status = 'completed' AND w.start_time >= datetime('now', '-7 days')
-         GROUP BY e.primary_muscle 
-         ORDER BY vol DESC LIMIT 1`
-      );
-
-      const lifetimeRes = await db.getFirstAsync<{ count: number }>(
-        "SELECT COUNT(*) as count FROM workout_sessions WHERE status = 'completed'"
-      );
 
       // Build Actionable, Motivating & Data-Driven Insights
       const isVi = language === 'vi';
@@ -837,17 +839,16 @@ export default function Home() {
         insightTranslateY.value = withTiming(0, { duration: 250, easing: Easing.bezier(0.16, 1, 0.3, 1) });
       }
 
-      // Fetch water & calorie stats
-      const waterIntake = await getDailyWaterIntake(todayStr);
+      // Fetch water & calorie stats in parallel
+      const [waterIntake, calorieIntake, waterList, calorieList] = await Promise.all([
+        getDailyWaterIntake(todayStr),
+        getDailyCalorieIntake(todayStr),
+        getWaterLogsForDate(todayStr),
+        getCalorieLogsForDate(todayStr),
+      ]);
       setDailyWater(waterIntake);
-
-      const calorieIntake = await getDailyCalorieIntake(todayStr);
       setDailyCalories(calorieIntake);
-
-      const waterList = await getWaterLogsForDate(todayStr);
       setWaterLogs(waterList);
-
-      const calorieList = await getCalorieLogsForDate(todayStr);
       setCalorieLogs(calorieList);
       setBurnRefreshSignal((n) => n + 1);
 
@@ -862,17 +863,23 @@ export default function Home() {
     }
   };
 
+  const lastFetchTimeRef = useRef(0);
+
   useFocusEffect(
     React.useCallback(() => {
-      if (!hasLoadedOnceRef.current) {
-        contentOpacity.value = 0;
-        contentTranslateY.value = 4;
+      const now = Date.now();
+      const isInitial = lastFetchTimeRef.current === 0;
+      if (!isInitial && now - lastFetchTimeRef.current < 3000) {
+        return;
       }
-      const task = InteractionManager.runAfterInteractions(() => {
+      // Run immediately on first mount; on tab switches defer until after the 180ms GPU transition
+      const delay = isInitial ? 0 : 220;
+      const timer = setTimeout(() => {
+        lastFetchTimeRef.current = Date.now();
         loadData();
         refreshStepsRef.current();
-      });
-      return () => task.cancel();
+      }, delay);
+      return () => clearTimeout(timer);
     }, [])
   );
 
@@ -1179,7 +1186,8 @@ export default function Home() {
               </View>
             </View>
 
-            {/* Streak Modal */}
+            {/* Streak Modal (position absolute wrapper keeps Modal out of ScrollView flex gap) */}
+            <View style={{ position: 'absolute' }}>
             <Modal
               visible={showStreakModal}
               animationType="slide"
@@ -1618,6 +1626,7 @@ export default function Home() {
                 )}
               </SafeAreaView>
             </Modal>
+            </View>
 
             {/* Active Workout Quick Resume Banner */}
             {activeSession && (
@@ -1654,8 +1663,8 @@ export default function Home() {
             )}
 
             {/* 0. Greeting & 1-Line Minimalist Performance Insight */}
-            <PopUpItem index={0} style={{ paddingHorizontal: 0, marginBottom: Spacing.xs }}>
-              <Text style={{ color: '#EBEBF5', fontSize: 16, fontWeight: '500', letterSpacing: -0.2, marginBottom: 6 }}>
+            <PopUpItem index={0} style={{ paddingHorizontal: 0 }}>
+              <Text style={{ color: '#EBEBF5', fontSize: 16, fontWeight: '600', letterSpacing: -0.2, marginBottom: 4 }}>
                 {getGreetingText()}
               </Text>
 
@@ -1670,8 +1679,8 @@ export default function Home() {
             </PopUpItem>
 
             {/* 1. Weekly Plan Carousel Card List (Original Anime Cards Intact) */}
-            <PopUpItem index={1} style={{ marginTop: 4, marginHorizontal: -Spacing.lg }}>
-              <View style={{ paddingHorizontal: Spacing.lg, marginBottom: 4 }}>
+            <PopUpItem index={1} style={{ marginHorizontal: -20 }}>
+              <View style={{ paddingHorizontal: 20, marginBottom: 2 }}>
                 <Text style={styles.sectionTitle}>
                   {language === 'vi' ? 'LỊCH TẬP TRONG TUẦN' : 'WEEKLY ROUTINES'}
                 </Text>
@@ -1694,7 +1703,7 @@ export default function Home() {
                     snapToOffsets={snapToOffsets}
                     decelerationRate="fast"
                     contentOffset={{ x: todayIndex * (CARD_WIDTH + CARD_GAP), y: 0 }}
-                    contentContainerStyle={{ paddingHorizontal: CARD_SPACER, paddingVertical: 12, gap: CARD_GAP }}
+                    contentContainerStyle={{ paddingHorizontal: CARD_SPACER, paddingTop: 2, paddingBottom: 4, gap: CARD_GAP }}
                   >
                     {weeklyRoutinesWithStats.map((item, idx) => {
                       const today = new Date().getDay();
@@ -1734,6 +1743,7 @@ export default function Home() {
                             width: CARD_WIDTH,
                         height: CARD_WIDTH * 1.44,
                         borderRadius: 28,
+                        borderCurve: 'continuous',
                         backgroundColor: '#0B0B0C',
                         borderWidth: 1,
                         borderColor: 'rgba(255, 255, 255, 0.08)',
@@ -1909,7 +1919,7 @@ export default function Home() {
             </PopUpItem>
 
             {/* 3. Weekly Progress Tracker */}
-            <PopUpItem index={3} style={{ marginTop: Spacing.xs }}>
+            <PopUpItem index={3}>
               <Text style={styles.sectionTitle}>{language === 'vi' ? 'TIẾN TRÌNH TUẦN NÀY' : 'WEEKLY PROGRESS'}</Text>
               <View style={styles.weeklyTrackerCard}>
                 {(language === 'vi'
@@ -1947,7 +1957,7 @@ export default function Home() {
             </PopUpItem>
 
             {/* 4. Weekly Stats Section */}
-            <PopUpItem index={4} style={{ marginTop: Spacing.xs }}>
+            <PopUpItem index={4}>
               <Text style={styles.sectionTitle}>{t('weekly_overview', { default: 'WEEKLY OVERVIEW' })}</Text>
               <CoreCard variant="main" style={styles.weeklyOverviewCard}>
                 <View style={styles.weeklyOverviewRow}>
@@ -2014,7 +2024,7 @@ export default function Home() {
             </PopUpItem>
 
             {/* 5. Daily Steps (Core Motion) */}
-            <PopUpItem index={5} style={{ marginTop: Spacing.md }}>
+            <PopUpItem index={5}>
               <Text style={styles.sectionTitle}>
                 {language === 'vi' ? 'VẬN ĐỘNG HẰNG NGÀY' : 'DAILY MOVEMENT'}
               </Text>
@@ -2055,11 +2065,11 @@ export default function Home() {
                 const cat = getBMICategory(bmi);
                 const pos = getGaugePosition(bmi);
                 return (
-                  <PopUpItem index={6} style={{ marginTop: Spacing.md }}>
+                  <PopUpItem index={6}>
                     <Text style={styles.sectionTitle}>
                       {language === 'vi' ? 'PHÂN TÍCH CHỈ SỐ BMI' : 'BMI ANALYTICS'}
                     </Text>
-                    <CoreCard style={{ backgroundColor: '#111111', borderColor: 'rgba(255, 255, 255, 0.05)', borderRadius: 24, padding: Spacing.lg }}>
+                    <CoreCard style={{ backgroundColor: '#111216', borderColor: 'rgba(255, 255, 255, 0.08)', borderRadius: 24, padding: 20 }}>
                       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: Spacing.md }}>
                         <View>
                           <View style={{ flexDirection: 'row', alignItems: 'baseline' }}>
@@ -2113,7 +2123,7 @@ export default function Home() {
             })()}
 
             {/* 7. Strength Progress Insights Card */}
-            <PopUpItem index={7} style={{ marginTop: Spacing.md, marginBottom: Spacing.xl }}>
+            <PopUpItem index={7}>
               <Text style={styles.sectionTitle}>
                 {language === 'vi' ? 'TIẾN TRÌNH SỨC MẠNH (1RM)' : 'STRENGTH INSIGHTS (1RM)'}
               </Text>
@@ -2291,15 +2301,17 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   scrollContent: {
-    padding: Spacing.lg,
-    paddingBottom: 130, // room for floating bottom nav
+    paddingHorizontal: 20,
+    paddingTop: 12,
+    paddingBottom: 128, // room for floating bottom nav
+    gap: 18, // crisp, balanced vertical rhythm across every section
   },
   header: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: Spacing.sm,
-    paddingVertical: Spacing.xs,
+    marginBottom: 0,
+    paddingVertical: 2,
   },
   todayLabel: {
     color: Colors.textTertiary,
@@ -2387,7 +2399,7 @@ const styles = StyleSheet.create({
     marginHorizontal: 10,
   },
   singleInsightRow: {
-    marginBottom: 10,
+    marginBottom: 0,
   },
   singleInsightText: {
     fontSize: 13,
@@ -3340,12 +3352,11 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: '#111111',
+    backgroundColor: '#111216',
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.08)',
     borderRadius: 24,
-    padding: Spacing.md,
-    marginBottom: Spacing.lg,
+    padding: 16,
   },
   altWorkoutQuickLeft: {
     flexDirection: 'row',
@@ -3391,12 +3402,12 @@ const styles = StyleSheet.create({
   weeklyTrackerCard: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    backgroundColor: '#111111',
+    backgroundColor: '#111216',
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.08)',
-    borderRadius: 26, // main card radius
+    borderRadius: 24,
+    borderCurve: 'continuous',
     padding: 18,
-    marginBottom: Spacing.lg,
   },
   trackerDayCol: {
     alignItems: 'center',
@@ -3542,19 +3553,18 @@ const styles = StyleSheet.create({
   },
   sectionTitle: {
     color: Colors.textTertiary,
-    fontSize: FontSize.sm,
+    fontSize: 12,
     fontWeight: FontWeight.bold,
-    letterSpacing: 1.5,
-    marginBottom: Spacing.sm,
+    letterSpacing: 1.3,
+    marginBottom: 8,
   },
   weeklyOverviewCard: {
-    backgroundColor: '#111111',
+    backgroundColor: '#111216',
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.06)',
+    borderColor: 'rgba(255, 255, 255, 0.08)',
     borderRadius: 24,
     paddingVertical: 18,
     paddingHorizontal: 12,
-    marginBottom: Spacing.md,
   },
   weeklyOverviewRow: {
     flexDirection: 'row',

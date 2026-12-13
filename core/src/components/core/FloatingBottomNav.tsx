@@ -1,21 +1,30 @@
 import React, { useEffect, useState } from 'react';
-import { View, StyleSheet, TouchableOpacity, Dimensions, Text, Pressable } from 'react-native';
+import {
+  View,
+  StyleSheet,
+  TouchableOpacity,
+  Text,
+  Pressable,
+  Platform,
+  useWindowDimensions,
+} from 'react-native';
 import { Home, Dumbbell, BarChart3, User, Plus, Calendar, X, Folder, Sparkles } from 'lucide-react-native';
 import Animated, {
   useSharedValue,
   useAnimatedStyle,
   withTiming,
   withSpring,
-  withDelay,
   Easing,
-  runOnJS,
   interpolate,
   SharedValue,
+  useReducedMotion,
 } from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import * as Haptics from 'expo-haptics';
 import { router } from 'expo-router';
-import { BlurView } from 'expo-blur';
 import { Colors } from '@/constants/theme';
-import { BottomNav, Radius, Spacing, FontSize, FontWeight, MotionTokens } from '@/constants/design';
+import { BottomNav, Radius, Spacing, FontSize, FontWeight } from '@/constants/design';
 import { useLanguage } from '@/context/LanguageContext';
 import { playPrimaryTap } from '@/utils/audio';
 
@@ -27,10 +36,9 @@ const ICONS: Record<string, any> = {
   'profile': User,
 };
 
-const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
-const NAV_WIDTH = SCREEN_WIDTH * BottomNav.widthPercent;
+const SHEET_EASE = Easing.bezier(0.32, 0.72, 0, 1);
 
-const TabIcon = ({ Icon, isFocused, isAdd }: { Icon: any; isFocused: boolean; isAdd?: boolean }) => {
+const TabIcon = React.memo(({ Icon, isFocused, isAdd }: { Icon: any; isFocused: boolean; isAdd?: boolean }) => {
   if (isAdd) {
     return (
       <View style={styles.premiumAddButton}>
@@ -58,10 +66,10 @@ const TabIcon = ({ Icon, isFocused, isAdd }: { Icon: any; isFocused: boolean; is
       <Icon size={24} color={isFocused ? '#050505' : '#888888'} strokeWidth={isFocused ? 2.5 : 2} />
     </Animated.View>
   );
-};
+});
 
 // Quick Action Sheet Option Component
-const QuickActionOption = ({
+const QuickActionOption = React.memo(({
   icon: IconComp,
   title,
   subtitle,
@@ -102,13 +110,21 @@ const QuickActionOption = ({
       </TouchableOpacity>
     </Animated.View>
   );
-};
+});
 
 export default function FloatingBottomNav({ state, descriptors, navigation, navigateToTab }: any) {
   const { language } = useLanguage ? (useLanguage() || { language: 'vi' }) : { language: 'vi' };
+  const { width: screenWidth } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const reducedMotion = useReducedMotion();
+
+  const navWidth = Math.min(420, Math.round(screenWidth * BottomNav.widthPercent));
+  const navLeft = Math.round((screenWidth - navWidth) / 2);
+  const navBottom = Math.max(BottomNav.bottomOffset, insets.bottom > 0 ? insets.bottom : 16);
+
   const translateX = useSharedValue(0);
   const [isQuickActionVisible, setIsQuickActionVisible] = useState(false);
-  
+
   // Animation values for quick action sheet
   const sheetProgress = useSharedValue(0);
   const overlayOpacity = useSharedValue(0);
@@ -116,51 +132,65 @@ export default function FloatingBottomNav({ state, descriptors, navigation, navi
   const visibleRoutes = state.routes.filter((route: any) => (descriptors[route.key].options as any).href !== null);
   const activeVisibleIndex = Math.max(0, visibleRoutes.findIndex((route: any) => route.key === state.routes[state.index]?.key));
 
-  const INNER_NAV_WIDTH = NAV_WIDTH - 2;
+  const INNER_NAV_WIDTH = navWidth - 2;
   const TAB_WIDTH = INNER_NAV_WIDTH / visibleRoutes.length;
   const INDICATOR_WIDTH = 40;
   const INDICATOR_OFFSET = 1 + (TAB_WIDTH - INDICATOR_WIDTH) / 2;
 
   useEffect(() => {
     if (visibleRoutes[activeVisibleIndex]?.name === 'add') return;
-    
-    const targetX = activeVisibleIndex * TAB_WIDTH + INDICATOR_OFFSET;
-    
-    // Snappy iOS-grade spring: immediate fluid response under 150ms
-    translateX.value = withSpring(targetX, {
-      damping: 24,
-      stiffness: 400,
-      mass: 0.4,
-    });
-  }, [activeVisibleIndex]);
 
-  const indicatorStyle = useAnimatedStyle(() => {
-    return {
-      transform: [{ translateX: translateX.value }],
-      width: INDICATOR_WIDTH,
-    };
-  });
+    const targetX = activeVisibleIndex * TAB_WIDTH + INDICATOR_OFFSET;
+
+    if (reducedMotion) {
+      translateX.value = targetX;
+      return;
+    }
+
+    translateX.value = withTiming(targetX, {
+      duration: 190,
+      easing: Easing.bezier(0.23, 1, 0.32, 1),
+    });
+  }, [activeVisibleIndex, TAB_WIDTH, INDICATOR_OFFSET, reducedMotion]);
+
+  const indicatorStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: translateX.value }],
+    width: INDICATOR_WIDTH,
+  }));
 
   const openSheet = () => {
+    if (Platform.OS !== 'web') {
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+    }
     setIsQuickActionVisible(true);
-    // [Animation Polish] Synchronize dimming background overlay opacity: 0 -> 0.6
-    overlayOpacity.value = withTiming(0.6, { duration: 280, easing: Easing.out(Easing.quad) });
-    // [Animation Polish] Bottom sheet spring: damping: 32, stiffness: 350, mass: 0.8
-    sheetProgress.value = withSpring(1, { damping: 32, stiffness: 350, mass: 0.8 });
+    if (reducedMotion) {
+      overlayOpacity.value = 0.6;
+      sheetProgress.value = 1;
+      return;
+    }
+    overlayOpacity.value = withTiming(0.6, { duration: 240, easing: SHEET_EASE });
+    sheetProgress.value = withSpring(1, { duration: 300, dampingRatio: 0.88 });
   };
 
   const closeSheet = () => {
-    // [Animation Polish] Exit curve bounded at 250ms
-    overlayOpacity.value = withTiming(0, { duration: 250, easing: Easing.bezier(0.16, 1, 0.3, 1) });
-    sheetProgress.value = withTiming(0, { duration: 250, easing: Easing.bezier(0.16, 1, 0.3, 1) }, () => {
-      runOnJS(setIsQuickActionVisible)(false);
+    if (reducedMotion) {
+      overlayOpacity.value = 0;
+      sheetProgress.value = 0;
+      setIsQuickActionVisible(false);
+      return;
+    }
+    overlayOpacity.value = withTiming(0, { duration: 200, easing: SHEET_EASE });
+    sheetProgress.value = withTiming(0, { duration: 220, easing: SHEET_EASE }, () => {
+      scheduleOnRN(setIsQuickActionVisible, false);
     });
   };
 
   const handleAction = (action: () => void) => {
+    if (Platform.OS !== 'web') {
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    }
     closeSheet();
-    // Delay navigation until sheet closes
-    setTimeout(action, 220);
+    setTimeout(action, reducedMotion ? 0 : 210);
   };
 
   const overlayStyle = useAnimatedStyle(() => ({
@@ -195,6 +225,9 @@ export default function FloatingBottomNav({ state, descriptors, navigation, navi
             openSheet();
             return;
           }
+          if (!isFocused && Platform.OS !== 'web') {
+            Haptics.selectionAsync().catch(() => {});
+          }
           if (navigation?.emit) {
             const event = navigation.emit({
               type: 'tabPress',
@@ -228,7 +261,7 @@ export default function FloatingBottomNav({ state, descriptors, navigation, navi
         };
 
         return (
-          <TouchableOpacity
+          <Pressable
             key={route.key}
             accessibilityState={isFocused ? { selected: true } : {}}
             accessibilityLabel={options.tabBarAccessibilityLabel}
@@ -236,10 +269,10 @@ export default function FloatingBottomNav({ state, descriptors, navigation, navi
             onPress={onPress}
             onLongPress={onLongPress}
             style={styles.tabButton}
-            activeOpacity={0.7}
+            hitSlop={6}
           >
             <TabIcon Icon={Icon} isFocused={isFocused && !isAdd} isAdd={isAdd} />
-          </TouchableOpacity>
+          </Pressable>
         );
       })}
     </View>
@@ -314,7 +347,7 @@ export default function FloatingBottomNav({ state, descriptors, navigation, navi
       )}
 
       {/* Bottom Navigation Bar */}
-      <View style={styles.outerContainer}>
+      <View style={[styles.outerContainer, { left: navLeft, width: navWidth, bottom: navBottom }]}>
         {renderInnerContent()}
       </View>
     </>
@@ -324,20 +357,18 @@ export default function FloatingBottomNav({ state, descriptors, navigation, navi
 const styles = StyleSheet.create({
   outerContainer: {
     position: 'absolute',
-    bottom: BottomNav.bottomOffset,
-    left: (SCREEN_WIDTH - NAV_WIDTH) / 2,
-    width: NAV_WIDTH,
     height: BottomNav.height,
     borderRadius: Radius.nav,
+    borderCurve: 'continuous',
     overflow: 'hidden',
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
+    borderColor: 'rgba(255, 255, 255, 0.10)',
     elevation: 16,
     shadowColor: '#000000',
     shadowOffset: { width: 0, height: 12 },
     shadowOpacity: 0.6,
     shadowRadius: 28,
-    backgroundColor: '#121215',
+    backgroundColor: '#111216',
     zIndex: 100,
   },
   innerContainer: {
@@ -406,6 +437,7 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.panel,
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,
+    borderCurve: 'continuous',
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.12)',
     borderBottomWidth: 0,
@@ -436,8 +468,9 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.innerCard,
     padding: Spacing.md,
     borderRadius: Radius.row,
+    borderCurve: 'continuous',
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.06)',
+    borderColor: 'rgba(255, 255, 255, 0.08)',
   },
   sheetOptionIconWrapperSecondary: {
     width: 42,

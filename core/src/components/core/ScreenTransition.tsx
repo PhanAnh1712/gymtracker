@@ -1,26 +1,29 @@
 import React from 'react';
-import { StyleSheet, ViewStyle, View } from 'react-native';
+import { StyleSheet, StyleProp, ViewStyle, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 
 interface ScreenTransitionProps {
   children: React.ReactNode;
-  style?: ViewStyle | ViewStyle[];
+  style?: StyleProp<ViewStyle>;
   preset?: 'fade' | 'spring';
+  animateOnFocus?: boolean;
 }
 
 export default function ScreenTransition({ children, style }: ScreenTransitionProps) {
   return (
-    <View style={[styles.root, style, { backgroundColor: '#050506' }]}>
-      {/* Volcanic Obsidian Background #050506 */}
+    <View style={[styles.root, style]}>
+      {/* Static Volcanic Obsidian Background #050506 */}
       <View style={[StyleSheet.absoluteFill, { backgroundColor: '#050506' }]} />
 
-      {/* Top Diffused Specular Light: ellipse 80% 35% at 50% 0% */}
+      {/* Top Diffused Specular Light */}
       <LinearGradient
         colors={['rgba(255, 255, 255, 0.05)', 'rgba(255, 255, 255, 0.01)', 'transparent']}
         start={{ x: 0.5, y: 0 }}
         end={{ x: 0.5, y: 0.35 }}
         style={StyleSheet.absoluteFill}
+        pointerEvents="none"
       />
+
       <View style={styles.content}>
         {children}
       </View>
@@ -35,6 +38,5 @@ const styles = StyleSheet.create({
   },
   content: {
     flex: 1,
-    backgroundColor: '#050506',
   },
 });

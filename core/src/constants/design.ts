@@ -77,7 +77,17 @@ export const ButtonHeight = {
  * [Animation Polish] Precision UI Motion Tokens (Linear & iOS Physics)
  */
 export const MotionTokens = {
-  // 1. Core Physics & Easing Curves
+  // 1. Core Physics & Easing Curves (Apple HIG + Reanimated 4)
+  easeOutBezier: [0.23, 1, 0.32, 1] as const,
+  sheetBezier: [0.32, 0.72, 0, 1] as const,
+  springSettle: {
+    duration: 350,
+    dampingRatio: 1,
+  },
+  springSheet: {
+    duration: 300,
+    dampingRatio: 0.85,
+  },
   // Interactive & Modal Springs: critically damped (high initial velocity, rapid exponential deceleration, zero overshoot)
   modalSpring: {
     damping: 32,

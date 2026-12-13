@@ -6,6 +6,7 @@ import Animated, {
   withTiming,
   withSpring,
   Easing,
+  useReducedMotion,
 } from 'react-native-reanimated';
 import * as Haptics from 'expo-haptics';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -23,7 +24,7 @@ interface PrimaryButtonProps {
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
-export default function PrimaryButton({
+function PrimaryButton({
   title,
   onPress,
   disabled = false,
@@ -32,33 +33,34 @@ export default function PrimaryButton({
   textStyle,
   variant = 'white',
 }: PrimaryButtonProps) {
+  const reducedMotion = useReducedMotion();
   const scale = useSharedValue(1);
 
-  const animatedStyle = useAnimatedStyle(() => {
-    return {
-      transform: [{ scale: scale.value }],
-    };
-  });
+  const animatedStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: scale.value }],
+  }));
 
   const handlePressIn = () => {
     if (!disabled && !loading) {
       if (Platform.OS !== 'web') {
-        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
       }
-      // [Animation Polish] scale: 1 -> 0.97 in 100ms
-      scale.value = withTiming(0.97, {
-        duration: 100,
-        easing: Easing.out(Easing.quad),
-      });
+      if (!reducedMotion) {
+        scale.value = withTiming(0.97, {
+          duration: 100,
+          easing: Easing.bezier(0.23, 1, 0.32, 1),
+        });
+      }
     }
   };
 
   const handlePressOut = () => {
-    // [Animation Polish] Spring back to 1 (damping: 25, stiffness: 400)
-    scale.value = withSpring(1, {
-      damping: 25,
-      stiffness: 400,
-    });
+    if (!reducedMotion) {
+      scale.value = withSpring(1, {
+        duration: 280,
+        dampingRatio: 0.9,
+      });
+    }
   };
 
   const handlePress = () => {
@@ -72,6 +74,7 @@ export default function PrimaryButton({
       onPress={handlePress}
       onPressIn={handlePressIn}
       onPressOut={handlePressOut}
+      pressRetentionOffset={12}
       disabled={disabled || loading}
       style={[
         styles.buttonContainer,
@@ -113,10 +116,13 @@ export default function PrimaryButton({
   );
 }
 
+export default React.memo(PrimaryButton);
+
 const styles = StyleSheet.create({
   buttonContainer: {
     height: ButtonHeight.primary,
     borderRadius: Radius.button,
+    borderCurve: 'continuous',
     overflow: 'hidden',
     backgroundColor: '#FFFFFF',
     borderWidth: 1,

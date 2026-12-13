@@ -216,20 +216,26 @@ export default function Plan() {
   const [heroActionPlan, setHeroActionPlan] = useState<typeof SUGGESTED_HERO_PLANS[0] | null>(null);
   const suggestedScrollRef = useRef<any>(null);
 
-  const contentOpacity = useSharedValue(0);
-  const contentTranslateY = useSharedValue(12);
+  const contentOpacity = useSharedValue(1);
+  const contentTranslateY = useSharedValue(0);
 
   const animatedContentStyle = useAnimatedStyle(() => ({
     opacity: contentOpacity.value,
     transform: [{ translateY: contentTranslateY.value }],
   }));
 
-  // [Animation Polish] Tab crossfade: incoming opacity: 0 -> 1, translateY: 4 -> 0 (250ms, Easing.bezier(0.16, 1, 0.3, 1))
-  const triggerContentAnimation = () => {
-    contentOpacity.value = 0;
+  // Subtle crossfade ONLY when switching inner sub-tabs (Weekly / Curated / Exercises)
+  const prevMainTabRef = useRef<string>('weekly');
+  const triggerContentAnimation = (forceFade = false) => {
+    if (!forceFade) {
+      contentOpacity.value = 1;
+      contentTranslateY.value = 0;
+      return;
+    }
+    contentOpacity.value = 0.72;
     contentTranslateY.value = 4;
-    contentOpacity.value = withTiming(1, { duration: 250, easing: Easing.bezier(0.16, 1, 0.3, 1) });
-    contentTranslateY.value = withTiming(0, { duration: 250, easing: Easing.bezier(0.16, 1, 0.3, 1) });
+    contentOpacity.value = withTiming(1, { duration: 180, easing: Easing.bezier(0.23, 1, 0.32, 1) });
+    contentTranslateY.value = withTiming(0, { duration: 180, easing: Easing.bezier(0.23, 1, 0.32, 1) });
   };
 
   // Swap modal state
@@ -292,7 +298,10 @@ export default function Plan() {
       pillTranslateX.value = withSpring(target.x, { damping: 32, stiffness: 350, mass: 0.8 });
       pillWidthValue.value = withSpring(target.width, { damping: 32, stiffness: 350, mass: 0.8 });
     }
-    triggerContentAnimation();
+    if (prevMainTabRef.current !== mainTab) {
+      prevMainTabRef.current = mainTab;
+      triggerContentAnimation(true);
+    }
   }, [mainTab, tabLayouts]);
 
   const slidingPillStyle = useAnimatedStyle(() => {
@@ -785,19 +794,24 @@ export default function Plan() {
 
   const isFirstLoad = React.useRef(true);
 
+  const lastFetchTimeRef = useRef(0);
+
   useFocusEffect(
     React.useCallback(() => {
-      if (isFirstLoad.current) {
+      const now = Date.now();
+      const isInitial = isFirstLoad.current;
+      if (isInitial) {
         isFirstLoad.current = false;
-        contentOpacity.value = 0;
-        contentTranslateY.value = 12;
-        setDataReady(false);
+      } else if (now - lastFetchTimeRef.current < 3000) {
+        return;
       }
 
-      const task = InteractionManager.runAfterInteractions(() => {
+      const delay = isInitial ? 0 : 220;
+      const timer = setTimeout(() => {
+        lastFetchTimeRef.current = Date.now();
         loadPlanData();
-      });
-      return () => task.cancel();
+      }, delay);
+      return () => clearTimeout(timer);
     }, [])
   );
 
@@ -1024,7 +1038,7 @@ export default function Plan() {
                     ]}
                     onPress={() => {
                       if (Platform.OS !== 'web') {
-                        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+                        Haptics.selectionAsync().catch(() => {});
                       }
                       setSelectedDay(idx);
                       globalSelectedDay = idx;
@@ -1114,12 +1128,15 @@ export default function Plan() {
                   {!isSelectedRest && selectedExs.length > 0 && (
                     <TouchableOpacity
                       style={styles.startWorkoutPillBtn}
-                      onPress={() =>
+                      onPress={() => {
+                        if (Platform.OS !== 'web') {
+                          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+                        }
                         router.push({
                           pathname: '/active-workout',
                           params: { routineId: selectedRoutine.id },
-                        })
-                      }
+                        });
+                      }}
                       activeOpacity={0.85}
                     >
                       <Play size={14} color="#09090B" fill="#09090B" style={{ marginRight: 8 }} />
@@ -2876,8 +2893,8 @@ const styles = StyleSheet.create({
     backgroundColor: '#050505',
   },
   scrollContent: {
-    paddingHorizontal: Spacing.lg,
-    paddingBottom: 130, // nav height
+    paddingHorizontal: 20,
+    paddingBottom: 132, // nav height
   },
   detailCard: {
     padding: 22,
@@ -3526,10 +3543,10 @@ const styles = StyleSheet.create({
   },
   sectionTitle: {
     color: Colors.textTertiary,
-    fontSize: FontSize.sm,
+    fontSize: 12,
     fontWeight: FontWeight.bold,
-    letterSpacing: 1.5,
-    marginBottom: Spacing.sm,
+    letterSpacing: 1.3,
+    marginBottom: 10,
   },
   searchBar: {
     flexDirection: 'row',

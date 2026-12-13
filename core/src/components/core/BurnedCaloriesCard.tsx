@@ -73,7 +73,7 @@ export interface BurnedCaloriesCardProps {
   language?: 'vi' | 'en';
 }
 
-export default function BurnedCaloriesCard({
+function BurnedCaloriesCard({
   todayStepsKcal,
   weightKg,
   computeActiveKcal,
@@ -472,8 +472,8 @@ export default function BurnedCaloriesCard({
             <View style={styles.tileBreakdownRow}>
               <Text style={styles.tileSubText} numberOfLines={1}>
                 {isVi
-                  ? `TB ${monthDailyAvgKcal} kcal/ngày · ${monthWorkoutCount} buổi`
-                  : `Avg ${monthDailyAvgKcal}/d · ${monthWorkoutCount} sessions`}
+                  ? `TB ${monthDailyAvgKcal} kcal/ngày`
+                  : `Avg ${monthDailyAvgKcal} kcal/day`}
               </Text>
             </View>
           </View>
@@ -1068,9 +1068,10 @@ export default function BurnedCaloriesCard({
 
 const styles = StyleSheet.create({
   card: {
-    backgroundColor: '#111111',
-    borderColor: 'rgba(255, 255, 255, 0.06)',
+    backgroundColor: '#111216',
+    borderColor: 'rgba(255, 255, 255, 0.08)',
     borderRadius: 24,
+    borderCurve: 'continuous',
     padding: 18,
     marginTop: 12,
   },
@@ -1364,6 +1365,7 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255, 255, 255, 0.03)',
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.07)',
+    borderCurve: 'continuous',
     borderRadius: 18,
     padding: 14,
     marginBottom: 12,
@@ -1576,3 +1578,5 @@ const styles = StyleSheet.create({
     marginTop: 3,
   },
 });
+
+export default React.memo(BurnedCaloriesCard);
