@@ -12,6 +12,7 @@ import { LanguageProvider } from '@/context/LanguageContext';
 import { getDatabase, getUserProfile } from '@/database/db';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { CoreLogo } from '@/components/core';
+import { initAudio } from '@/utils/audio';
 import { DarkTheme, ThemeProvider } from '@react-navigation/native';
 import '@/utils/notifications';
 
@@ -47,6 +48,7 @@ export default function RootLayout() {
   useEffect(() => {
     Appearance.setColorScheme('dark');
     SystemUI.setBackgroundColorAsync('#050506').catch(() => {});
+    initAudio().catch(() => {});
     const init = async () => {
       try {
         const db = await getDatabase(); // Khởi tạo DB

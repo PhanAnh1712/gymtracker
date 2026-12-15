@@ -17,6 +17,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import * as Haptics from 'expo-haptics';
+import { playTabPip } from '@/utils/audio';
 
 export interface SegmentedOption<T extends string> {
   id: T;
@@ -99,6 +100,7 @@ function SegmentedControlInner<T extends string>({
             style={styles.tabBtn}
             onPress={() => {
               if (opt.id === value) return;
+              playTabPip().catch(() => {});
               if (haptic && Platform.OS !== 'web') {
                 Haptics.selectionAsync().catch(() => {});
               }

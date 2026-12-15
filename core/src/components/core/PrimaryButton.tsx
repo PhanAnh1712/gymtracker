@@ -11,6 +11,7 @@ import Animated, {
 import * as Haptics from 'expo-haptics';
 import { LinearGradient } from 'expo-linear-gradient';
 import { ButtonHeight, Radius, FontSize, FontWeight, MotionTokens } from '@/constants/design';
+import { playPrimaryTap } from '@/utils/audio';
 
 interface PrimaryButtonProps {
   title: string;
@@ -65,6 +66,7 @@ function PrimaryButton({
 
   const handlePress = () => {
     if (!disabled && !loading) {
+      playPrimaryTap().catch(() => {});
       onPress();
     }
   };

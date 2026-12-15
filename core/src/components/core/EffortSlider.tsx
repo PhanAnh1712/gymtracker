@@ -15,6 +15,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as Haptics from 'expo-haptics';
+import { playCrownTick } from '@/utils/audio';
 import { Zap } from 'lucide-react-native';
 
 const CUBIC_OUT = Easing.bezier(0.16, 1, 0.3, 1);
@@ -86,6 +87,7 @@ export default function EffortSlider<T = number>({
       activeIdxRef.current = nextIdx;
       setDisplayIdx(nextIdx);
       if (triggerHaptic && Platform.OS !== 'web') {
+        playCrownTick().catch(() => {});
         Haptics.selectionAsync().catch(() => {});
       }
     }

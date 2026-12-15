@@ -1677,13 +1677,7 @@ export default function Progress() {
   return (
     <ScreenTransition style={styles.container}>
       <SafeAreaView style={styles.container}>
-        <LinearGradient
-          colors={['#242428', '#080808']}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 0.8, y: 0.65 }}
-          style={StyleSheet.absoluteFill}
-        />
-        {/* Header is always visible immediately - no animation reset */}
+        {/* Header is always visible immediately - unified Volcanic Obsidian #050506 canvas */}
         <View style={styles.header}>
           <Text style={styles.headerTitle}>{language === 'vi' ? 'Tiến độ' : 'Progress'}</Text>
           <Text style={styles.headerSubtitle}>
@@ -1696,10 +1690,10 @@ export default function Progress() {
         <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
           {/* Main Analytics Card */}
           <Animated.View style={[styles.analyticsCard, animatedCardStyle]}>
-              {/* Premium Gradient Background for Card */}
+              {/* Unified Volcanic Obsidian Card Surface */}
               <LinearGradient
-                colors={['#141416', '#09090A']}
-                style={[StyleSheet.absoluteFill, { borderRadius: 30 }]}
+                colors={['#15161B', '#111216']}
+                style={[StyleSheet.absoluteFill, { borderRadius: 28 }]}
               />
               
               <View style={{ marginBottom: 16 }}>
@@ -2483,9 +2477,10 @@ const styles = StyleSheet.create({
     paddingBottom: 136, // margin space for floating nav
   },
   analyticsCard: {
-    borderRadius: 30, // Hero/analytics card radius 30-32
+    borderRadius: 28,
     borderCurve: 'continuous',
-    padding: 24,
+    padding: 22,
+    backgroundColor: '#111216',
     shadowColor: '#000000',
     shadowOffset: { width: 0, height: 12 },
     shadowOpacity: 0.45,
@@ -2497,10 +2492,10 @@ const styles = StyleSheet.create({
     position: 'relative',
   },
   cardHeaderTitle: {
-    color: '#736F66', // Muted text
+    color: Colors.textTertiary,
     fontSize: 12,
     fontWeight: '700',
-    letterSpacing: 1.5,
+    letterSpacing: 1.3,
     textTransform: 'uppercase',
     marginBottom: Spacing.md,
     zIndex: 1,
@@ -2594,10 +2589,10 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   metricSubLabel: {
-    color: '#8C877D', // warm gray
+    color: Colors.textTertiary,
     fontSize: 11,
     fontWeight: '700',
-    letterSpacing: 0.5,
+    letterSpacing: 0.6,
     textTransform: 'uppercase',
     marginBottom: 6,
   },
@@ -2618,13 +2613,13 @@ const styles = StyleSheet.create({
     color: '#38BDF8', // signature ice blue accent for growth
   },
   trendTextDown: {
-    color: '#8C877D', // clean warm gray for decline
+    color: '#8E8E93',
   },
   trendTextNeutral: {
-    color: '#736F66', // muted gray for flat trend
+    color: '#8E8E93',
   },
   trendTextLabel: {
-    color: '#736F66', // muted gray description
+    color: '#8E8E93',
     fontWeight: '500',
   },
   chartWrapper: {

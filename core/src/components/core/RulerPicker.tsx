@@ -10,6 +10,7 @@ import {
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as Haptics from 'expo-haptics';
+import { playCrownTick } from '@/utils/audio';
 import { FontSize } from '@/constants/design';
 
 const TICK_SPACING = 10;
@@ -101,6 +102,7 @@ export default function RulerPicker({
         lastValRef.current = finalVal;
         onChange(finalVal);
         if (Platform.OS !== 'web') {
+          playCrownTick().catch(() => {});
           Haptics.selectionAsync().catch(() => {});
         }
       }

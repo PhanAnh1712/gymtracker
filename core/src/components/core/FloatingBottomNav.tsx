@@ -26,7 +26,7 @@ import { router } from 'expo-router';
 import { Colors } from '@/constants/theme';
 import { BottomNav, Radius, Spacing, FontSize, FontWeight } from '@/constants/design';
 import { useLanguage } from '@/context/LanguageContext';
-import { playPrimaryTap } from '@/utils/audio';
+import { playTabPip, playSheetOpen, playSheetClose, playPrimaryTap } from '@/utils/audio';
 
 const ICONS: Record<string, any> = {
   'index': Home,
@@ -159,6 +159,7 @@ export default function FloatingBottomNav({ state, descriptors, navigation, navi
   }));
 
   const openSheet = () => {
+    playSheetOpen().catch(() => {});
     if (Platform.OS !== 'web') {
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
     }
@@ -173,6 +174,7 @@ export default function FloatingBottomNav({ state, descriptors, navigation, navi
   };
 
   const closeSheet = () => {
+    playSheetClose().catch(() => {});
     if (reducedMotion) {
       overlayOpacity.value = 0;
       sheetProgress.value = 0;
@@ -220,13 +222,15 @@ export default function FloatingBottomNav({ state, descriptors, navigation, navi
         const Icon = ICONS[route.name] || Home;
 
         const onPress = () => {
-          playPrimaryTap();
           if (isAdd) {
             openSheet();
             return;
           }
-          if (!isFocused && Platform.OS !== 'web') {
-            Haptics.selectionAsync().catch(() => {});
+          if (!isFocused) {
+            playTabPip().catch(() => {});
+            if (Platform.OS !== 'web') {
+              Haptics.selectionAsync().catch(() => {});
+            }
           }
           if (navigation?.emit) {
             const event = navigation.emit({

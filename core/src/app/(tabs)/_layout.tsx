@@ -10,7 +10,13 @@ export default function TabsLayout() {
       detachInactiveScreens={false}
       screenOptions={{
         headerShown: false,
-        animation: 'none',
+        animation: 'fade',
+        transitionSpec: {
+          animation: 'timing',
+          config: {
+            duration: 150,
+          },
+        },
         sceneStyle: { backgroundColor: '#050506' },
       }}
     >
