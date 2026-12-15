@@ -1099,6 +1099,17 @@ export default function Progress() {
 
   const lastFetchTimeRef = useRef(0);
 
+  // Preload silently on mount (since Tabs uses lazy: false) to eliminate first-tap skeleton flash
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      if (lastFetchTimeRef.current === 0) {
+        lastFetchTimeRef.current = Date.now();
+        loadProgressData();
+      }
+    }, 180);
+    return () => clearTimeout(timer);
+  }, []);
+
   useFocusEffect(
     React.useCallback(() => {
       const now = Date.now();
@@ -1629,7 +1640,7 @@ export default function Progress() {
       <ScreenTransition style={styles.container}>
         <SafeAreaView style={styles.container}>
           <LinearGradient
-            colors={['#242428', '#080808']}
+            colors={['#090A0D', '#050506']}
             start={{ x: 0, y: 0 }}
             end={{ x: 0.8, y: 0.65 }}
             style={StyleSheet.absoluteFill}
@@ -2237,7 +2248,7 @@ export default function Progress() {
                 ))}
               </View>
             ) : (
-              <Animated.View entering={FadeInDown.duration(300)} style={styles.emptyHistoryCard}>
+              <Animated.View style={styles.emptyHistoryCard}>
                 <Award size={36} color="#6B6B6B" style={{ marginBottom: 12 }} />
                 <Text style={styles.emptyTitleText}>
                   {language === 'vi' ? 'Chưa có lịch sử tập' : 'No training history'}

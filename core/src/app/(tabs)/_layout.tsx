@@ -10,6 +10,7 @@ export default function TabsLayout() {
       detachInactiveScreens={false}
       screenOptions={{
         headerShown: false,
+        lazy: false,
         animation: 'fade',
         transitionSpec: {
           animation: 'timing',

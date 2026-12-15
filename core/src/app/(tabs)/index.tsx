@@ -888,7 +888,7 @@ export default function Home() {
       <ScreenTransition style={styles.container}>
         <SafeAreaView style={styles.container}>
           <LinearGradient
-            colors={['#242428', '#080808']}
+            colors={['#090A0D', '#050506']}
             start={{ x: 0, y: 0 }}
             end={{ x: 0.8, y: 0.65 }}
             style={StyleSheet.absoluteFill}
@@ -2292,7 +2292,7 @@ export default function Home() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#09090B',
+    backgroundColor: '#050506',
   },
   loadingContainer: {
     flex: 1,

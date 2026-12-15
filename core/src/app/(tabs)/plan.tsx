@@ -796,6 +796,18 @@ export default function Plan() {
 
   const lastFetchTimeRef = useRef(0);
 
+  // Preload silently on mount (since Tabs uses lazy: false) to eliminate first-tap skeleton flash
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      if (lastFetchTimeRef.current === 0) {
+        isFirstLoad.current = false;
+        lastFetchTimeRef.current = Date.now();
+        loadPlanData();
+      }
+    }, 120);
+    return () => clearTimeout(timer);
+  }, []);
+
   useFocusEffect(
     React.useCallback(() => {
       const now = Date.now();

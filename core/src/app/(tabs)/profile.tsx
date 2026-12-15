@@ -549,6 +549,17 @@ export default function Profile() {
 
   const lastFetchTimeRef = useRef(0);
 
+  // Preload silently on mount (since Tabs uses lazy: false) to eliminate first-tap flash
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      if (lastFetchTimeRef.current === 0) {
+        lastFetchTimeRef.current = Date.now();
+        loadProfileData();
+      }
+    }, 240);
+    return () => clearTimeout(timer);
+  }, []);
+
   useFocusEffect(
     React.useCallback(() => {
       const now = Date.now();
@@ -1074,7 +1085,7 @@ export default function Profile() {
     <ScreenTransition style={styles.container}>
       <SafeAreaView style={styles.container}>
         {/* Header - Fade In */}
-        <AnimatedReanimated.View entering={FadeIn.duration(300)} style={styles.header}>
+        <AnimatedReanimated.View style={styles.header}>
           <Text style={styles.headerTitle}>{t('profile')}</Text>
           <TouchableOpacity
             style={styles.settingsHeaderBtn}
@@ -1090,7 +1101,7 @@ export default function Profile() {
           <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
           
           {/* 1. Athlete Hero Card - Slide Up */}
-          <AnimatedReanimated.View entering={FadeInDown.duration(350).delay(100)}>
+          <AnimatedReanimated.View>
             <CoreCard style={styles.profileHeroCard}>
               <View style={styles.avatarRow}>
                 <TouchableOpacity style={styles.avatarCircleContainer} onPress={() => setIsAvatarModalVisible(true)} activeOpacity={0.85}>
@@ -1162,7 +1173,7 @@ export default function Profile() {
           </AnimatedReanimated.View>
 
           {/* 1.5. Body Anthropometrics & Proportions Card */}
-          <AnimatedReanimated.View entering={FadeInDown.duration(300).delay(130)}>
+          <AnimatedReanimated.View>
             <CoreCard style={styles.bodyAnthropometricsCard}>
               <View style={styles.anthropometricsHeader}>
                 <View style={styles.anthropometricsHeaderLeft}>
@@ -1260,7 +1271,6 @@ export default function Profile() {
           {/* 2. Stats Overview Cards - Unified Performance Hub */}
           {isAllStatsZero ? (
             <AnimatedReanimated.View 
-              entering={FadeInDown.duration(300).delay(150)}
               style={styles.emptyStatsCard}
             >
               <View style={styles.emptyStatsIconContainer}>
@@ -1274,7 +1284,7 @@ export default function Profile() {
               </Text>
             </AnimatedReanimated.View>
           ) : (
-            <AnimatedReanimated.View entering={FadeInDown.duration(300).delay(150)} style={styles.performanceHubCard}>
+            <AnimatedReanimated.View style={styles.performanceHubCard}>
               <View style={styles.performanceGrid}>
                 {/* Col 1: Consistency Score */}
                 <TouchableOpacity 
@@ -1336,7 +1346,7 @@ export default function Profile() {
               </View>
             </AnimatedReanimated.View>
           )}
-          <AnimatedReanimated.View entering={FadeIn.duration(400).delay(380)}>
+          <AnimatedReanimated.View>
             <View style={styles.sectionHeader}>
               <Text style={styles.sectionTitle}>{t('profile.photo_memories')}</Text>
             </View>
@@ -1409,7 +1419,7 @@ export default function Profile() {
           </AnimatedReanimated.View>
 
           {/* 4. Training Calendar - Collapsible */}
-          <AnimatedReanimated.View entering={FadeInDown.duration(400).delay(450)}>
+          <AnimatedReanimated.View>
             <View style={styles.sectionHeader}>
               <Text style={styles.sectionTitle}>{t('profile.training_calendar')}</Text>
               <TouchableOpacity 
@@ -1558,7 +1568,7 @@ export default function Profile() {
           </AnimatedReanimated.View>
 
           {/* 5. Month Review Card - Slide Up */}
-          <AnimatedReanimated.View entering={FadeInDown.duration(400).delay(520)}>
+          <AnimatedReanimated.View>
             <View style={styles.sectionHeader}>
               <Text style={styles.sectionTitle}>
                 {t('profile.review_title', { month: currentDate.toLocaleDateString(language === 'vi' ? 'vi-VN' : 'en-US', { month: 'long' }).toUpperCase() })}

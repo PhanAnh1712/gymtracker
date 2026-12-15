@@ -38,8 +38,12 @@ const SFX_SOURCES: Record<SfxKey, number> = {
 // Map legacy sound names used across existing screens to the new luxury SFX kit
 const LEGACY_ALIAS: Record<string, SfxKey> = {
   success: 'workout_success',
+  bading_success: 'set_complete',
   beew_expand: 'sheet_open',
   beew_collapse: 'sheet_close',
+  dingdoo_skip: 'sheet_close',
+  bop_high: 'rest_tick',
+  bam_error: 'soft_error',
   tap: 'primary_thock',
   click: 'primary_thock',
   tick: 'crown_tick',
