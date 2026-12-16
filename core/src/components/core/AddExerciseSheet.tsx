@@ -18,6 +18,7 @@ import { X, Search, Check, Plus, Dumbbell, Sparkles } from 'lucide-react-native'
 import { Colors } from '@/constants/theme';
 import { Spacing, Radius, FontSize, FontWeight } from '@/constants/design';
 import { getDatabase, type Exercise } from '@/database/db';
+import { searchAndRankExercises } from '@/utils/exerciseSearch';
 import PrimaryButton from './PrimaryButton';
 import * as Haptics from 'expo-haptics';
 import Animated, { SlideInDown, FadeIn, FadeInDown, Easing } from 'react-native-reanimated';
@@ -165,16 +166,11 @@ export default function AddExerciseSheet({
   };
 
   const filteredExercises = React.useMemo(() => {
-    const query = search.toLowerCase().trim();
-    return allExercises.filter((ex) => {
-      const matchesSearch =
-        query === '' ||
-        ex.name.toLowerCase().includes(query) ||
-        (ex.primary_muscle || '').toLowerCase().includes(query) ||
-        (ex.equipment || '').toLowerCase().includes(query);
-      const matchesMuscle = selectedMuscle === 'All' || ex.primary_muscle === selectedMuscle;
-      return matchesSearch && matchesMuscle;
-    });
+    const byMuscle =
+      selectedMuscle === 'All'
+        ? allExercises
+        : allExercises.filter((ex) => ex.primary_muscle === selectedMuscle);
+    return searchAndRankExercises(byMuscle, search);
   }, [allExercises, search, selectedMuscle]);
 
   const selectedIdSet = React.useMemo(() => {
@@ -432,8 +428,10 @@ export default function AddExerciseSheet({
               windowSize={5}
               removeClippedSubviews={Platform.OS !== 'web'}
               renderItem={renderExerciseItem}
-              style={styles.scrollList}
+              style={[styles.scrollList, { flex: 1 }]}
               contentContainerStyle={styles.scrollContent}
+              keyboardShouldPersistTaps="handled"
+              keyboardDismissMode="on-drag"
               showsVerticalScrollIndicator={false}
             />
           )}
@@ -470,9 +468,10 @@ const styles = StyleSheet.create({
     backgroundColor: '#0F1115',
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,
+    borderCurve: 'continuous',
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.12)',
-    maxHeight: '90%',
+    height: '88%',
     paddingBottom: 24,
   },
   sheetHandle: {

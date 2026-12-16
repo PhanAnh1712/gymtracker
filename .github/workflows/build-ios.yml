@@ -102,12 +102,13 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          APP_VER="$(node -p "require('./core/app.json').expo.version")"
           SHORT_SHA="${GITHUB_SHA::7}"
           BUILD_TIME="$(date -u '+%Y-%m-%d %H:%M UTC')"
-          NOTES="Latest unsigned iOS build from \`main\` (\`${SHORT_SHA}\`) at ${BUILD_TIME}."
+          NOTES="CORE iOS **v${APP_VER}** unsigned build from \`main\` (\`${SHORT_SHA}\`) at ${BUILD_TIME}."
           if gh release view latest >/dev/null 2>&1; then
             gh release upload latest core/Core.ipa --clobber
-            gh release edit latest --title "CORE iOS Latest (${SHORT_SHA})" --notes "${NOTES}"
+            gh release edit latest --title "CORE iOS v${APP_VER} (${SHORT_SHA})" --notes "${NOTES}"
           else
-            gh release create latest core/Core.ipa --title "CORE iOS Latest (${SHORT_SHA})" --notes "${NOTES}"
+            gh release create latest core/Core.ipa --title "CORE iOS v${APP_VER} (${SHORT_SHA})" --notes "${NOTES}"
           fi

@@ -9,6 +9,7 @@ import {
   ActivityIndicator,
   Alert,
   TextInput,
+  KeyboardAvoidingView,
   Modal,
   FlatList,
   Platform,
@@ -47,6 +48,8 @@ import { useLanguage } from '@/context/LanguageContext';
 import { Image as ExpoImage } from 'expo-image';
 import { getExerciseMedia } from '@/constants/exerciseMedia';
 import { detectRoutineCategory, getHeroImageByCategory } from '@/constants/heroMedia';
+import { searchAndRankExercises } from '@/utils/exerciseSearch';
+import { playWorkoutComplete } from '@/utils/audio';
 
 const translateExerciseName = (name: string, lang: string) => {
   return name || '';
@@ -692,6 +695,10 @@ export default function Plan() {
         [renameValue.trim(), selectedRoutine.id!]
       );
       await loadPlanData();
+      playWorkoutComplete().catch(() => {});
+      if (Platform.OS !== 'web') {
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+      }
       setRenameModalVisible(false);
     } catch (e) {
       console.error('Failed to rename routine:', e);
@@ -992,12 +999,14 @@ export default function Plan() {
   const isTodaySelected = selectedDay === getTodayIndex();
   const isSelectedRest = selectedRoutine?.is_rest === 1;
 
-  const filteredExercises = allLibraryExercises.filter(ex => {
-    const nameMatch = ex.name.toLowerCase().includes(librarySearchQuery.toLowerCase());
-    const muscleMatch = !selectedMuscle || ex.primary_muscle.toLowerCase() === selectedMuscle.toLowerCase();
-    const equipmentMatch = !selectedEquipment || (ex.equipment && ex.equipment.toLowerCase() === selectedEquipment.toLowerCase());
-    return nameMatch && muscleMatch && equipmentMatch;
-  });
+  const filteredExercises = React.useMemo(() => {
+    const byFacet = allLibraryExercises.filter((ex) => {
+      const muscleMatch = !selectedMuscle || ex.primary_muscle.toLowerCase() === selectedMuscle.toLowerCase();
+      const equipmentMatch = !selectedEquipment || (ex.equipment && ex.equipment.toLowerCase() === selectedEquipment.toLowerCase());
+      return muscleMatch && equipmentMatch;
+    });
+    return searchAndRankExercises(byFacet, librarySearchQuery);
+  }, [allLibraryExercises, librarySearchQuery, selectedMuscle, selectedEquipment]);
 
   if (!dataReady) {
     return <AddRoutineSkeleton />;
@@ -2332,9 +2341,12 @@ export default function Plan() {
               <TouchableOpacity
                 style={styles.actionSheetOption}
                 onPress={() => {
+                  const currentName = selectedRoutine?.name || '';
                   setDayActionsSheetVisible(false);
-                  setRenameValue(selectedRoutine?.name || '');
-                  setRenameModalVisible(true);
+                  setRenameValue(currentName);
+                  setTimeout(() => {
+                    setRenameModalVisible(true);
+                  }, 260);
                 }}
               >
                 <PencilLine size={18} color="#A1A1AA" />
@@ -2349,7 +2361,9 @@ export default function Plan() {
                   style={styles.actionSheetOption}
                   onPress={() => {
                     setDayActionsSheetVisible(false);
-                    setCopyModalVisible(true);
+                    setTimeout(() => {
+                      setCopyModalVisible(true);
+                    }, 260);
                   }}
                 >
                   <Copy size={18} color="#A1A1AA" />
@@ -2361,6 +2375,99 @@ export default function Plan() {
             </View>
           </View>
         </TouchableOpacity>
+      </Modal>
+
+      {/* Rename Routine Modal */}
+      <Modal
+        visible={renameModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setRenameModalVisible(false)}
+      >
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          style={styles.modalOverlay}
+        >
+          <TouchableOpacity
+            style={StyleSheet.absoluteFill}
+            activeOpacity={1}
+            onPress={() => setRenameModalVisible(false)}
+          />
+          <View style={[styles.modalContent, { backgroundColor: '#111216', borderColor: 'rgba(255,255,255,0.10)', borderCurve: 'continuous' }]}>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
+              <Text style={{ color: '#FFFFFF', fontSize: 17, fontWeight: '800', letterSpacing: -0.2 }}>
+                {language === 'vi' ? 'Đổi tên buổi tập' : 'Rename Routine'}
+              </Text>
+              <TouchableOpacity onPress={() => setRenameModalVisible(false)} style={{ padding: 4 }}>
+                <X size={18} color="#8E8E93" />
+              </TouchableOpacity>
+            </View>
+
+            <TextInput
+              style={{
+                backgroundColor: '#0A0B0E',
+                borderWidth: 1,
+                borderColor: 'rgba(255,255,255,0.12)',
+                borderRadius: 14,
+                borderCurve: 'continuous',
+                color: '#FFFFFF',
+                fontSize: 15,
+                fontWeight: '600',
+                paddingHorizontal: 14,
+                paddingVertical: 13,
+                marginBottom: 16,
+              }}
+              value={renameValue}
+              onChangeText={setRenameValue}
+              placeholder={language === 'vi' ? 'VD: Đẩy (Ngực - Vai - Tay sau)' : 'e.g. Push Day'}
+              placeholderTextColor="rgba(255,255,255,0.32)"
+              autoFocus
+              maxLength={48}
+              returnKeyType="done"
+              onSubmitEditing={handleRenameRoutine}
+            />
+
+            <View style={{ flexDirection: 'row', gap: 10 }}>
+              <TouchableOpacity
+                style={{
+                  flex: 1,
+                  height: 46,
+                  borderRadius: 14,
+                  borderCurve: 'continuous',
+                  backgroundColor: 'rgba(255,255,255,0.06)',
+                  borderWidth: 1,
+                  borderColor: 'rgba(255,255,255,0.08)',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+                onPress={() => setRenameModalVisible(false)}
+                activeOpacity={0.75}
+              >
+                <Text style={{ color: '#A1A1AA', fontSize: 14, fontWeight: '700' }}>
+                  {language === 'vi' ? 'Hủy' : 'Cancel'}
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={{
+                  flex: 1,
+                  height: 46,
+                  borderRadius: 14,
+                  borderCurve: 'continuous',
+                  backgroundColor: renameValue.trim() ? '#FFFFFF' : 'rgba(255,255,255,0.2)',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+                disabled={!renameValue.trim()}
+                onPress={handleRenameRoutine}
+                activeOpacity={0.85}
+              >
+                <Text style={{ color: '#050506', fontSize: 14, fontWeight: '800' }}>
+                  {language === 'vi' ? 'Lưu tên' : 'Save'}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* Template Actions Menu Sheet (••• menu on Saved Routine Template card) */}
