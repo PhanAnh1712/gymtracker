@@ -12,6 +12,8 @@ import {
   Platform,
   Modal,
   TextInput,
+  KeyboardAvoidingView,
+  Keyboard,
   Linking,
   Pressable,
   ActionSheetIOS,
@@ -1883,10 +1885,16 @@ export default function ActiveWorkout() {
           <View style={{ width: 40 }} />
         </View>
 
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          style={{ flex: 1, width: '100%' }}
+        >
         <ScrollView 
           contentContainerStyle={styles.finishedScrollContent}
           showsVerticalScrollIndicator={false}
           style={{ width: '100%' }}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
         >
           {/* Top Completion Visual Area */}
           <Animated.View entering={FadeInDown.duration(300)} style={styles.completionHeaderArea}>
@@ -2148,6 +2156,7 @@ export default function ActiveWorkout() {
               </Animated.View>
             </Animated.View>
         </ScrollView>
+        </KeyboardAvoidingView>
 
         {/* Photo Picker Bottom Sheet (also rendered in finished summary view) */}
         <Modal
@@ -2284,7 +2293,15 @@ export default function ActiveWorkout() {
         </View>
       )}
 
-      <ScrollView contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled">
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        style={{ flex: 1 }}
+      >
+      <ScrollView
+        contentContainerStyle={styles.scrollContent}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+      >
         {exercises.map((exercise, exIdx) => {
           const isLongTitle = translateExerciseName(exercise.exercise_name, language).length > 16;
           const fontSize = isLongTitle ? 20 : 24;
@@ -2427,6 +2444,7 @@ export default function ActiveWorkout() {
           </View>
         )}
       </ScrollView>
+      </KeyboardAvoidingView>
 
       {/* Rest Timer Widget - Floating overlay */}
       <RestTimerWidget />
@@ -2737,7 +2755,15 @@ export default function ActiveWorkout() {
         animationType="fade"
         onRequestClose={() => setEditModalVisible(false)}
       >
-        <View style={styles.modalOverlay}>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          style={styles.modalOverlay}
+        >
+          <TouchableOpacity
+            style={StyleSheet.absoluteFill}
+            activeOpacity={1}
+            onPress={() => Keyboard.dismiss()}
+          />
           <View style={styles.modalContent}>
             <Text style={styles.modalTitle}>
               {language === 'vi' ? 'Sửa Chỉ Số Bài Tập' : 'Edit Exercise Targets'}
@@ -2807,7 +2833,7 @@ export default function ActiveWorkout() {
               </TouchableOpacity>
             </View>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* Exercise Deletion Confirmation Bottom Sheet */}

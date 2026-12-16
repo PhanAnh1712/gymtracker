@@ -439,7 +439,12 @@ export default function SmartGeneratorScreen() {
           </View>
         </View>
 
-        <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+        <ScrollView
+          contentContainerStyle={styles.scrollContent}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
+        >
           {step === 'config' ? (
             <>
               {/* Section 1: Thể Trạng & Chỉ Số Sinh Học */}

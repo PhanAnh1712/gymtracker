@@ -9,7 +9,9 @@ import {
   Dimensions,
   Platform,
   Alert,
-  TextInput
+  TextInput,
+  KeyboardAvoidingView,
+  Keyboard,
 } from 'react-native';
 import { X, Check, Flame, Plus, Minus, Award } from 'lucide-react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
@@ -211,9 +213,20 @@ export default function AlternativeWorkoutSheet({
           entering={FadeIn.duration(280).easing(Easing.out(Easing.quad))}
           style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0, 0, 0, 0.6)' }]} 
         />
-        <TouchableOpacity style={styles.dismissArea} activeOpacity={1} onPress={onClose} />
+        <TouchableOpacity
+          style={styles.dismissArea}
+          activeOpacity={1}
+          onPress={() => {
+            Keyboard.dismiss();
+            onClose();
+          }}
+        />
         
         {/* [Animation Polish] Critically damped spring */}
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          style={{ width: '100%' }}
+        >
         <Animated.View 
           entering={SlideInDown.springify().damping(32).stiffness(350).mass(0.8)} 
           style={styles.sheetContainer}
@@ -233,7 +246,13 @@ export default function AlternativeWorkoutSheet({
             </TouchableOpacity>
           </View>
 
-          <ScrollView style={styles.scrollList} contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+          <ScrollView
+            style={styles.scrollList}
+            contentContainerStyle={styles.scrollContent}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
+          >
             {/* List of Alternative Sports */}
             <Text style={styles.sectionTitle}>
               {t('workout.select_activity')}
@@ -386,6 +405,7 @@ export default function AlternativeWorkoutSheet({
             </TouchableOpacity>
           </ScrollView>
         </Animated.View>
+        </KeyboardAvoidingView>
       </View>
     </Modal>
   );

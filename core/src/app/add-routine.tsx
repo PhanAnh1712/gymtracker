@@ -211,7 +211,12 @@ export default function AddRoutine() {
           </View>
 
           {/* Selected Exercises List */}
-          <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
+          <ScrollView
+            contentContainerStyle={styles.scroll}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
+          >
             {selectedExercises.length === 0 ? (
               <View style={styles.emptyContainer}>
                 <View style={styles.iconCircle}>

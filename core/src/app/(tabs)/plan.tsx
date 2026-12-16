@@ -10,6 +10,7 @@ import {
   Alert,
   TextInput,
   KeyboardAvoidingView,
+  Keyboard,
   Modal,
   FlatList,
   Platform,
@@ -1844,7 +1845,15 @@ export default function Plan() {
         animationType="fade"
         onRequestClose={() => setEditModalVisible(false)}
       >
-        <View style={styles.modalOverlay}>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          style={styles.modalOverlay}
+        >
+          <TouchableOpacity
+            style={StyleSheet.absoluteFill}
+            activeOpacity={1}
+            onPress={() => Keyboard.dismiss()}
+          />
           <View style={styles.modalContent}>
             <Text style={styles.modalTitle}>Sửa Chỉ Số Bài Tập</Text>
             {editExercise && (
@@ -1896,7 +1905,7 @@ export default function Plan() {
               </TouchableOpacity>
             </View>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* Copy Routine Selection Modal */}
@@ -2026,7 +2035,15 @@ export default function Plan() {
         animationType="fade"
         onRequestClose={() => setCustomExModalVisible(false)}
       >
-        <View style={styles.modalOverlay}>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          style={styles.modalOverlay}
+        >
+          <TouchableOpacity
+            style={StyleSheet.absoluteFill}
+            activeOpacity={1}
+            onPress={() => Keyboard.dismiss()}
+          />
           <View style={styles.modalContent}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>
@@ -2037,7 +2054,12 @@ export default function Plan() {
               </TouchableOpacity>
             </View>
 
-            <ScrollView style={{ maxHeight: 380 }} showsVerticalScrollIndicator={false}>
+            <ScrollView
+              style={{ maxHeight: 380 }}
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+              keyboardDismissMode="on-drag"
+            >
               <View style={{ gap: Spacing.md, paddingTop: Spacing.xs }}>
                 {/* Name */}
                 <View>
@@ -2147,7 +2169,7 @@ export default function Plan() {
               </TouchableOpacity>
             </View>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* 1. Template Picker Sheet (Choose a saved template to apply to selectedDay) */}
