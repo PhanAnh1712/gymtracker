@@ -43,6 +43,7 @@ function PrimaryButton({
 
   const handlePressIn = () => {
     if (!disabled && !loading) {
+      playPrimaryTap().catch(() => {});
       if (Platform.OS !== 'web') {
         Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
       }
@@ -66,7 +67,6 @@ function PrimaryButton({
 
   const handlePress = () => {
     if (!disabled && !loading) {
-      playPrimaryTap().catch(() => {});
       onPress();
     }
   };

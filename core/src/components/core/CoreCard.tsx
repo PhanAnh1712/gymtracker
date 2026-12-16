@@ -10,6 +10,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import * as Haptics from 'expo-haptics';
 import { Colors } from '@/constants/theme';
+import { playPrimaryTap } from '@/utils/audio';
 
 interface CoreCardProps {
   children: React.ReactNode;
@@ -41,6 +42,7 @@ function CoreCard({ children, onPress, style, variant = 'main' }: CoreCardProps)
 
   const handlePressIn = () => {
     if (!onPress) return;
+    playPrimaryTap().catch(() => {});
     if (Platform.OS !== 'web') {
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
     }

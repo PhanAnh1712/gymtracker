@@ -221,16 +221,20 @@ export default function FloatingBottomNav({ state, descriptors, navigation, navi
 
         const Icon = ICONS[route.name] || Home;
 
-        const onPress = () => {
-          if (isAdd) {
-            openSheet();
-            return;
-          }
+        const onPressIn = () => {
+          if (isAdd) return;
           if (!isFocused) {
             playTabPip().catch(() => {});
             if (Platform.OS !== 'web') {
               Haptics.selectionAsync().catch(() => {});
             }
+          }
+        };
+
+        const onPress = () => {
+          if (isAdd) {
+            openSheet();
+            return;
           }
           if (navigation?.emit) {
             const event = navigation.emit({
@@ -270,6 +274,7 @@ export default function FloatingBottomNav({ state, descriptors, navigation, navi
             accessibilityState={isFocused ? { selected: true } : {}}
             accessibilityLabel={options.tabBarAccessibilityLabel}
             testID={options.tabBarTestID}
+            onPressIn={onPressIn}
             onPress={onPress}
             onLongPress={onLongPress}
             style={styles.tabButton}

@@ -1,65 +1,121 @@
 /**
- * CORE Luxury Procedural Micro-SFX Engine (expo-audio)
- * 12 pure additive-sine 16-bit PCM 44.1kHz WAV assets with zero latency caching.
- * Mixes cleanly with background gym music and respects iOS silent switch.
+ * CORE Exact 12 UI Micro-SFX Engine (expo-audio)
+ * Pure 44.1kHz 16-bit Signed PCM WAV assets synthesized from exact mathematical formulas.
+ * Primary tactile signature: Digital Crown (digital_crown.wav).
  */
 import { Platform } from 'react-native';
 import { createAudioPlayer, setAudioModeAsync, type AudioPlayer } from 'expo-audio';
 
 export type SfxKey =
-  | 'crown_tick'
-  | 'primary_thock'
-  | 'tab_glass_pip'
-  | 'toggle_on'
-  | 'toggle_off'
-  | 'sheet_open'
-  | 'sheet_close'
-  | 'rest_tick'
-  | 'set_complete'
-  | 'rest_done'
-  | 'workout_success'
-  | 'soft_error';
+  | 'digital_crown'
+  | 'soft_pop'
+  | 'glass_tap'
+  | 'switch_off'
+  | 'apple_chime'
+  | 'airdrop_ping'
+  | 'soft_warning'
+  | 'gentle_thud'
+  | 'island_morph'
+  | 'magnetic_snap'
+  | 'zen_focus_done'
+  | 'macos_vol_pip';
 
 const SFX_SOURCES: Record<SfxKey, number> = {
-  crown_tick: require('../../assets/sfx/crown_tick.wav'),
-  primary_thock: require('../../assets/sfx/primary_thock.wav'),
-  tab_glass_pip: require('../../assets/sfx/tab_glass_pip.wav'),
-  toggle_on: require('../../assets/sfx/toggle_on.wav'),
-  toggle_off: require('../../assets/sfx/toggle_off.wav'),
-  sheet_open: require('../../assets/sfx/sheet_open.wav'),
-  sheet_close: require('../../assets/sfx/sheet_close.wav'),
-  rest_tick: require('../../assets/sfx/rest_tick.wav'),
-  set_complete: require('../../assets/sfx/set_complete.wav'),
-  rest_done: require('../../assets/sfx/rest_done.wav'),
-  workout_success: require('../../assets/sfx/workout_success.wav'),
-  soft_error: require('../../assets/sfx/soft_error.wav'),
+  digital_crown: require('../../assets/sfx/digital_crown.wav'),
+  soft_pop: require('../../assets/sfx/soft_pop.wav'),
+  glass_tap: require('../../assets/sfx/glass_tap.wav'),
+  switch_off: require('../../assets/sfx/switch_off.wav'),
+  apple_chime: require('../../assets/sfx/apple_chime.wav'),
+  airdrop_ping: require('../../assets/sfx/airdrop_ping.wav'),
+  soft_warning: require('../../assets/sfx/soft_warning.wav'),
+  gentle_thud: require('../../assets/sfx/gentle_thud.wav'),
+  island_morph: require('../../assets/sfx/island_morph.wav'),
+  magnetic_snap: require('../../assets/sfx/magnetic_snap.wav'),
+  zen_focus_done: require('../../assets/sfx/zen_focus_done.wav'),
+  macos_vol_pip: require('../../assets/sfx/macos_vol_pip.wav'),
 };
 
-// Map legacy sound names used across existing screens to the new luxury SFX kit
+// Keep Digital Crown as the core 4-voice rapid tactile pool (stays well under iOS 16-AVPlayer limit)
+const VOICE_COUNTS: Partial<Record<SfxKey, number>> = {
+  digital_crown: 4,
+  magnetic_snap: 3, // Pro Digital Crown button tap (2200Hz crystal click + 640Hz solid body)
+};
+
 const LEGACY_ALIAS: Record<string, SfxKey> = {
-  success: 'workout_success',
-  bading_success: 'set_complete',
-  beew_expand: 'sheet_open',
-  beew_collapse: 'sheet_close',
-  dingdoo_skip: 'sheet_close',
-  bop_high: 'rest_tick',
-  bam_error: 'soft_error',
-  tap: 'primary_thock',
-  click: 'primary_thock',
-  tick: 'crown_tick',
-  error: 'soft_error',
-  warning: 'soft_error',
-  pr: 'workout_success',
-  complete: 'set_complete',
-  rest_complete: 'rest_done',
+  // Primary Digital Crown aliases
+  crown_tick: 'digital_crown',
+  tick: 'digital_crown',
+  tap: 'digital_crown',
+  click: 'digital_crown',
+  primary_thock: 'digital_crown',
+  tab_glass_pip: 'digital_crown',
+  // Contextual SFX aliases
+  toggle_on: 'soft_pop',
+  toggle_off: 'switch_off',
+  sheet_open: 'island_morph',
+  beew_expand: 'island_morph',
+  sheet_close: 'gentle_thud',
+  beew_collapse: 'gentle_thud',
+  dingdoo_skip: 'gentle_thud',
+  rest_tick: 'macos_vol_pip',
+  bop_high: 'macos_vol_pip',
+  set_complete: 'apple_chime',
+  bading_success: 'apple_chime',
+  complete: 'apple_chime',
+  rest_done: 'airdrop_ping',
+  rest_complete: 'airdrop_ping',
+  dingdong_timer_end: 'airdrop_ping',
+  workout_success: 'zen_focus_done',
+  success: 'zen_focus_done',
+  pr: 'zen_focus_done',
+  soft_error: 'soft_warning',
+  bam_error: 'soft_warning',
+  error: 'soft_warning',
+  warning: 'soft_warning',
 };
 
-const playerCache: Partial<Record<SfxKey, AudioPlayer>> = {};
+interface VoicePool {
+  voices: AudioPlayer[];
+  cursor: number;
+}
+
+const pools: Partial<Record<SfxKey, VoicePool>> = {};
 let audioInitialized = false;
 let sfxEnabled = true;
+let lastCrownTickAt = 0;
 
 export function setSfxEnabled(enabled: boolean) {
   sfxEnabled = enabled;
+}
+
+function makeVoice(source: number): AudioPlayer {
+  const player = createAudioPlayer(source, {
+    keepAudioSessionActive: true,
+    updateInterval: 100,
+  });
+  player.addListener('playbackStatusUpdate', (status) => {
+    if (status.didJustFinish) {
+      player.seekTo(0).catch(() => {});
+    }
+  });
+  return player;
+}
+
+function getOrCreatePool(key: SfxKey): VoicePool | null {
+  if (Platform.OS === 'web') return null;
+  if (pools[key]) return pools[key]!;
+  try {
+    const count = VOICE_COUNTS[key] ?? 1;
+    const voices: AudioPlayer[] = [];
+    for (let i = 0; i < count; i++) {
+      voices.push(makeVoice(SFX_SOURCES[key]));
+    }
+    const pool: VoicePool = { voices, cursor: 0 };
+    pools[key] = pool;
+    return pool;
+  } catch {
+    return null;
+  }
 }
 
 export async function initAudio(): Promise<void> {
@@ -70,26 +126,12 @@ export async function initAudio(): Promise<void> {
       playsInSilentMode: false,
       interruptionMode: 'mixWithOthers',
     });
-    // Pre-warm the 4 most frequent tactile SFX so first tap has 0ms latency
-    (['crown_tick', 'primary_thock', 'tab_glass_pip', 'set_complete'] as SfxKey[]).forEach((key) => {
-      if (!playerCache[key]) {
-        playerCache[key] = createAudioPlayer(SFX_SOURCES[key]);
-      }
+    // Pre-warm Digital Crown (4 voices) + Pro Button Snap (3 voices) = 7 voices total
+    (['digital_crown', 'magnetic_snap'] as SfxKey[]).forEach((key) => {
+      getOrCreatePool(key);
     });
   } catch {
-    // Non-fatal on simulators / restricted audio environments
-  }
-}
-
-function getOrCreatePlayer(key: SfxKey): AudioPlayer | null {
-  if (Platform.OS === 'web') return null;
-  try {
-    if (!playerCache[key]) {
-      playerCache[key] = createAudioPlayer(SFX_SOURCES[key]);
-    }
-    return playerCache[key] || null;
-  } catch {
-    return null;
+    // Non-fatal
   }
 }
 
@@ -101,64 +143,82 @@ export async function playSFX(name?: string): Promise<void> {
   const key = (name in SFX_SOURCES ? name : LEGACY_ALIAS[name]) as SfxKey | undefined;
   if (!key) return;
 
+  if (key === 'digital_crown') {
+    const now = Date.now();
+    if (now - lastCrownTickAt < 28) return;
+    lastCrownTickAt = now;
+  }
+
   try {
-    const player = getOrCreatePlayer(key);
-    if (!player) return;
-    player.seekTo(0).catch(() => {});
-    player.play();
+    const pool = getOrCreatePool(key);
+    if (!pool || pool.voices.length === 0) return;
+
+    const player = pool.voices[pool.cursor];
+    pool.cursor = (pool.cursor + 1) % pool.voices.length;
+
+    if (player.currentTime > 0.005) {
+      player.seekTo(0).then(() => player.play()).catch(() => {});
+    } else {
+      player.play();
+    }
   } catch {
     // Never interrupt UI interactions if audio fails
   }
 }
 
+// Primary SFX: Digital Crown (sliders/rulers) + Pro Magnetic Crown Snap (buttons/tabs)
 export async function playCrownTick(): Promise<void> {
-  return playSFX('crown_tick');
+  return playSFX('digital_crown');
 }
 
 export async function playPrimaryTap(): Promise<void> {
-  return playSFX('primary_thock');
-}
-
-export async function playSecondaryTap(): Promise<void> {
-  return playSFX('tab_glass_pip');
+  return playSFX('magnetic_snap');
 }
 
 export async function playTabPip(): Promise<void> {
-  return playSFX('tab_glass_pip');
+  return playSFX('magnetic_snap');
+}
+
+export async function playSecondaryTap(): Promise<void> {
+  return playSFX('magnetic_snap');
+}
+
+export async function playMagneticSnap(): Promise<void> {
+  return playSFX('magnetic_snap');
 }
 
 export async function playToggleOn(): Promise<void> {
-  return playSFX('toggle_on');
+  return playSFX('soft_pop');
 }
 
 export async function playToggleOff(): Promise<void> {
-  return playSFX('toggle_off');
+  return playSFX('switch_off');
 }
 
 export async function playSheetOpen(): Promise<void> {
-  return playSFX('sheet_open');
+  return playSFX('island_morph');
 }
 
 export async function playSheetClose(): Promise<void> {
-  return playSFX('sheet_close');
+  return playSFX('gentle_thud');
 }
 
 export async function playSetComplete(): Promise<void> {
-  return playSFX('set_complete');
+  return playSFX('apple_chime');
 }
 
 export async function playRestTick(): Promise<void> {
-  return playSFX('rest_tick');
+  return playSFX('macos_vol_pip');
 }
 
 export async function playRestDone(): Promise<void> {
-  return playSFX('rest_done');
+  return playSFX('airdrop_ping');
 }
 
 export async function playWorkoutComplete(): Promise<void> {
-  return playSFX('workout_success');
+  return playSFX('zen_focus_done');
 }
 
 export async function playSoftError(): Promise<void> {
-  return playSFX('soft_error');
+  return playSFX('soft_warning');
 }

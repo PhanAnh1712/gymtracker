@@ -23,7 +23,7 @@ import * as Notifications from 'expo-notifications';
 import { refreshStreakGuardNotification } from '@/utils/notifications';
 import * as ImagePicker from 'expo-image-picker';
 import { persistWorkoutPhoto } from '@/utils/photoStorage';
-import { playWorkoutComplete, playSFX } from '@/utils/audio';
+import { playWorkoutComplete, playPrimaryTap, playSoftError, playSFX } from '@/utils/audio';
 import Animated, {
   FadeIn,
   FadeOut,
@@ -1635,9 +1635,11 @@ export default function ActiveWorkout() {
   const handleFinishWorkout = async () => {
     const hasAnyCompleted = exercises.some(ex => ex.sets.some(s => s.completed));
     if (!hasAnyCompleted) {
+      playSoftError().catch(() => {});
       Alert.alert(t('no_exercises_completed', { default: 'Chưa Hoàn Thành Bài Tập Nào' }), t('no_exercises_message', { default: 'Vui lòng hoàn thành ít nhất một hiệp trước khi kết thúc.' }));
       return;
     }
+    playPrimaryTap().catch(() => {});
 
     // Check if there are incomplete sets
     let completedSetsCount = 0;
@@ -2117,6 +2119,7 @@ export default function ActiveWorkout() {
                 <TouchableOpacity 
                   style={{ width: '100%', borderRadius: 9999, overflow: 'hidden' }}
                   onPress={() => {
+                    playPrimaryTap().catch(() => {});
                     if (Platform.OS !== 'web') {
                       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
                     }
@@ -2438,8 +2441,8 @@ export default function ActiveWorkout() {
           {/* Left section: Icon + Label + Timer */}
           <View style={styles.activeTimerSection}>
             <View style={styles.activeTimerLabelRow}>
-              <Activity size={14} color="#34C759" style={{ marginRight: 6 }} />
-              <Text style={styles.activeTimerLabel} numberOfLines={1}>
+              <Activity size={14} color="#34C759" style={{ marginRight: 6, flexShrink: 0 }} />
+              <Text style={styles.activeTimerLabel} numberOfLines={1} ellipsizeMode="tail">
                 {exercises[activeTimerExIdx]?.exercise_name} · H{activeTimerSetIdx + 1}
               </Text>
             </View>
@@ -2454,6 +2457,7 @@ export default function ActiveWorkout() {
             <TouchableOpacity
               style={styles.activeTimerAdjustBtn}
               onPress={() => {
+                playPrimaryTap().catch(() => {});
                 if (isActiveTimerRunning) {
                   pauseActiveTimer();
                 } else {
@@ -4423,14 +4427,19 @@ const styles = StyleSheet.create({
     flexDirection: 'column',
     justifyContent: 'center',
     flex: 1,
-    marginRight: 10,
+    minWidth: 0,
+    overflow: 'hidden',
+    marginRight: 12,
   },
   activeTimerLabelRow: {
     flexDirection: 'row',
     alignItems: 'center',
     marginBottom: 2,
+    minWidth: 0,
   },
   activeTimerLabel: {
+    flex: 1,
+    flexShrink: 1,
     color: '#8E8E93',
     fontSize: 12,
     fontWeight: '600',
@@ -4446,6 +4455,7 @@ const styles = StyleSheet.create({
   activeTimerControlsRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    flexShrink: 0,
     gap: 8,
   },
   activeTimerAdjustBtn: {

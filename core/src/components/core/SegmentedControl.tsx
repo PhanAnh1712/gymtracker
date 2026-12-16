@@ -98,12 +98,15 @@ function SegmentedControlInner<T extends string>({
           <Pressable
             key={opt.id}
             style={styles.tabBtn}
-            onPress={() => {
+            onPressIn={() => {
               if (opt.id === value) return;
               playTabPip().catch(() => {});
               if (haptic && Platform.OS !== 'web') {
                 Haptics.selectionAsync().catch(() => {});
               }
+            }}
+            onPress={() => {
+              if (opt.id === value) return;
               onChange(opt.id);
             }}
             hitSlop={4}

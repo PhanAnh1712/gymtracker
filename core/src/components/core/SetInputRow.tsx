@@ -9,6 +9,7 @@ import Animated, {
   type SharedValue,
 } from 'react-native-reanimated';
 import * as Haptics from 'expo-haptics';
+import { playSetComplete, playToggleOff, playPrimaryTap } from '@/utils/audio';
 import { Check, Trash2, Play } from 'lucide-react-native';
 import { Colors } from '@/constants/theme';
 import Swipeable, { type SwipeableMethods } from 'react-native-gesture-handler/ReanimatedSwipeable';
@@ -117,7 +118,12 @@ export default function SetInputRow({
   }, [completed]);
 
   const handleCheckPress = () => {
-    // Instant haptic feedback - tactile confirmation
+    // Instant haptic + SFX feedback - tactile confirmation
+    if (!completed) {
+      playSetComplete().catch(() => {});
+    } else {
+      playToggleOff().catch(() => {});
+    }
     if (Platform.OS !== 'web') {
       Haptics.impactAsync(
         completed
@@ -345,6 +351,7 @@ export default function SetInputRow({
                 pressed && { transform: [{ scale: 0.9 }] },
               ]}
               onPress={() => {
+                playPrimaryTap().catch(() => {});
                 if (Platform.OS !== 'web') Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
                 onStartTimer?.();
               }}
